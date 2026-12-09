@@ -15,6 +15,7 @@ import com.google.gson.*;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -25,6 +26,7 @@ import java.util.*;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 
 final class SalasasaScreen extends Screen {
@@ -1224,8 +1226,12 @@ final class SalasasaScreen extends Screen {
         }
         if (c.page == GAME && stickerPicker.key(this, key, scanCode, modifiers)) return true;
         if (choices.key(this, key, scanCode, modifiers)) return true;
-        if (c.page == GAME && !c.spectator) {
-            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT) {
+        if (key == GLFW_KEY_LEFT_SHIFT && !c.spectator) {
+            if (c.page == SEAT) {
+                leave();
+                return true;
+            }
+            if (c.page == GAME) {
                 leaveConfirmOpen = true;
                 rebuildWidgets();
                 return true;
@@ -1254,7 +1260,7 @@ final class SalasasaScreen extends Screen {
     public void onClose() {
         if (rejoinDialogOpen()) {
             if (!abandonConfirmation.isEmpty()) cancelAbandon();
-            else if (c.reconnectingGame()) minecraft.setScreen(new net.minecraft.client.gui.screens.PauseScreen(true));
+            else if (c.reconnectingGame()) minecraft.setScreen(new PauseScreen(true));
         } else if (remoteLobbyNoticeOpen()) dismissRemoteLobbyNotice();
         else if (c.page == LOGIN || c.page == REGISTER) c.closeAccountPage();
         else if (c.page == RULES) c.show(c.online ? ROOMS : SEAT);
@@ -1266,9 +1272,9 @@ final class SalasasaScreen extends Screen {
                 c.board.closeSeatMenu();
                 rebuildWidgets();
             } else {
-                minecraft.setScreen(new net.minecraft.client.gui.screens.PauseScreen(true));
+                minecraft.setScreen(new PauseScreen(true));
             }
-        } else if (c.page == SEAT) leave();
+        } else if (c.page == SEAT) minecraft.setScreen(new PauseScreen(true));
         else back();
     }
 
@@ -1360,9 +1366,7 @@ final class SalasasaScreen extends Screen {
                 String hdr = (!c.online && c.board.isEmptySeat(menuSeat)) ? tr("salasasa.ui.add_bot") : c.board.seatName(menuSeat);
                 g.drawString(font, font.plainSubstrByWidth(hdr, mw - 10), pmx + 5, pmy + 5, 0xffffd479, false);
             }
-            if (!c.spectator && c.board.active && !c.board.finished()) {
-                g.drawString(font, tr("salasasa.ui.leave_hint"), 6, height - 36, 0xcce4ede9, true);
-            }
+            if (!c.spectator && c.board.active && !c.board.finished()) renderLeaveHint(g);
             }
             c.board.renderTopOverlay(g, font, width, height);
             if (leaveConfirmOpen) {
@@ -1422,6 +1426,7 @@ final class SalasasaScreen extends Screen {
             }
             if (inRoom()) waitingRoom.render(g, font);
             else if (c.page == SEAT) seatLobby.render(g, font);
+            if (c.page == SEAT && !c.spectator) renderLeaveHint(g);
             if (c.page == LOGIN && accountForm.isSignedInView()) {
                 g.fill(x, y + 6, x + w, y + 58, 0x55101c22);
                 g.drawString(font, tr("salasasa.ui.signed_in_as", c.accountLabel(), c.userId), x + 8, y + 14, 0xffffd479, false);
@@ -1469,5 +1474,9 @@ final class SalasasaScreen extends Screen {
                     true);
         if (noticeOpen) renderRemoteLobbyNotice(g, mx, my, t);
         if (rejoinDialogOpen()) renderRejoinDialog(g, mx, my, t);
+    }
+
+    private void renderLeaveHint(GuiGraphics graphics) {
+        graphics.drawString(font, tr("salasasa.ui.leave_hint"), 6, height - 36, 0xcce4ede9, true);
     }
 }

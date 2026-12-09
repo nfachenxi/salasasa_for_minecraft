@@ -24,7 +24,7 @@ final class MixedSeatReentry {
             if(!steppedOut && ticks>=22) {
                 marker("public-stand");
                 c.show(Page.SEAT);
-                mc.screen.onClose();
+                ((SalasasaScreen) mc.screen).leave();
                 steppedOut=true;
                 note.accept("left physical seat in published room");
             }

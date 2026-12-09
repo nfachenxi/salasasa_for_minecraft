@@ -863,8 +863,9 @@ final class SalasasaClient {
             if (!returnInProgress()) board.tickQuickActions();
             dismountedTicks = 0;
             mounted=!spectator;
-            // Closing Minecraft's ESC PauseScreen returns directly to the match UI instead of hiding it.
-            if (!spectator && page == Page.GAME && board.active && !board.finished() && mc.screen == null) {
+            // Closing Minecraft's pause menu returns to the seated table screen.
+            if (!spectator && mc.screen == null
+                    && (page == Page.SEAT || page == Page.GAME && board.active && !board.finished())) {
                 mc.setScreen(new SalasasaScreen(this));
             }
             if(!spectator && seatStateReceived && !triedSeatAccount && !editingAccount) {

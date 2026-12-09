@@ -308,7 +308,7 @@
   "salasasa.ui.click_add_bot": "点击添加机器人",
   "salasasa.ui.peida_tag": " [陪打]",
   "salasasa.ui.void_tag": " [缺%s]",
-  "salasasa.ui.leave_hint": "按下左Shift退出游戏",
+  "salasasa.ui.leave_hint": "按左 Shift 离开座位",
   "salasasa.ui.leave_confirm_title": "确定要退出当前牌桌吗？",
   "salasasa.ui.leave_confirm_sub": "退出后将离开座位，可随时右键空座返回。",
   "salasasa.settings.tab.visual": "画面与牌尺",

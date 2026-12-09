@@ -12,6 +12,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -32,6 +33,9 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
 import java.util.List;
+
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
 
 /**
  * Tick-driven real-client visual verification harness for Minecraft 1.21.1.
@@ -219,6 +223,19 @@ public final class Verify1211Capture implements ClientModInitializer {
                     if (c.pos == null || !(mc.screen instanceof SalasasaScreen)) {
                         waitTicks = 5;
                         return;
+                    }
+                    if (TAG.equals("seat-shortcuts") || TAG.equals("waiting-shortcuts")) {
+                        if (TAG.equals("waiting-shortcuts")) {
+                            var request = new JsonObject();
+                            request.addProperty("preset", "beginner");
+                            var options = LobbyRules.effectiveRoom(LobbyRules.tableConfig("beginner", new JsonObject()));
+                            options.addProperty("local_mode", "casual");
+                            request.add("options", options);
+                            c.local("createLocalRoom", request);
+                            waitTicks = 15;
+                        }
+                        step = 219;
+                        break;
                     }
                     if (Boolean.getBoolean("salasasa.verifyLocalSanma")) {
                         sanmaCapture = new LocalSanmaCapture(
@@ -1049,6 +1066,41 @@ public final class Verify1211Capture implements ClientModInitializer {
                 }
                 case 218 -> {
                     if (tableCallCapture.tick(mc)) step = 99;
+                }
+                case 219 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    if (!(mc.screen instanceof SalasasaScreen) || c.page != SalasasaClient.Page.SEAT
+                            || SalasasaClient.flag(c.seat, "created") != TAG.equals("waiting-shortcuts"))
+                        throw new IllegalStateException("Expected the requested seated table screen");
+                    snap(mc, "seated");
+                    mc.screen.keyPressed(GLFW_KEY_ESCAPE, 0, 0);
+                    waitTicks = 6;
+                    step = 220;
+                }
+                case 220 -> {
+                    if (!(mc.screen instanceof PauseScreen) || !mc.player.isPassenger())
+                        throw new IllegalStateException("Escape did not open Minecraft's pause menu while seated");
+                    snap(mc, "paused");
+                    mc.screen.keyPressed(GLFW_KEY_ESCAPE, 0, 0);
+                    waitTicks = 6;
+                    step = 221;
+                }
+                case 221 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    if (!(mc.screen instanceof SalasasaScreen) || c.page != SalasasaClient.Page.SEAT
+                            || !mc.player.isPassenger() || !tablePos.equals(c.pos))
+                        throw new IllegalStateException("Closing the pause menu did not return to the same seat");
+                    if (!mc.screen.keyPressed(GLFW_KEY_LEFT_SHIFT, 0, 0))
+                        throw new IllegalStateException("The seated screen did not handle Left Shift");
+                    waitTicks = 10;
+                    step = 222;
+                }
+                case 222 -> {
+                    if (mc.player.isPassenger() || mc.screen instanceof SalasasaScreen
+                            || SalasasaClient.INSTANCE.pos != null)
+                        throw new IllegalStateException("Left Shift did not release the seat");
+                    LOG.info("VERIFY_SEAT_SHORTCUTS_PASSED shotsTaken={}", shotsTaken);
+                    step = 14;
                 }
                 case 211 -> {
                     if (discardCapture.tick(mc)) {
