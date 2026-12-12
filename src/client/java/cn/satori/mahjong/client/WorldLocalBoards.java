@@ -28,17 +28,49 @@ import java.util.*;
  * - Casual mode: concealed hands are shown face-up openly so friends can spectate freely.
  */
 final class WorldLocalBoards {
+    record Motion(float fx, float fy, float fz, float fyaw, float fpitch, float lift, long started, long duration) {}
+
     record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
                     int[] hover, int[] revisions, HandDragPreview[] drags,
-                    Map<Integer, List<Integer>> reveals, PlayHints hints) {
+                    Map<Integer, List<Integer>> reveals, PlayHints hints, Map<String, Motion> motions) {
         List<Tile> renderTiles() {
             long now = System.nanoTime();
             List<Tile> frame = tiles;
+            if (!motions.isEmpty()) {
+                List<Tile> animated = new ArrayList<>(tiles.size());
+                boolean anyActive = false;
+                for (Tile t : tiles) {
+                    Motion m = motions.get(t.key());
+                    if (m != null) {
+                        long elapsed = now - m.started();
+                        if (elapsed < m.duration()) {
+                            anyActive = true;
+                            float p = Math.clamp(elapsed / (float) m.duration(), 0f, 1f);
+                            float e = 1f - (1f - p) * (1f - p) * (1f - p); // Cubic ease-out
+                            float arc = 4f * p * (1f - p) * m.lift();
+                            float x = m.fx() + (t.x() - m.fx()) * e;
+                            float y = m.fy() + (t.y() - m.fy()) * e + arc;
+                            float z = m.fz() + (t.z() - m.fz()) * e;
+                            float yaw = lerpAngle(m.fyaw(), t.yaw(), e);
+                            float pitch = m.fpitch() + (t.pitch() - m.fpitch()) * e;
+                            animated.add(t.pose(x, y, z, yaw, pitch, t.face()));
+                            continue;
+                        }
+                    }
+                    animated.add(t);
+                }
+                if (anyActive) frame = animated;
+            }
             for (int seat = 0; seat < drags.length; seat++) {
                 var drag = drags[seat];
                 if (drag.active(now)) frame = drag.apply(frame, seat, handKey(seat, drag.index), true, now);
             }
             return frame;
+        }
+
+        private static float lerpAngle(float a, float b, float t) {
+            float diff = ((b - a + 540f) % 360f) - 180f;
+            return a + diff * t;
         }
 
         Tile lightRevealedHand(Tile tile, int viewer) {
@@ -68,8 +100,9 @@ final class WorldLocalBoards {
     static void accept(ResourceKey<Level> dimension, BlockPos pos, JsonObject game) {
         if (game == null || !game.has("players_info")) return;
         var key = new Key(dimension, pos.immutable());
-        var next = build(game);
-        var previous = TABLES.put(key, next);
+        var previous = TABLES.get(key);
+        var next = build(game, previous);
+        TABLES.put(key, next);
         if (previous != null && next.casual && next.game.equals(previous.game)) {
             for (int i = 0; i < next.revisions.length; i++)
                 if (next.revisions[i] == previous.revisions[i]) next.drags[i] = previous.drags[i];
@@ -143,12 +176,18 @@ final class WorldLocalBoards {
         CALLS.clear();
     }
 
+    static List<TableAnnouncements.Call> activeCallsForTable(TableBlockEntity table, long now) {
+        if (table.getLevel() == null) return List.of();
+        var calls = CALLS.get(new Key(table.getLevel().dimension(), table.getBlockPos()));
+        return calls == null ? List.of() : calls.timeline().visible(now);
+    }
+
     static Snapshot forTable(TableBlockEntity table) {
         if (table.getLevel() == null) return null;
         return TABLES.get(new Key(table.getLevel().dimension(), table.getBlockPos()));
     }
 
-    private static Snapshot build(JsonObject j) {
+    private static Snapshot build(JsonObject j, Snapshot previous) {
         String rule = PlayBoard.text(j, "room_rule");
         boolean casual = PlayBoard.bool(j, "casual");
         int playersCount = PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
@@ -307,8 +346,70 @@ final class WorldLocalBoards {
         hints.indicators(dora, j.getAsJsonArray("players_info").size() == 3);
         hints.regionalFaces(cn.salasasa.platform.RegionalGamePackets.jokerFaces(rule,
                 cn.salasasa.platform.RegionalGamePackets.info(j, rule)));
+        String gameId = PlayBoard.text(j, "gamestate_id");
+        Map<String, Motion> motions = computeMotions(previous, list, gameId);
         return new Snapshot(List.copyOf(list), PlayBoard.bool(j, "hand_only") ? null : center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
-                PlayBoard.text(j, "gamestate_id"), casual, hover, revisions, drags, Map.copyOf(reveals), hints);
+                gameId, casual, hover, revisions, drags, Map.copyOf(reveals), hints, motions);
+    }
+
+    /** Computes smooth 3D draw, discard, meld (Chi/Pon/Kan), and hand-reflow animations between snapshots. */
+    private static Map<String, Motion> computeMotions(Snapshot previous, List<Tile> nextTiles, String gameId) {
+        if (previous == null || !gameId.equals(previous.game())) return Map.of();
+        long now = System.nanoTime();
+        List<Tile> prevFrame = previous.renderTiles();
+        Map<String, Tile> prevByKey = new HashMap<>(prevFrame.size() * 2);
+        float[] hx = new float[4], hy = new float[4], hz = new float[4];
+        int[] hc = new int[4];
+        for (Tile pt : prevFrame) {
+            prevByKey.put(pt.key(), pt);
+            if (pt.key().startsWith("world-hand-") && pt.seat() >= 0 && pt.seat() < 4) {
+                hx[pt.seat()] += pt.x();
+                hy[pt.seat()] += pt.y();
+                hz[pt.seat()] += pt.z();
+                hc[pt.seat()]++;
+            }
+        }
+        for (int s = 0; s < 4; s++) {
+            if (hc[s] > 0) {
+                hx[s] /= hc[s];
+                hy[s] /= hc[s];
+                hz[s] /= hc[s];
+            } else {
+                hy[s] = 1.05f;
+            }
+        }
+
+        Map<String, Motion> motions = new HashMap<>();
+        for (Tile nt : nextTiles) {
+            String k = nt.key();
+            if (k.startsWith("wall-")) continue;
+            Tile pt = prevByKey.get(k);
+            if (pt != null) {
+                float distSq = (nt.x() - pt.x()) * (nt.x() - pt.x())
+                        + (nt.y() - pt.y()) * (nt.y() - pt.y())
+                        + (nt.z() - pt.z()) * (nt.z() - pt.z());
+                if (distSq > 0.0001f || Math.abs(nt.yaw() - pt.yaw()) > 1f || Math.abs(nt.pitch() - pt.pitch()) > 1f) {
+                    motions.put(k, new Motion(pt.x(), pt.y(), pt.z(), pt.yaw(), pt.pitch(),
+                            0.015f, now, 190_000_000L));
+                }
+            } else {
+                int s = Math.clamp(nt.seat(), 0, 3);
+                if (k.startsWith("river-")) {
+                    // Discard flight from seat's hand into river with smooth parabolic arc
+                    motions.put(k, new Motion(hx[s], hy[s] + 0.06f, hz[s], nt.yaw(), 0f,
+                            0.11f, now, 260_000_000L));
+                } else if (k.startsWith("world-hand-")) {
+                    // Draw drop-in from above/inward into hand slot
+                    motions.put(k, new Motion(nt.x() * 0.86f, nt.y() + 0.14f, nt.z() * 0.86f, nt.yaw(), nt.pitch(),
+                            0.03f, now, 220_000_000L));
+                } else {
+                    // Chi / Pon / Kan meld, flower, or riichi stick formation glide
+                    motions.put(k, new Motion(hx[s], hy[s] + 0.05f, hz[s], nt.yaw(), nt.pitch(),
+                            0.10f, now, 280_000_000L));
+                }
+            }
+        }
+        return motions.isEmpty() ? Map.of() : motions;
     }
 }

@@ -80,7 +80,6 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
             require(japanese.keySet() == parseJson(chinese).keySet(), "missing Japanese strings in ${name}")
         }
         String tableId = 'satori_mahjong:table'
-        String stairTag = '#salasasa_for_minecraft:table_stairs'
         def recipe = parseJson(read('data/satori_mahjong/recipe/table.json'))
         require(recipe.type == 'minecraft:crafting_shaped' && recipe.category == 'misc' &&
             recipe.pattern == [' S ', 'SPS', ' S '] &&
@@ -89,17 +88,12 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
         def stairs = parseJson(read('data/salasasa_for_minecraft/tags/item/table_stairs.json'))
         require(stairs.replace != true && stairs.values.toSet() == ['#minecraft:wooden_stairs', 'minecraft:bamboo_mosaic_stairs'].toSet(),
             'table ingredient tag must accept wooden stairs and bamboo mosaic stairs')
-        def unlock = parseJson(read('data/salasasa_for_minecraft/advancement/recipes/decorations/mahjong_table.json'))
-        require(unlock.parent == 'minecraft:recipes/root' && unlock.rewards.recipes == [tableId] &&
-            unlock.requirements.size() == 1 && unlock.requirements.first().toSet() == unlock.criteria.keySet(),
-            'recipe book must grant the table when any one criterion is met')
-        ['has_planks': '#minecraft:planks', 'has_stairs': stairTag].each { key, tag ->
-            def criterion = unlock.criteria[key]
-            require(criterion.trigger == 'minecraft:inventory_changed' && criterion.conditions.items == [[items: tag]],
-                "recipe book does not unlock with ${tag}")
+        ['mahjong_table': tableId, 'satori_table': 'satori_mahjong:satori_table'].each { name, id ->
+            def unlock = parseJson(read("data/salasasa_for_minecraft/advancement/recipes/decorations/${name}.json"))
+            require(unlock.parent == 'minecraft:recipes/root' && unlock.rewards.recipes == [id] &&
+                unlock.criteria == [first_tick: [trigger: 'minecraft:tick']] && !unlock.containsKey('requirements'),
+                "recipe book must grant ${id} on first tick without materials")
         }
-        require(unlock.criteria.has_the_recipe == [trigger: 'minecraft:recipe_unlocked', conditions: [recipe: tableId]],
-            'recipe-unlocked criterion references the wrong table')
         def tableRoot = 'cn/satori/mahjong/'
         ['TableBlock', 'ChairBlock', 'client/AccountScreen', 'client/ControlScreen', 'protocol/SatoriApi'].each { name ->
             require(entries.contains(tableRoot + name + '.class'), "missing retained table or Satori account component ${name}")

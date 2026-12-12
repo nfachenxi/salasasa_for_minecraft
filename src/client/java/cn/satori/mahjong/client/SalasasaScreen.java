@@ -283,7 +283,7 @@ final class SalasasaScreen extends Screen {
         switch (c.page) {
             case QUEUE -> {
                 labels.add(tr("salasasa.ui.looking_for_other_players"));
-                row(tr("salasasa.ui.cancel"), 0, 2, w, () -> c.send(SalasasaProtocol.cancelRanked()));
+                row(tr("salasasa.ranked.cancel_matching"), 0, 2, w, () -> c.send(SalasasaProtocol.cancelRanked()));
             }
             case SEAT -> seat();
             case LOGIN, REGISTER -> {
@@ -543,11 +543,11 @@ final class SalasasaScreen extends Screen {
                     int mx = (width - mw) / 2;
                     int my = (height - mh) / 2;
                     int bw = (mw - 28) / 2;
-                    button(tr("salasasa.ui.yes"), mx + 10, my + mh - 27, bw, () -> {
+                    button(tr("salasasa.leave.yes"), mx + 10, my + mh - 27, bw, () -> {
                         leaveConfirmOpen = false;
                         leave();
                     });
-                    button(tr("salasasa.ui.no"), mx + 18 + bw, my + mh - 27, mw - 28 - bw, () -> {
+                    button(tr("salasasa.leave.no"), mx + 18 + bw, my + mh - 27, mw - 28 - bw, () -> {
                         leaveConfirmOpen = false;
                         rebuildWidgets();
                     });

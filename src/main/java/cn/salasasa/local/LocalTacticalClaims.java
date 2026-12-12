@@ -48,6 +48,7 @@ final class LocalTacticalClaims {
     private Stage stage;
     private int openingTick;
     private ScheduledFuture<?> callback;
+    private boolean waitingForOccupant;
 
     LocalTacticalClaims(LocalMatch game) {
         this.game = game;
@@ -68,6 +69,7 @@ final class LocalTacticalClaims {
     void reset() {
         if (callback != null) callback.cancel(false);
         callback = null;
+        waitingForOccupant = false;
         stage = null;
         lead = null;
         jingdiao = null;
@@ -77,6 +79,12 @@ final class LocalTacticalClaims {
         locked.clear();
         queued.clear();
         announced.clear();
+    }
+
+    void resumeAfterEmptyTable() {
+        if (!waitingForOccupant) return;
+        waitingForOccupant = false;
+        schedule(0);
     }
 
     boolean liveForce(TablePlayer player, int receiptTick) {
@@ -118,6 +126,10 @@ final class LocalTacticalClaims {
                         () -> {
                             callback = null;
                             if (stage == null || game.phase != LocalMatch.Phase.CLAIM) return;
+                            if (game.emptyTablePaused()) {
+                                waitingForOccupant = true;
+                                return;
+                            }
                             if (game.frozen()) {
                                 schedule(100);
                                 return;

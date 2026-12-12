@@ -453,6 +453,10 @@ public final class TableScene {
         return !queue.isEmpty();
     }
 
+    public boolean openingDealPending(long now) {
+        return queue.stream().anyMatch(frame -> frame.motion().isOpening() && now < frame.motion().endsAt());
+    }
+
     public float shutter(long now) {
         advance(now);
         return queue.isEmpty() ? 0 : queue.getFirst().motion().shutter(now);

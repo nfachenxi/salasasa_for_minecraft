@@ -12,6 +12,7 @@
     "homepage": "https://salasasa.cn"
   },
   "license": "LicenseRef-All-Rights-Reserved",
+  "icon": "assets/satori_mahjong/icon.png",
   "environment": "*",
   "mixins": [
     "satori-mahjong.mixins.json",

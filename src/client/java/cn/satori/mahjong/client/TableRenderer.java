@@ -349,6 +349,34 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         if (state.reaction != null) {
             ReactionTileAura.submit(state.reaction, state.time, pose, buffers);
         }
+        // Render 3D world-space Chi / Pon / Kan / Riichi / Hu call badges so bystanders & live broadcast cameras see them!
+        long callNow = System.nanoTime();
+        var worldCalls = WorldLocalBoards.activeCallsForTable(table, callNow);
+        if (!worldCalls.isEmpty()) {
+            Font font = mc.font;
+            for (var call : worldCalls) {
+                var style = TableCallStyle.forAction(call.action());
+                float alpha = call.opacity(callNow);
+                if (style == null || alpha < 0.04f) continue;
+                String label = tr(style.label());
+                var anchor = TableOrientation.callAnchor(call.actor(), 0f);
+                float lift = style.slides() ? 0.10f * call.slide(callNow) : 0f;
+                pose.pushPose();
+                pose.translate(anchor.x - 0.5f, 1.38f + lift, anchor.z - 0.5f);
+                pose.mulPose(Axis.YP.rotationDegrees(-state.rotation));
+                pose.mulPose(camOrientation);
+                float s = 0.022f;
+                pose.scale(s, -s, s);
+                int a = Math.clamp((int) (alpha * 255f), 8, 255);
+                int bg = (Math.clamp((int) (alpha * 185f), 4, 200) << 24) | 0x10141A;
+                int rgb = style.slides() ? 0xFFE066 : 0xFF6B6B;
+                int fg = (a << 24) | rgb;
+                float halfW = -font.width(label) * 0.5f;
+                font.drawInBatch(label, halfW, -4.5f, fg, true, pose.last().pose(), buffers,
+                        Font.DisplayMode.NORMAL, bg, 15728880);
+                pose.popPose();
+            }
+        }
         pose.popPose();
     }
 

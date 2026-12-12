@@ -9,11 +9,10 @@ import com.google.gson.*;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /** Minecraft inventory-style round summary. Every hand, yaku and score comes from Rust. */
-final class SettlementScreen extends Screen implements TablePage {
+final class SettlementScreen extends SatoriSeatPage {
     private final ClientController client;
 
     @Override
@@ -410,11 +409,6 @@ final class SettlementScreen extends Screen implements TablePage {
         int max = Math.max(0, contentBottom(detail) - 252);
         scroll = Math.clamp(scroll - (int) (vertical * 16), 0, max);
         return true;
-    }
-
-    @Override
-    public void onClose() {
-        SatoriClient.leaveSeat();
     }
 
     @Override

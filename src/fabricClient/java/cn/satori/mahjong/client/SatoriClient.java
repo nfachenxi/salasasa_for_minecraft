@@ -52,6 +52,9 @@ public final class SatoriClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.register(context -> context.addModels(
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("satori_mahjong", "gui/table"),
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("satori_mahjong", "gui/satori_table")));
         ClientConfigurationNetworking.registerGlobalReceiver(HostedPackets.ClientSupport.TYPE, (packet, context) -> {});
         ClientPlayConnectionEvents.JOIN.register(
                 (handler, sender, client) -> {

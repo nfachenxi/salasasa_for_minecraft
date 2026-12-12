@@ -7,13 +7,12 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.function.DoubleConsumer;
 
 /** Live world preview; this screen owns input so slider gestures cannot discard a tile. */
-final class CameraSettingsScreen extends Screen implements TablePage {
+final class CameraSettingsScreen extends SatoriSeatPage {
     private final ClientController client;
 
     @Override
@@ -120,11 +119,6 @@ final class CameraSettingsScreen extends Screen implements TablePage {
     @Override
     public void tick() {
         if (!SeatedCamera.active()) minecraft.setScreen(null);
-    }
-
-    @Override
-    public void onClose() {
-        SatoriClient.leaveSeat();
     }
 
     @Override

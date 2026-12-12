@@ -4,14 +4,13 @@ import cn.satori.mahjong.protocol.*;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.*;
 import java.util.function.BooleanSupplier;
 
 /** Direct 3D hand interaction with a translucent decision dock above the hand. */
-final class SeatedTableScreen extends Screen implements TablePage {
+final class SeatedTableScreen extends SatoriSeatPage {
     private final ClientController client;
 
     @Override
@@ -418,11 +417,6 @@ final class SeatedTableScreen extends Screen implements TablePage {
                 }
         var panel = fixedHint();
         if (panel != null) SeatedTableHints.draw(g, font, panel);
-    }
-
-    @Override
-    public void onClose() {
-        SatoriClient.leaveSeat();
     }
 
     @Override

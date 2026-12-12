@@ -10,6 +10,13 @@ import net.minecraft.world.phys.Vec3;
 
 /** Client-only camera entity. Never spawned, saved or sent to the server. */
 public final class SeatedCamera {
+    private static SatoriSeatPage pausedPage;
+
+    static void pause(SatoriSeatPage page) {
+        pausedPage = page;
+        Minecraft.getInstance().setScreen(new net.minecraft.client.gui.screens.PauseScreen(true));
+    }
+
     private static Marker camera;
     private static TableSeatEntity seat;
     private static BlockPos focus;
@@ -29,6 +36,15 @@ public final class SeatedCamera {
 
     public static boolean active() {
         return camera != null && seat != null;
+    }
+
+    public static boolean isSeated(Minecraft mc) {
+        return mc.player != null && mc.player.getVehicle() instanceof TableSeatEntity;
+    }
+
+    public static boolean blocksCameraChange(Minecraft mc, Entity requested) {
+        return isSeated(mc) && camera != null && requested != camera
+                && mc.player.getVehicle() != departing;
     }
 
     public static int direction() {
@@ -105,6 +121,14 @@ public final class SeatedCamera {
             mc.options.hideGui = true;
             mc.setCameraEntity(camera);
         }
+        if (pausedPage != null && (mc.screen == null || mc.screen instanceof TablePage)) {
+            var page = pausedPage;
+            pausedPage = null;
+            if (mc.screen == null && page.controller().seated()) mc.setScreen(page);
+        }
+        if (mc.getCameraEntity() != camera) mc.setCameraEntity(camera);
+        if (mc.options.getCameraType() != CameraType.FIRST_PERSON)
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
         if (mc.getWindow().getWidth() <= 0 || mc.getWindow().getHeight() <= 0) return;
         double nextAspect = (double) mc.getWindow().getWidth() / mc.getWindow().getHeight();
         if (nextAspect != aspect) {
@@ -128,13 +152,15 @@ public final class SeatedCamera {
     }
 
     public static void reset() {
+        pausedPage = null;
         if (camera == null) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.getCameraEntity() == camera) mc.setCameraEntity(mc.player);
+        var previous = camera;
+        camera = null;
+        if (mc.getCameraEntity() == previous) mc.setCameraEntity(mc.player);
         mc.options.fov().set(oldFov);
         mc.options.hideGui = oldHideGui;
         mc.options.setCameraType(oldPerspective);
-        camera = null;
         seat = null;
         focus = null;
         facing = 0;

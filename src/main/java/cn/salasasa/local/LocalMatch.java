@@ -509,6 +509,7 @@ final class LocalMatch {
     void connection(UUID uuid, boolean online) {
         var p = human(uuid);
         if (phase == Phase.FINISHED) return;
+        boolean wasEmpty = emptyTablePaused();
         boolean wasOnline = !p.disconnected;
         boolean voteChanged = wasOnline != online && votePhase.endsWith("voting");
         p.disconnected = !online;
@@ -540,6 +541,7 @@ final class LocalMatch {
                 if (alarm == null || alarm.isDone()) arm(actor);
             }
         }
+        updateEmptyTablePause(wasEmpty);
     }
 
     void vacateSeat(UUID humanId, UUID replacementId) {
@@ -561,6 +563,7 @@ final class LocalMatch {
         if (phase == Phase.FINISHED || botId == null) return;
         var p = identities.get(botId);
         if (p == null || p.bot < 0) return;
+        boolean wasEmpty = emptyTablePaused();
         var alarm = alarms.remove(p);
         if (alarm != null) alarm.cancel(false);
         p.bot = -1;
@@ -576,6 +579,8 @@ final class LocalMatch {
                 "empty", true);
         for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update);
         emitWorldView();
+        updateEmptyTablePause(wasEmpty);
+        if (emptyTablePaused()) return;
         if (phase == Phase.CLAIM && asks.containsKey(p) && !answers.containsKey(p)) {
             var pass = choices(asks.get(p)).contains("force_pass") ? "force_pass" : "pass";
             accept(p, obj("action", pass));
@@ -586,6 +591,7 @@ final class LocalMatch {
         if (phase == Phase.FINISHED || botId == null) return;
         var p = identities.get(oldId);
         if (p == null || p.bot >= 0 || !p.disconnected) return;
+        boolean wasEmpty = emptyTablePaused();
         var alarm = alarms.remove(p);
         if (alarm != null) alarm.cancel(false);
         identities.remove(p.id);
@@ -612,10 +618,12 @@ final class LocalMatch {
             arm(p);
         }
         emitWorldView();
+        updateEmptyTablePause(wasEmpty);
     }
 
     void humanTakeOver(UUID oldId, UUID humanId, String humanName) {
         if (phase == Phase.FINISHED || humanId == null) return;
+        boolean wasEmpty = emptyTablePaused();
         var p = oldId != null ? identities.get(oldId) : null;
         if (p == null) {
             for (var s : seats) {
@@ -643,10 +651,12 @@ final class LocalMatch {
         }
         for (var s : seats) if (s != p && s.bot < 0 && !s.disconnected) sendSnapshot(s);
         emitWorldView();
+        updateEmptyTablePause(wasEmpty);
     }
 
     void clearWindow() {
         tacticalClaims.reset();
+        pendingExchangeStep = null;
         for (var f : alarms.values()) f.cancel(false);
         alarms.clear();
         asks.clear();
@@ -718,8 +728,28 @@ final class LocalMatch {
         send(p, askPacket(p, retry));
     }
 
+    boolean emptyTablePaused() {
+        return casual && seats.stream().allMatch(p -> p.bot < 0 && p.disconnected);
+    }
+
+    private void updateEmptyTablePause(boolean wasEmpty) {
+        boolean empty = emptyTablePaused();
+        if (empty == wasEmpty) return;
+        if (empty) {
+            for (var alarm : alarms.values()) alarm.cancel(false);
+            alarms.clear();
+            deadlines.clear();
+            return;
+        }
+        for (var player : asks.keySet()) if (!alarms.containsKey(player)) arm(player);
+        tacticalClaims.resumeAfterEmptyTable();
+        Runnable exchangeStep = pendingExchangeStep;
+        pendingExchangeStep = null;
+        if (exchangeStep != null) exchangeStep.run();
+    }
+
     boolean frozen() {
-        return Set.of("paused", "resume_voting", "resume_countdown", "end_countdown")
+        return emptyTablePaused() || Set.of("paused", "resume_voting", "resume_countdown", "end_countdown")
                         .contains(votePhase)
                 || votePhase.equals("rejected") && voteKind.equals("resume");
     }
@@ -1604,6 +1634,17 @@ final class LocalMatch {
         return o;
     }
 
+    private Runnable pendingExchangeStep;
+
+    private void scheduleExchangeStep(Runnable step, long milliseconds) {
+        int revision = tick;
+        loop.schedule(() -> {
+            if (phase != Phase.EXCHANGE_ANIMATION || tick != revision) return;
+            if (emptyTablePaused()) pendingExchangeStep = step;
+            else step.run();
+        }, milliseconds, TimeUnit.MILLISECONDS);
+    }
+
     void exchangeHands() {
         window(Phase.EXCHANGE_ANIMATION);
         var rng = TableRandom.fromText(TableRandom.derive(seed, Integer.toString(serial))
@@ -1612,21 +1653,19 @@ final class LocalMatch {
         if (xueliu) {
             direction = 1 + rng.below(3);
             exchangeMotion(direction);
-            loop.schedule(this::completeExchange, 2750, TimeUnit.MILLISECONDS);
+            scheduleExchangeStep(this::completeExchange, 2750);
             return;
         }
         dice.add(1 + rng.below(6));
         dice.add(1 + rng.below(6));
         exchangeMotion(0);
-        loop.schedule(
+        scheduleExchangeStep(
                 () -> {
-                    if (phase != Phase.EXCHANGE_ANIMATION) return;
                     direction = 1 + (dice.getFirst() - 1) / 2;
                     exchangeMotion(direction);
-                    loop.schedule(this::completeExchange, 1900, TimeUnit.MILLISECONDS);
+                    scheduleExchangeStep(this::completeExchange, 1900);
                 },
-                2350,
-                TimeUnit.MILLISECONDS);
+                2350);
     }
 
     void exchangeMotion(int dir) {

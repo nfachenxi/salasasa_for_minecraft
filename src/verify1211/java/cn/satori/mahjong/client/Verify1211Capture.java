@@ -177,6 +177,10 @@ public final class Verify1211Capture implements ClientModInitializer {
                     }
                     mc.setScreen(null);
                     snap(mc, "01-world-tables-1211");
+                    if (TAG.equals("seat-camera") && hasFreecam()) {
+                        toggleFreecam();
+                        if (!freecamEnabled()) throw new IllegalStateException("Freecam could not start before sitting");
+                    }
                     if (hostedVerification) {
                         hostedCapture = new SatoriHostedCapture(dyedPos);
                         step = 207;
@@ -224,6 +228,10 @@ public final class Verify1211Capture implements ClientModInitializer {
                         waitTicks = 5;
                         return;
                     }
+                    if (TAG.equals("seat-camera")) {
+                        step = 223;
+                        break;
+                    }
                     if (TAG.equals("seat-shortcuts") || TAG.equals("waiting-shortcuts")) {
                         if (TAG.equals("waiting-shortcuts")) {
                             var request = new JsonObject();
@@ -269,6 +277,10 @@ public final class Verify1211Capture implements ClientModInitializer {
                         snap(mc, "player-group");
                         settlementCapture = new SettlementAndStickCapture(c);
                         step = 208;
+                        break;
+                    }
+                    if (Boolean.getBoolean("salasasa.verifyOpeningFlowers")) {
+                        step = 229;
                         break;
                     }
                     if (Boolean.getBoolean("salasasa.verifyTableCalls")) {
@@ -1102,6 +1114,37 @@ public final class Verify1211Capture implements ClientModInitializer {
                     LOG.info("VERIFY_SEAT_SHORTCUTS_PASSED shotsTaken={}", shotsTaken);
                     step = 14;
                 }
+                case 223 -> {
+                    if (!SeatedCamera.active() || !mc.player.isPassenger())
+                        throw new IllegalStateException("The table camera did not activate");
+                    var tableCamera = mc.getCameraEntity();
+                    mc.setCameraEntity(mc.player);
+                    if (mc.getCameraEntity() != tableCamera)
+                        throw new IllegalStateException("Seated camera could be replaced");
+                    if (hasFreecam()) {
+                        if (freecamEnabled()) throw new IllegalStateException("Freecam stayed enabled after sitting");
+                        toggleFreecam();
+                        if (freecamEnabled()) throw new IllegalStateException("Freecam could start while seated");
+                        if (mc.getCameraEntity() != tableCamera)
+                            throw new IllegalStateException("The blocked Freecam toggle moved the camera");
+                    }
+                    snap(mc, "camera-locked");
+                    mc.screen.keyPressed(GLFW_KEY_LEFT_SHIFT, 0, 0);
+                    waitTicks = 12;
+                    step = 224;
+                }
+                case 224 -> {
+                    if (mc.player.isPassenger() || SeatedCamera.active() || mc.getCameraEntity() != mc.player)
+                        throw new IllegalStateException("Leaving the table did not restore the player camera");
+                    if (hasFreecam()) {
+                        toggleFreecam();
+                        if (!freecamEnabled() || mc.getCameraEntity() == mc.player)
+                            throw new IllegalStateException("Freecam remained locked after standing");
+                        toggleFreecam();
+                    }
+                    LOG.info("VERIFY_SEAT_CAMERA_PASSED freecam={}", hasFreecam());
+                    step = 14;
+                }
                 case 211 -> {
                     if (discardCapture.tick(mc)) {
                         LOG.info("VERIFY_DISCARD_WIN_PASSED shotsTaken={}", shotsTaken);
@@ -1151,6 +1194,46 @@ public final class Verify1211Capture implements ClientModInitializer {
                     waitTicks = 10;
                     step = 14;
                 }
+                case 229 -> {
+                    var client = SalasasaClient.INSTANCE;
+                    client.handedOffRoom = true;
+                    openingFlowerQuestion(client, false);
+                    if (openingWidget(mc, "›") != null) clickOpeningWidget(mc, "›");
+                    clickOpeningWidget(mc, "● " + net.minecraft.client.resources.language.I18n.get("salasasa.auto.flower"));
+                    if (openingWidget(mc, flowerLabel()) != null) throw new IllegalStateException("Flower button during local deal");
+                    boardWaits = 0;
+                    step = 230;
+                }
+                case 230 -> {
+                    if (++boardWaits == 8) snap(mc, "opening-local-dealing");
+                    if (boardWaits > 130) throw new IllegalStateException("Local flower action was not restored");
+                    if (openingWidget(mc, flowerLabel()) == null) break;
+                    snap(mc, "opening-local-flower");
+                    openingFlowerQuestion(SalasasaClient.INSTANCE, true);
+                    if (openingWidget(mc, "›") != null) clickOpeningWidget(mc, "›");
+                    clickOpeningWidget(mc, "● " + net.minecraft.client.resources.language.I18n.get("salasasa.auto.flower"));
+                    if (openingWidget(mc, flowerLabel()) != null) throw new IllegalStateException("Flower button during online deal");
+                    boardWaits = 0;
+                    step = 231;
+                }
+                case 231 -> {
+                    if (++boardWaits == 8) snap(mc, "opening-online-dealing");
+                    if (boardWaits > 130) throw new IllegalStateException("Online flower action was not restored");
+                    if (openingWidget(mc, flowerLabel()) == null) break;
+                    snap(mc, "opening-online-flower");
+                    SalasasaClient.INSTANCE.openLeaveConfirm();
+                    var yes = net.minecraft.client.resources.language.I18n.get("salasasa.leave.yes");
+                    var no = net.minecraft.client.resources.language.I18n.get("salasasa.leave.no");
+                    if (openingWidget(mc, yes) == null || openingWidget(mc, no) == null || yes.equals(no)
+                            || yes.equals("有") || no.equals("第")) throw new IllegalStateException("Invalid leave labels " + yes + "/" + no);
+                    step = 232;
+                }
+                case 232 -> {
+                    snap(mc, "opening-leave-confirm");
+                    LOG.info("VERIFY_OPENING_FLOWER_CONTROLS_PASSED");
+                    waitTicks = 5;
+                    step = 14;
+                }
                 case 215 -> {
                     if (ruleParityCapture.tick(mc)) {
                         LOG.info("VERIFY_RULE_PARITY_CAPTURE_PASSED");
@@ -1174,6 +1257,57 @@ public final class Verify1211Capture implements ClientModInitializer {
             LOG.error("VERIFY_1211_FAILED at step {}", step, t);
             mc.stop();
         }
+    }
+
+    private static boolean hasFreecam() {
+        return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("freecam");
+    }
+
+    private static void openingFlowerQuestion(SalasasaClient client, boolean online) {
+        client.board.clear();
+        client.online = online;
+        client.spectator = false;
+        client.userId = 301;
+        var start = JsonParser.parseString("""
+                {"type":"gamestate/guobiao/game_start","game_info":{"gamestate_id":"opening-flower-qa",
+                 "room_rule":"guobiao","sub_rule":"guobiao/standard","room_type":"custom","current_round":1,
+                 "max_round":4,"tile_count":91,"view_player_index":0,"players_info":[
+                   {"user_id":301,"username":"Verify1211","player_index":0,"score":0,"hand_tiles_count":14,
+                    "hand_tiles":[11,12,13,14,15,16,21,22,23,24,25,31,33,51]},
+                   {"user_id":302,"username":"South","player_index":1,"score":0,"hand_tiles_count":13},
+                   {"user_id":303,"username":"West","player_index":2,"score":0,"hand_tiles_count":13},
+                   {"user_id":304,"username":"North","player_index":3,"score":0,"hand_tiles_count":13}]}}
+                """).getAsJsonObject();
+        start.getAsJsonObject("game_info").addProperty("gamestate_id", "opening-flower-qa-" + online);
+        client.onGame(start);
+        client.onGame(JsonParser.parseString("""
+                {"ask_hand_action_info":{"player_index":0,"action_list":["buhua","pass"],
+                 "opening_buhua":true,"remaining_time":15,"action_tick":1}}
+                """).getAsJsonObject());
+    }
+
+    private static String flowerLabel() {
+        return net.minecraft.client.resources.language.I18n.get("salasasa.action.replace_flower") + " · " + PlayBoard.label(51);
+    }
+
+    private static net.minecraft.client.gui.components.Button openingWidget(Minecraft mc, String caption) {
+        return mc.screen.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
+                .map(net.minecraft.client.gui.components.Button.class::cast)
+                .filter(b -> b.visible && b.getMessage().getString().equals(caption)).findFirst().orElse(null);
+    }
+
+    private static void clickOpeningWidget(Minecraft mc, String caption) {
+        var button = openingWidget(mc, caption);
+        if (button == null) throw new IllegalStateException("Missing button " + caption);
+        mc.screen.mouseClicked(button.getX() + 3, button.getY() + 3, 0);
+    }
+
+    private static void toggleFreecam() throws ReflectiveOperationException {
+        Class.forName("net.xolt.freecam.Freecam").getMethod("toggle").invoke(null);
+    }
+
+    private static boolean freecamEnabled() throws ReflectiveOperationException {
+        return (boolean) Class.forName("net.xolt.freecam.Freecam").getMethod("isEnabled").invoke(null);
     }
 
     private static SalasasaScreen requireLobbyNotice(Minecraft mc, boolean expected) {

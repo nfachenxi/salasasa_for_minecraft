@@ -2,14 +2,13 @@ package cn.satori.mahjong.client;
 
 import net.minecraft.client.gui.*;
 import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.*;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-abstract class SatoriScreen extends Screen implements TablePage {
+abstract class SatoriScreen extends SatoriSeatPage {
     protected final ClientController client;
 
     @Override
@@ -169,12 +168,6 @@ abstract class SatoriScreen extends Screen implements TablePage {
                     panelHeight - 14,
                     0xFFFFD78C);
         super.render(graphics, mouseX, mouseY, delta);
-    }
-
-    @Override
-    public void onClose() {
-        if (SeatedCamera.active()) SatoriClient.leaveSeat();
-        else super.onClose();
     }
 
     @Override

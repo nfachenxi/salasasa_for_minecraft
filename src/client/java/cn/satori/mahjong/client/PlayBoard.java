@@ -94,6 +94,7 @@ final class PlayBoard {
     private long lastCountdownSecond = -1;
     private int lastDecisionSoundTick = -1;
     private String lastDealtKey = "";
+    private boolean openingControlsHidden;
     private boolean autoSort = true, autoFlower = true, autoWin, autoPass, autoCut, timeoutHosted;
     private int discardSelection = -1;
     private boolean handAsk, hasFlowers, quickControlsCollapsed = true;
@@ -250,6 +251,7 @@ final class PlayBoard {
     }
 
     private void clearRound() {
+        openingControlsHidden = false;
         clearDiscardSelection();
         dragStartIndex = -1;
         draggingHand = false;
@@ -833,7 +835,9 @@ final class PlayBoard {
             long now = scene.now();
             updateScene(projectedCenter(), events, now, snapshot);
         }
-        if (packet.has("ask_hand_action_info") || packet.has("ask_other_action_info")) playDecisionSound();
+        if (packet.has("ask_hand_action_info") || packet.has("ask_other_action_info")) {
+            if (!openingDealPending()) playDecisionSound();
+        }
     }
 
     private TableCenter projectedCenter() {
@@ -1887,6 +1891,13 @@ final class PlayBoard {
 
     void tickQuickActions() {
         if (!active || ended || client.spectator || client.library.table != null || !result.isEmpty()) return;
+        boolean hidden = openingDealPending();
+        if (openingControlsHidden != hidden) {
+            openingControlsHidden = hidden;
+            if (!hidden && !options.isEmpty()) playDecisionSound();
+            client.update();
+        }
+        if (hidden) return;
         if (pausedAt != 0) return;
         if (pendingHandSync || waitingForAskSince != 0 && options.isEmpty() &&
                 System.nanoTime() - waitingForAskSince >= 2_000_000_000L) {
@@ -1984,6 +1995,7 @@ final class PlayBoard {
     }
 
     private void respond(String opt, int tile, int combo, List<Integer> physical) {
+        if (openingDealPending()) return;
         if (channel.equals("hongque")) {
             String action = opt;
             String candidate = null;
@@ -2312,7 +2324,8 @@ final class PlayBoard {
                 case "buhua" -> {
                     for (int t : new LinkedHashSet<>(s.hand))
                         if (flowerTile(t))
-                            out.add(new Choice(tr("salasasa.ui.flw") + label(t), () -> respond(opt, t, 0, null), actionVisual(opt)));
+                            out.add(new Choice(tr("salasasa.action.replace_flower") + " · " + label(t),
+                                    () -> respond(opt, t, 0, null), actionVisual(opt)));
                 }
                 default -> out.add(actionChoice(opt, () -> respond(opt, target, 0, null)));
             }
@@ -2336,7 +2349,7 @@ final class PlayBoard {
     private boolean canCut(int index) {
         Seat seat = seats[viewer];
         int tile = seat.hand.get(index);
-        if (tile <= 0 || pendingHandSync || client.spectator
+        if (tile <= 0 || pendingHandSync || client.spectator || openingDealPending()
                 || ended
                 || seat.stick && (!seat.draw || index != seat.hand.size() - 1)) return false;
         if (choosingRiichi) {
@@ -2370,7 +2383,7 @@ final class PlayBoard {
 
     private boolean canArmDiscard(int tile) {
         return PlayPreferences.confirmDiscard() && tile > 0 && active && !ended && !client.spectator
-                && pausedAt == 0 && result.isEmpty()
+                && pausedAt == 0 && result.isEmpty() && !openingDealPending()
                 && !options.contains(SichuanBoard.EXCHANGE) && !isTenhouClaimActive();
     }
 
@@ -2713,6 +2726,11 @@ final class PlayBoard {
     void widgets(SalasasaScreen screen) {
         actionRows = 0;
         if (!active || client.spectator) return;
+        openingControlsHidden = openingDealPending();
+        if (openingControlsHidden) {
+            quickWidgets(screen);
+            return;
+        }
         if (sichuanLedger != null && finalRanks.isEmpty()) {
             boolean hasReady = !ended && (waitingForReady || options.contains("ready"));
             sichuanLedger.populate(screen, hasReady ? () -> respond("ready", 0, 0, null) : null,
@@ -2834,6 +2852,10 @@ final class PlayBoard {
                         screen.height - 47 - (i / cols) * 21, 64).active = pausedAt == 0;
             }
         }
+    }
+
+    private boolean openingDealPending() {
+        return "GB".equals(channel) && scene.openingDealPending(scene.now());
     }
 
     private static net.minecraft.client.gui.components.Button actionButton(SalasasaScreen screen, Choice item,

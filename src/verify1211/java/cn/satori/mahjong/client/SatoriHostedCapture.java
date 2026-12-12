@@ -60,7 +60,20 @@ final class SatoriHostedCapture {
                 if (client.hosted.configured() || button(mc, "hosted.game") == null || !screen.statusMessage().isEmpty())
                     throw new AssertionError("Unconfigured table has incorrect navigation or a duplicate prompt");
                 snap.accept(mc, "satori-account-from-seat");
+                screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0);
+                if (!(mc.screen instanceof net.minecraft.client.gui.screens.PauseScreen) || !client.seated())
+                    throw new AssertionError("Esc left the Satori lobby");
+                stage = 79;
+            }
+            case 80 -> {
+                if (ticks < 6) return false;
+                snap.accept(mc, "satori-escape");
+                mc.screen.onClose();
+            }
+            case 81 -> {
+                if (!(mc.screen instanceof HostedLobbyScreen) || !client.seated()) return false;
                 click(mc, "control.title");
+                stage = 70;
             }
             case 71 -> {
                 if (!(mc.screen instanceof ControlScreen screen) || ticks < 8) return false;
@@ -176,12 +189,29 @@ final class SatoriHostedCapture {
             case 14 -> {
                 if (HostedNativeFixture.http.commands.isEmpty() || client.busy) return false;
                 if (!sichuan) {
-                    click(mc, "menu.open");
-                    click(mc, "seat.leave");
-                    stage = 59;
+                    mc.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0);
+                    if (!(mc.screen instanceof net.minecraft.client.gui.screens.PauseScreen) || !client.seated())
+                        throw new AssertionError("Esc left the active Satori game");
+                    mc.screen.onClose();
+                    stage = 81;
                     break;
                 }
                 response = fixtureClient.sendAsync(fixtureRequest("finish", true), HttpResponse.BodyHandlers.ofString());
+            }
+            case 82 -> {
+                    if (!(mc.screen instanceof SeatedTableScreen) || !client.seated()) return false;
+                    mc.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT, 0, 0);
+                    if (!(mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen))
+                        throw new AssertionError("Missing leave confirmation");
+                    stage = 82;
+            }
+            case 83 -> {
+                    if (ticks < 8) return false;
+                    snap.accept(mc, "satori-confirm-leave");
+                    mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                        .filter(b -> b.getMessage().equals(net.minecraft.network.chat.CommonComponents.GUI_YES))
+                        .findFirst().orElseThrow().onPress();
+                    stage = 59;
             }
             case 15 -> {
                 if (!(mc.screen instanceof MatchResultScreen) || response == null || !response.isDone()) return false;
@@ -216,7 +246,7 @@ final class SatoriHostedCapture {
                 if (addAi == null || addAi.active || client.hosted.packet.get("ai_enabled").getAsBoolean())
                     throw new AssertionError("Satori offered AI without an API key");
                 snap.accept(mc, "satori-no-ai-key");
-                click(mc, "seat.leave");
+                mc.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT, 0, 0);
             }
             case 31 -> {
                 if (mc.player.isPassenger()) return false;
