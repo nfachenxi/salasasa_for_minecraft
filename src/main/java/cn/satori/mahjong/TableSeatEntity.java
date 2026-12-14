@@ -47,7 +47,8 @@ public final class TableSeatEntity extends Entity {
         entityData.set(DIRECTION, seat);
         BlockPos chair = TableSeating.chair(center, seat);
         setPos(chair.getX() + .5, chair.getY() + CUSHION_TOP, chair.getZ() + .5);
-        setYRot(180 + seat * 90);
+        setYRot(facingYaw());
+        if (getFirstPassenger() instanceof Player player) faceTable(player);
     }
 
     @Override
@@ -67,7 +68,22 @@ public final class TableSeatEntity extends Entity {
     protected void positionRider(Entity passenger, MoveFunction move) {
         Player player = (Player) passenger;
         move.accept(player, getX(), getY() - PLAYER_HIP_HEIGHT * player.getScale(), getZ());
-        passenger.setYBodyRot(getYRot());
+        faceTable(player);
+    }
+
+    // The chair index is synchronized independently of vanilla vehicle rotation interpolation.
+    private float facingYaw() {
+        return TableSeating.outward(direction()).getOpposite().toYRot();
+    }
+
+    void faceTable(Player player) {
+        float yaw = facingYaw();
+        player.setYRot(yaw);
+        player.setYHeadRot(yaw);
+        player.setYBodyRot(yaw);
+        player.setXRot(0);
+        player.yRotO = player.yHeadRotO = player.yBodyRotO = yaw;
+        player.xRotO = 0;
     }
 
     @Override

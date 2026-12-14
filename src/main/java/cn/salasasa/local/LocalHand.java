@@ -3,6 +3,7 @@ package cn.salasasa.local;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Comparator;
 import java.util.RandomAccess;
 
 /** Rules use deal order. A manual arrangement keeps references to the physical copies. */
@@ -37,7 +38,7 @@ final class LocalHand extends AbstractList<Integer> implements RandomAccess {
 
     @Override
     public Integer set(int index, Integer face) {
-        // Used by the rules engine to sort bot hands. Humans keep their physical deal order.
+        // A face replacement creates a new copy. Sorting must keep the original copies.
         var old = copies.get(index);
         if (old.face() != face) {
             var copy = new Copy(face, ++nextId);
@@ -57,6 +58,15 @@ final class LocalHand extends AbstractList<Integer> implements RandomAccess {
     }
 
     int revision() { return revision; }
+
+    List<Integer> copyIds() { return copies.stream().map(Copy::id).toList(); }
+
+    void sortStanding(int count, Comparator<Integer> order) {
+        var standing = copies.subList(0, count);
+        var before = List.copyOf(standing);
+        standing.sort(Comparator.comparing(Copy::face, order));
+        if (!before.equals(standing)) revision++;
+    }
 
     List<Integer> order() {
         return arrangement == null ? List.of() : arrangement.stream().map(copies::indexOf).toList();

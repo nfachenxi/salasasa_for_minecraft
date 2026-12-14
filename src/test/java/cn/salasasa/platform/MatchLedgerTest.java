@@ -55,6 +55,41 @@ class MatchLedgerTest {
     }
 
     @Test
+    void retainsWinDetailsAfterRotatedHandsAreReconciled() {
+        var ledger = new MatchLedger();
+        var wins = new int[][] { {48, -16, -16, -16}, {-16, 48, -16, -16}, {-8, -24, 40, -8} };
+        for (int round = 1; round <= 4; round++) {
+            var packet = snapshot(round, 5 - round, false);
+            var game = packet.getAsJsonObject("game_info");
+            game.addProperty("room_rule", "guobiao");
+            for (int seat = 0; seat < 4; seat++) {
+                var player = game.getAsJsonArray("players_info").get(seat).getAsJsonObject();
+                for (int hand = 0; hand < round - 1; hand++) {
+                    player.getAsJsonArray("score_history").add(wins[hand][seat]);
+                    player.getAsJsonArray("round_number_history").add(hand + 1);
+                }
+            }
+            ledger.accept(packet);
+            for (int hand = 0; hand < round - 1; hand++) {
+                var row = ledger.hands().get(hand);
+                assertEquals("fan-" + hand, row.description());
+                assertEquals(hand != 2, row.tsumo());
+            }
+            if (round > wins.length) break;
+
+            var result = obj("{'show_result_info':{'score_changes':{},'hu_fan':[]}}");
+            var info = result.getAsJsonObject("show_result_info");
+            info.addProperty("hu_class", round == 3 ? "hu_first" : "hu_self");
+            info.getAsJsonArray("hu_fan").add("fan-" + (round - 1));
+            for (int seat = 0; seat < 4; seat++)
+                info.getAsJsonObject("score_changes").addProperty(Integer.toString(seat), wins[round - 1][seat]);
+            ledger.accept(result);
+            assertEquals(java.util.Arrays.stream(wins[round - 1]).boxed().toList(),
+                    ledger.hands().getLast().deltas());
+        }
+    }
+
+    @Test
     void restoresPendingResultWithoutDuplicatingScoreHistory() {
         var l = new MatchLedger();
         var p = snapshot(1, 0, true);
@@ -68,6 +103,7 @@ class MatchLedgerTest {
         l.accept(replay);
         assertEquals(1, l.hands().size());
         assertEquals("平和", l.hands().getFirst().description());
+        assertEquals(List.of(0, 1, 2, 3), l.hands().getFirst().totals());
     }
 
     @Test

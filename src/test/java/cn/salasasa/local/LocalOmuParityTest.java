@@ -18,6 +18,38 @@ class LocalOmuParityTest {
     private final LocalTestClock clock = new LocalTestClock();
     private final List<JsonObject> events = new ArrayList<>();
 
+    @Test void sortingBotHandsPreservesPhysicalCopiesAndTheDrawSlot() {
+        var hand = new LocalHand();
+        hand.addAll(List.of(23, 15, 11, 15, 105));
+        var ids = hand.copyIds();
+        hand.sortStanding(4, Comparator.naturalOrder());
+        assertEquals(List.of(11, 15, 15, 23, 105), hand);
+        assertEquals(List.of(ids.get(2), ids.get(1), ids.get(3), ids.get(0), ids.get(4)), hand.copyIds());
+        hand.remove(1);
+        assertEquals(ids.get(3), hand.copyIds().get(1));
+    }
+
+    @Test void onlyCasualWorldSnapshotsIdentifyCopiesAndOnlyOpeningCarriesTheCue() {
+        for (String mode : List.of("competitive", "casual")) {
+            events.clear();
+            var match = createMatch("tenhou", obj("local_mode", mode));
+            var p = match.seats.getFirst();
+            var snap = match.publicSnapshot();
+            var row = snap.getAsJsonArray("players_info").get(0).getAsJsonObject();
+            if ("casual".equals(mode))
+                assertEquals(p.hand.copyIds(), ints(row.getAsJsonObject("local_hand_layout").getAsJsonArray("copy_ids")));
+            else assertFalse(snap.toString().contains("copy_ids"));
+            assertFalse(match.snapshot(p).toString().contains("copy_ids"));
+            assertFalse(snap.has("opening_deal"));
+            assertEquals(1, events.stream().filter(e -> e.has("packet")
+                    && flag(e.getAsJsonObject("packet"), "opening_deal", false)).count());
+            events.clear();
+            match.connection(p.id, false);
+            match.connection(p.id, true);
+            assertTrue(events.stream().anyMatch(e -> e.has("packet") && flag(e.getAsJsonObject("packet"), "restore_hand", false)));
+        }
+    }
+
     @AfterEach
     void release() {
         clock.shutdownNow();
@@ -236,6 +268,29 @@ class LocalOmuParityTest {
         assertEquals(46, owner.river.getLast());
         assertEquals(2, Collections.frequency(owner.hand, 15));
         assertEquals(12, owner.hand.order().get(1), "the drawn copy stays in the chosen slot after merging");
+    }
+
+    @Test
+    void observerReceivesReorderedHandBeforeDragRelease() {
+        var game = createMatch("beginner", obj("local_mode", "casual", "use_flowers", false));
+        var owner = game.seats.getFirst();
+        int revision = owner.hand.revision();
+        game.updateHover(owner, 2);
+        game.action(owner.id, obj("type", "gamestate/local_drag_tile", "gamestate_id", game.id, "revision", revision,
+                "hand_index", 2, "slot", 4, "offset", 200, "depth", 0));
+        var order = new ArrayList<Integer>();
+        for (int i = 0; i < owner.hand.size(); i++) order.add(i);
+        order.add(4, order.remove(2));
+        events.clear();
+        game.action(owner.id, obj("type", "gamestate/local_reorder_hand", "gamestate_id", game.id,
+                "revision", revision, "slots", order));
+        var world = events.stream().filter(e -> str(e, "event", "").startsWith("world")).toList();
+        assertEquals(List.of("worldView", "worldHover"), world.stream().map(e -> str(e, "event", "")).toList());
+        var row = world.getFirst().getAsJsonObject("packet").getAsJsonArray("players_info").get(0).getAsJsonObject();
+        assertFalse(row.has("hovered_index"));
+        assertEquals(order, ints(row.getAsJsonObject("local_hand_layout").getAsJsonArray("order")));
+        assertEquals(-1, num(world.getLast().getAsJsonObject("packet"), "hand_index", 0));
+        game.clearWindow();
     }
 
     @Test

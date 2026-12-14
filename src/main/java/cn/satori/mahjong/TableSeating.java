@@ -154,9 +154,7 @@ public final class TableSeating {
             entity.discard();
             return false;
         }
-        player.setYRot(180 + targetSeat * 90);
-        player.setYHeadRot(player.getYRot());
-        player.setYBodyRot(player.getYRot());
+        entity.faceTable(player);
         open(player, center);
         return true;
     }

@@ -78,6 +78,7 @@ public final class ProjectedWall {
     public TableWall frame(int authoritativeCount, boolean hongque) {
         if (slots.size() != authoritativeCount) restore(rule, authoritativeCount, tailDraws);
         return hongque ? TableWall.projectedHongque(slots, drawn)
-                : TableWall.projected(slots, drawn, rule == Replacement.SANMA_RINSHAN ? 3 : 4);
+                : TableWall.projected(slots, drawn, rule == Replacement.SANMA_RINSHAN ? 3 : 4,
+                        rule == Replacement.RINSHAN || rule == Replacement.SANMA_RINSHAN);
     }
 }

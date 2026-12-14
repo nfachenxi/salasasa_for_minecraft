@@ -168,18 +168,17 @@ public final class MatchLedger {
 
     private void settle(JsonObject result) {
         totals(result.getAsJsonObject("player_to_score"));
-        boolean byOrig = result.has("score_history_changes") && result.get("score_history_changes").isJsonObject();
-        var changes = byOrig ? result.getAsJsonObject("score_history_changes") : result.getAsJsonObject("score_changes");
+        var historyChanges = result.get("score_history_changes");
+        var changes = historyChanges != null && historyChanges.isJsonObject()
+                ? historyChanges.getAsJsonObject() : result.getAsJsonObject("score_changes");
         if (changes == null) return;
         String key = round + "/" + text(result, "action_tick") + "/" + changes;
         if (!seen.add(key)) return;
-        int[] deltaArr = new int[4];
-        for (int i = 0; i < 4; i++) {
-            int val = num(changes, Integer.toString(i), 0);
-            int target = byOrig ? i : (originals[i] >= 0 ? originals[i] : i);
-            deltaArr[target] = val;
-        }
-        List<Integer> deltas = List.of(deltaArr[0], deltaArr[1], deltaArr[2], deltaArr[3]);
+        // Both delta fields use original_player_index. Only player_to_score uses
+        // the current wind positions and needs the translation in totals().
+        List<Integer> deltas = List.of(
+                num(changes, "0", 0), num(changes, "1", 0),
+                num(changes, "2", 0), num(changes, "3", 0));
         String huClass = text(result, "hu_class");
         boolean isTsumo = "hu_self".equals(huClass)
                 || (result.has("is_zimo") && !result.get("is_zimo").isJsonNull() && result.get("is_zimo").getAsBoolean());
@@ -193,16 +192,14 @@ public final class MatchLedger {
                                     .filter(JsonElement::isJsonPrimitive)
                                     .map(JsonElement::getAsString)
                                     .toList());
-        List<Integer> runningTotals = computeTotals(deltas);
-        var hand = new Hand(round, deltas, label, isTsumo, runningTotals);
         if (!hands.isEmpty()) {
             var last = hands.getLast();
             if (last.round == round && last.description.isEmpty() && last.deltas.equals(deltas)) {
-                hands.set(hands.size() - 1, hand);
+                hands.set(hands.size() - 1, new Hand(round, deltas, label, isTsumo, last.totals));
                 return;
             }
         }
-        hands.add(hand);
+        hands.add(new Hand(round, deltas, label, isTsumo, computeTotals(deltas)));
     }
 
     private List<Integer> computeTotals(List<Integer> deltas) {

@@ -21,6 +21,18 @@ public final class TableBlockEntity extends BlockEntity {
     private String feltColor = "";
     /** Packed 4 seats x 4 bits: 0=none, 1=摸打(kind 0), 2=牌效(kind 2), 3=高性能(kind 3). */
     private int botSeats;
+    private int chairActions;
+    private final String[] seatLabels = {"", "", "", ""};
+
+    public int chairAction(int chair) { return TableStatus.get(chairActions, chair); }
+    public String seatLabel(int chair) { return seatLabels[chair]; }
+
+    void updateChairs(int actions, String[] labels) {
+        if (actions == chairActions && java.util.Arrays.equals(labels, seatLabels)) return;
+        chairActions = actions;
+        System.arraycopy(labels, 0, seatLabels, 0, 4);
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+    }
 
     public TableBlockEntity(BlockPos pos, BlockState state) {
         super(SatoriMahjong.tableEntityType(), pos, state);
@@ -129,6 +141,8 @@ public final class TableBlockEntity extends BlockEntity {
         onlineProtected = input.getBoolean("online_protected");
         feltColor = input.contains("felt_color") ? input.getString("felt_color") : "";
         botSeats = input.getInt("bot_seats");
+        chairActions = input.getInt("chair_actions");
+        for (int i = 0; i < 4; i++) seatLabels[i] = input.getString("seat_status_" + i);
     }
 
     @Override
@@ -140,6 +154,8 @@ public final class TableBlockEntity extends BlockEntity {
         tag.putBoolean("online_protected", onlineProtected);
         tag.putString("felt_color", feltColor);
         tag.putInt("bot_seats", botSeats);
+        tag.putInt("chair_actions", chairActions);
+        for (int i = 0; i < 4; i++) if (!seatLabels[i].isEmpty()) tag.putString("seat_status_" + i, seatLabels[i]);
         return tag;
     }
 

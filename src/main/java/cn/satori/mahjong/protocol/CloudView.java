@@ -73,7 +73,7 @@ public final class CloudView {
         wall =
                 display.get("wall").isJsonNull()
                         ? null
-                        : new TableWall(display.getAsJsonObject("wall"));
+                        : new TableWall(display.getAsJsonObject("wall"), ruleMode().equals("riichi"));
         if (wall == null && !Set.of("waiting_players", "ready", "cancelled").contains(status()))
             throw new IllegalArgumentException("missing_round_wall");
     }

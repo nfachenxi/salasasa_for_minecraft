@@ -198,6 +198,25 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         }
     }
 
+    private static void drawCaption(PoseStack pose, MultiBufferSource buffers, Quaternionf rotation, Font font,
+            String text, boolean online, double x, double y, double z, float scale) {
+        pose.pushPose();
+        pose.translate(x, y, z);
+        pose.mulPose(rotation);
+        pose.scale(scale, -scale, scale);
+        int row = 0;
+        for (String line : text.split("\n")) {
+            var label = OnlineIndicator.tableLine(line, row == 0 && online);
+            float left = -font.width(label) / 2f;
+            font.drawInBatch(label, left, row, 0xffa4f7ea, false, pose.last().pose(), buffers,
+                    Font.DisplayMode.SEE_THROUGH, 0x990a1821, 15728880);
+            font.drawInBatch(label, left, row, 0xffa4f7ea, false, pose.last().pose(), buffers,
+                    Font.DisplayMode.NORMAL, 0, 15728880);
+            row += 11;
+        }
+        pose.popPose();
+    }
+
     private static String roomLabel(TableBlockEntity table) {
         String[] lines = table.roomLabel().split("\n");
         String heading = cn.salasasa.platform.PlatformText.tableLine(lines[0], 0);
@@ -277,40 +296,20 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         pose.pushPose();
         pose.translate(.5, 0, .5);
         if (!state.networkLabel.isEmpty()) {
-            pose.pushPose();
-            pose.translate(0, 1.92, 0);
-            pose.mulPose(camOrientation);
-            pose.scale(0.018f, -0.018f, 0.018f);
-            Font font = mc.font;
-            int lineY = 0;
-            for (String line : state.networkLabel.split("\n")) {
-                var label = OnlineIndicator.tableLine(line, lineY == 0 && state.publicRoom);
-                float halfW = -font.width(label) / 2f;
-                font.drawInBatch(
-                        label,
-                        halfW,
-                        lineY,
-                        0xffa4f7ea,
-                        false,
-                        pose.last().pose(),
-                        buffers,
-                        Font.DisplayMode.SEE_THROUGH,
-                        0x990a1821,
-                        15728880);
-                font.drawInBatch(
-                        label,
-                        halfW,
-                        lineY,
-                        0xffa4f7ea,
-                        false,
-                        pose.last().pose(),
-                        buffers,
-                        Font.DisplayMode.NORMAL,
-                        0,
-                        15728880);
-                lineY += 11;
+            // Keep the room caption above remote nameplates when looking down across a diagonal.
+            double captionY = !WorldLocalBoards.ghosts(table).isEmpty() ? 3.34 : state.botSeats != 0 ? 2.97 : 2.38;
+            drawCaption(pose, buffers, camOrientation, mc.font, state.networkLabel, state.publicRoom,
+                    0, captionY, 0, .017f);
+            for (int chair = 0; chair < 4; chair++) {
+                var caption = table.seatLabel(chair);
+                if (caption.isEmpty()) continue;
+                var dir = TableSeating.outward(chair);
+                String[] lines = caption.split("\n");
+                for (int i = 0; i < lines.length; i++)
+                    lines[i] = cn.salasasa.platform.PlatformText.tableLine(lines[i], i);
+                drawCaption(pose, buffers, camOrientation, mc.font, String.join("\n", lines), true,
+                        2 * dir.getStepX(), 2.80, 2 * dir.getStepZ(), .016f);
             }
-            pose.popPose();
         }
         furniture.submit(
                 pose,
@@ -329,6 +328,12 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         int destroyStage = destroyStageForTable(mc, table);
         if (destroyStage >= 0) {
             furniture.submitCracks(pose, buffers, destroyStage);
+        }
+        for (var ghost : WorldLocalBoards.ghosts(table)) {
+            var dir = TableSeating.outward(ghost.chair());
+            RemotePlayerModel.draw(ghost, pose, buffers, state.lightCoords);
+            drawCaption(pose, buffers, camOrientation, mc.font, ghost.name(), true,
+                    2 * dir.getStepX(), 2.12, 2 * dir.getStepZ(), .014f);
         }
         if (state.botSeats != 0) {
             for (int chair = 0; chair < 4; chair++) {

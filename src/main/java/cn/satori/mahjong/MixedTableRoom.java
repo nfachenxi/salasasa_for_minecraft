@@ -72,7 +72,15 @@ final class MixedTableRoom {
             String name,
             String lease,
             SalasasaEnvironment environment,
-            Capabilities capabilities) {}
+            Capabilities capabilities, String displayId, String displayToken) {}
+
+    record Display(SalasasaEnvironment environment, String id, String token) {}
+
+    Display display(UUID id) {
+        var account = accounts.get(id);
+        return account == null || account.displayToken.isEmpty() || account.displayId.isEmpty() ? null
+                : new Display(account.environment, account.displayId, account.displayToken);
+    }
 
     private record Handoff(SalasasaEnvironment environment, JsonObject body, Map<Integer, UUID> players) {}
 
@@ -181,6 +189,7 @@ final class MixedTableRoom {
         JsonObject j = new JsonObject();
         j.addProperty("challenge", b.nonce);
         j.addProperty("ticket", text(data, "ticket"));
+        if (session.lobby.browsing(id)) j.addProperty("seat_display", true);
         verifying.put(id, b);
         call(
                 issuer,
@@ -206,9 +215,10 @@ final class MixedTableRoom {
                             reply.has("capabilities") && reply.get("capabilities").isJsonObject()
                                     ? Capabilities.parse(reply.getAsJsonObject("capabilities"))
                                     : null;
-                    accounts.put(
-                            id,
-                            new Account(uid, text(reply, "name"), text(reply, "lease"), issuer, caps));
+                    var display = reply.has("seat_display") && reply.get("seat_display").isJsonObject()
+                            ? reply.getAsJsonObject("seat_display") : new JsonObject();
+                    accounts.put(id, new Account(uid, text(reply, "name"), text(reply, "lease"), issuer, caps,
+                            text(display, "table"), text(display, "token")));
                     session.send(p, "boundSeat", new JsonObject(), true);
                     session.broadcast();
                 });
@@ -353,8 +363,17 @@ final class MixedTableRoom {
             if (success(reply) && reply.has("handed_off") && reply.get("handed_off").getAsBoolean()) {
                 String displayToken = text(reply, "display_token");
                 reply.remove("display_token");
-                session.finishHandoff(current.players, reply);
-                if (!displayToken.isEmpty()) session.connectHandDisplay(current.environment, tableId, displayToken);
+                String preset = session.preset();
+                var slots = new HashMap<Integer, UUID>();
+                var packed = current.body.getAsJsonArray("seats");
+                for (int i = 0; i < packed.size(); i++) {
+                    if (!packed.get(i).isJsonPrimitive()) continue;
+                    String lease = packed.get(i).getAsString();
+                    for (var account : accounts.entrySet())
+                        if (account.getValue().lease.equals(lease)) slots.put(i, account.getKey());
+                }
+                session.finishHandoff(current.players, reply, slots);
+                if (!displayToken.isEmpty()) session.connectHandDisplay(current.environment, tableId, displayToken, preset);
                 return;
             }
             if (reply.has("retry") || (success(reply) && !reply.has("closed"))) {

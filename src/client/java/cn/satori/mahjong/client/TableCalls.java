@@ -26,6 +26,10 @@ final class TableCalls {
     }
 
     static void play(String name, float volume) {
+        if (name.equals("tile.rinshan")) {
+            name = "tile.discard";
+            volume *= .38f;
+        }
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
                 SoundEvent.createVariableRangeEvent(SatoriMahjong.id(name)), 1.0f, volume));
     }

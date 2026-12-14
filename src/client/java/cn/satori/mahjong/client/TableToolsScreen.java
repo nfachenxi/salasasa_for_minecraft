@@ -118,6 +118,8 @@ final class TableToolsScreen extends Screen {
     }
 
     private void menu() {
+        if (c.sharingHand()) item(tr("salasasa.share.stop"), c::stopSharing);
+        else if (c.canShare()) item(tr("salasasa.share.start"), c::shareHand);
         if (!t.roomId().isEmpty() && !c.board.active) item(tr("salasasa.ui.manage_room_and_seats"), () -> t.show(Tab.ROOM));
         if (c.userId != 0) {
             item(tr("salasasa.ui.friends_and_spectator_requests"), t::openFriends);

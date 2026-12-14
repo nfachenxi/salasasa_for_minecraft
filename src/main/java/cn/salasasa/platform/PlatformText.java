@@ -145,8 +145,55 @@ public final class PlatformText {
         return Component.translatableWithFallback("salasasa.value." + unit, source, match.group(1)).getString();
     }
 
+    private static final Map<String, String> DISPLAY = Map.ofEntries(
+            Map.entry("等待入座", "salasasa.display.waiting"),
+            Map.entry("本地对局", "salasasa.display.local"),
+            Map.entry("休闲模式", "salasasa.display.casual"),
+            Map.entry("竞技模式", "salasasa.display.competitive"),
+            Map.entry("等候中", "salasasa.display.waiting_room"),
+            Map.entry("对局中", "salasasa.display.playing"),
+            Map.entry("联机大厅", "salasasa.display.lobby"),
+            Map.entry("联机对局", "salasasa.display.online"),
+            Map.entry("联机匹配", "salasasa.display.matching"),
+            Map.entry("匹配中", "salasasa.display.queue"),
+            Map.entry("自定义", "salasasa.display.custom"),
+            Map.entry("赛事", "salasasa.display.events"),
+            Map.entry("匹配场", "salasasa.display.ranked"),
+            Map.entry("初级场", "salasasa.display.beginner"),
+            Map.entry("中级场", "salasasa.display.intermediate"),
+            Map.entry("高级场", "salasasa.display.advanced"),
+            Map.entry("国标麻将", "salasasa.display.guobiao"),
+            Map.entry("立直麻将", "salasasa.display.riichi"),
+            Map.entry("三人立直", "salasasa.display.sanma"),
+            Map.entry("四川麻将", "salasasa.display.sichuan"),
+            Map.entry("青雀", "salasasa.display.qingque"),
+            Map.entry("虹雀", "salasasa.display.hongque"),
+            Map.entry("古典麻将", "salasasa.display.classical"),
+            Map.entry("中庸麻将", "salasasa.display.zhongyong"),
+            Map.entry("红中麻将", "salasasa.display.hongzhong"),
+            Map.entry("南昌麻将", "salasasa.display.nanchang"),
+            Map.entry("北京麻将", "salasasa.display.beijing"),
+            Map.entry("上海麻将", "salasasa.display.shanghai"),
+            Map.entry("武汉麻将", "salasasa.display.wuhan"),
+            Map.entry("血战双打", "salasasa.display.doubles"),
+            Map.entry("换三张", "salasasa.display.exchange"),
+            Map.entry("血流换三张", "salasasa.display.xueliu"),
+            Map.entry("血战到底", "salasasa.display.xuezhan"),
+            Map.entry("标准", "salasasa.display.standard"),
+            Map.entry("地方规", "salasasa.display.regional"),
+            Map.entry("天凤规", "salasasa.display.tenhou"),
+            Map.entry("雀魂规", "salasasa.display.majsoul"));
+
     /** Older saved worlds store Chinese text on the block entity. Only translate the rules in it. */
     public static String tableLine(String line, int number) {
+        String[] fields = line.split(" · ");
+        if (DISPLAY.containsKey(fields[0])) {
+            for (int i = 0; i < fields.length; i++) {
+                String key = DISPLAY.get(fields[i]);
+                if (key != null) fields[i] = tr(key);
+            }
+            return String.join(" · ", fields);
+        }
         if (number == 0) {
             String live = "◎ 实时观战 · ", online = "在线房间 · ";
             if (line.startsWith(live)) return tr("salasasa.table.live", tableLine(line.substring(live.length()), 0));

@@ -19,7 +19,13 @@ public final class TableWall {
     public final int firstDraw;
     private final JsonArray drawn;
 
+    public final int rinshanSlot;
+
     TableWall(JsonObject raw) {
+        this(raw, false);
+    }
+
+    TableWall(JsonObject raw, boolean riichi) {
         counted=false;
         roller = raw.get("roller").getAsInt();
         dealing = raw.get("dealing").getAsBoolean();
@@ -45,6 +51,10 @@ public final class TableWall {
             markers.add(new Indicator(d.get("slot").getAsInt(), d.get("face").getAsInt()));
         }
         indicators = List.copyOf(markers);
+        // Satori's break can be on any side. The initial indicator is two stacks in
+        // from the end, even after the dead wall has been replenished by a kan.
+        int end = riichi && !indicators.isEmpty() ? Math.floorMod(indicators.getFirst().slot() - 4, 136) : -1;
+        rinshanSlot = deadWall.contains(end) && remaining.contains(end) ? end : -1;
         if (roller < 0
                 || roller > 3
                 || dice.size() != 2
@@ -58,7 +68,7 @@ public final class TableWall {
     /** Cosmetic slot allocation for protocols that expose only a wall count. No tile identities are inferred. */
     public static TableWall counted(int count) {
         int size = Math.clamp(count, 0, 136);
-        return new TableWall(java.util.stream.IntStream.range(0, size).boxed().toList(), Math.min(135, size), false, 4, 136, 13);
+        return new TableWall(java.util.stream.IntStream.range(0, size).boxed().toList(), Math.min(135, size), false, 4, 136, 13, false);
     }
 
     public static TableWall projected(List<Integer> slots, int drawnSlot) {
@@ -66,14 +76,19 @@ public final class TableWall {
     }
 
     public static TableWall projected(List<Integer> slots, int drawnSlot, int players) {
-        return new TableWall(List.copyOf(slots), drawnSlot, true, players, players == 3 ? 108 : 136, 13);
+        return projected(slots, drawnSlot, players, false);
+    }
+
+    public static TableWall projected(List<Integer> slots, int drawnSlot, int players, boolean riichi) {
+        return new TableWall(List.copyOf(slots), drawnSlot, true, players, players == 3 ? 108 : 136, 13, riichi);
     }
 
     public static TableWall projectedHongque(List<Integer> slots, int drawnSlot) {
-        return new TableWall(List.copyOf(slots), drawnSlot, true, 4, 126, 11);
+        return new TableWall(List.copyOf(slots), drawnSlot, true, 4, 126, 11, false);
     }
 
-    private TableWall(List<Integer> slots, int drawnSlot, boolean upperFirst, int players, int initialCount, int handSize) {
+    private TableWall(List<Integer> slots, int drawnSlot, boolean upperFirst, int players, int initialCount, int handSize, boolean riichi) {
+        rinshanSlot = riichi && slots.contains(0) ? 0 : -1;
         counted=true;
         roller=0;
         dealing=false;
@@ -101,6 +116,10 @@ public final class TableWall {
         var result = new ArrayList<Integer>();
         values.forEach(v -> result.add(v.getAsInt()));
         return List.copyOf(result);
+    }
+
+    public TableScene.Tile tile(int slot) {
+        return slot == rinshanSlot && slot >= 0 ? Rinshan.tile(slot, 1f) : TableLayout.wall(slot, 0);
     }
 
     public int drawnSlot(int seat) {

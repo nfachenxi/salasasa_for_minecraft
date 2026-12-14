@@ -261,6 +261,8 @@ final class TableTransition {
                 if (!jumpDeal && !openingHasTsumo && openingHasDrawn) {
                     sounds.add(new TableScene.Sound(0, "tile.draw", 0, start + Math.round((cue.start + 3.67f) * 1_000_000_000.0)));
                 }
+                if (wall != null && wall.rinshanSlot >= 0)
+                    sounds.add(new TableScene.Sound(0, "tile.rinshan", -1, start + Rinshan.CONTACT_NS));
                 continue;
             }
             String name =
@@ -490,11 +492,10 @@ final class TableTransition {
             if (!initialWall.contains(i) || moving.contains(i)) continue;
             if (remaining.contains(i)) {
                 final int slot = i;
-                frame.add(
-                        target.stream()
-                                .filter(t -> t.key().equals("wall-" + slot))
-                                .findFirst()
-                                .orElseThrow());
+                Tile settled = target.stream().filter(t -> t.key().equals("wall-" + slot)).findFirst().orElseThrow();
+                frame.add(wall.rinshanSlot >= 0
+                        ? Rinshan.opening(settled, wall.rinshanSlot, (time - Rinshan.START) / Rinshan.DURATION)
+                        : settled);
             } else frame.add(TableLayout.wall(i, 0));
         }
         return List.copyOf(frame);

@@ -4,6 +4,7 @@ import cn.satori.mahjong.HostedPackets;
 import cn.satori.mahjong.ChairBlock;
 import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.TableSeating;
+import cn.satori.mahjong.TableStatus;
 import cn.satori.mahjong.TableSeatEntity;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
@@ -74,9 +75,23 @@ final class OutsideChairBotScreen extends Screen {
         var state = mc.level.getBlockState(pos);
         if (!(state.getBlock() instanceof ChairBlock)) return null;
         BlockPos center = pos.relative(state.getValue(ChairBlock.FACING), 2);
-        if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table) || table.isSatoriTable()
-                || table.isOnlineProtected() && WorldLocalBoards.forTable(table) == null) return null;
+        if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table) || table.isSatoriTable()) return null;
         int chair = TableSeating.direction(center, pos.getCenter());
+        int action = table.chairAction(chair);
+        if (action != TableStatus.NONE) {
+            String key = switch (action) {
+                case TableStatus.ASK -> "ask";
+                case TableStatus.PENDING -> "pending";
+                case TableStatus.SHOWN -> "shown";
+                case TableStatus.REMOVE -> "remove_hint";
+                case TableStatus.EMPTY -> "empty_hint";
+                case TableStatus.SEAT_ONLY -> "sit";
+                default -> "";
+            };
+            return key.isEmpty() ? null : Component.translatable("salasasa.chair." + key)
+                    .withColor(action == TableStatus.REMOVE ? 0xffd479 : 0xddffe4);
+        }
+        if (table.isOnlineProtected()) return null;
         boolean hasBot = table.botTier(chair) != 0;
         boolean occupied = !mc.level.getEntitiesOfClass(TableSeatEntity.class, new AABB(pos).inflate(.25),
                 seat -> seat.center().equals(center) && seat.direction() == chair && seat.isVehicle()).isEmpty();

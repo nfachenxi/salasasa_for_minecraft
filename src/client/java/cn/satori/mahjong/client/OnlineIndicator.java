@@ -13,7 +13,8 @@ final class OnlineIndicator {
                       ResourceLocation.fromNamespaceAndPath("salasasa_for_minecraft", "online")));
 
   static boolean publicRoom(String serverLabel) {
-    return serverLabel.startsWith("远程联机房间")
+    return serverLabel.startsWith("联机")
+        || serverLabel.startsWith("远程联机房间")
         || serverLabel.startsWith("在线房间 · ")
         || serverLabel.startsWith("◎ 实时观战 · 在线房间 · ");
   }

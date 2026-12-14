@@ -78,8 +78,54 @@ final class SalasasaScreen extends Screen {
 
     boolean isRiichiAdvancedOpen() { return riichiAdvancedOpen; }
     void toggleRiichiAdvanced() { riichiAdvancedOpen = !riichiAdvancedOpen; }
-    void openLeaveConfirm() { leaveConfirmOpen = true; }
-    void closeLeaveConfirm() { leaveConfirmOpen = false; }
+    void openLeaveConfirm() {
+        c.board.cancelHandDrag(true);
+        c.board.clearHover();
+        lastEmptyClickAt = 0;
+        leaveConfirmOpen = true;
+    }
+
+    void closeLeaveConfirm() {
+        leaveConfirmOpen = false;
+        rebuildWidgets();
+    }
+
+    private void prepareLeaveConfirm() {
+        int mw = leaveDialogWidth();
+        int mh = leaveDialogHeight();
+        int mx = (width - mw) / 2;
+        int my = (height - mh) / 2;
+        int bw = (mw - 28) / 2;
+        button(tr("salasasa.leave.yes"), mx + 10, my + mh - 27, bw, () -> {
+            leaveConfirmOpen = false;
+            leave();
+        });
+        button(tr("salasasa.leave.no"), mx + 18 + bw, my + mh - 27, mw - 28 - bw, this::closeLeaveConfirm);
+    }
+
+    private void renderLeaveConfirm(GuiGraphics g, int mx, int my, float tick) {
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        g.fill(0, 0, width, height, 0x77000000);
+        int mw = leaveDialogWidth();
+        int mh = leaveDialogHeight();
+        int modalX = (width - mw) / 2;
+        int modalY = (height - mh) / 2;
+        g.fill(modalX - 1, modalY - 1, modalX + mw + 1, modalY + mh + 1, 0xff5a7a8c);
+        g.fill(modalX, modalY, modalX + mw, modalY + mh, 0xff172530);
+        g.fill(modalX, modalY, modalX + mw, modalY + 2, 0xffffa63a);
+        g.drawCenteredString(font, Component.translatable("salasasa.leave.title"),
+                modalX + mw / 2, modalY + 17, 0xfff3eee4);
+        if (c.online) {
+            int lineY = modalY + 34;
+            for (var line : font.split(leaveWarning(), mw - 24)) {
+                g.drawCenteredString(font, line, modalX + mw / 2, lineY, 0xffdfcda8);
+                lineY += 11;
+            }
+        }
+        super.render(g, mx, my, tick);
+        g.pose().popPose();
+    }
 
     boolean remoteLobbyNoticeOpen() { return c.page == ROOMS && remoteLobbyNotice != null; }
 
@@ -300,6 +346,10 @@ final class SalasasaScreen extends Screen {
             case RULES -> rules();
             case GAME -> {
                 if (c.reconnectingGame()) break;
+                if (leaveConfirmOpen) {
+                    prepareLeaveConfirm();
+                    break;
+                }
                 c.board.widgets(this);
                 if (c.board.hasBlockingResultOverlay()) break;
                 String menu = c.tools.menuLabel();
@@ -351,7 +401,7 @@ final class SalasasaScreen extends Screen {
                         int quitW = font.width(quitLabel) + 14;
                         nextRight -= quitW;
                         button(quitLabel, nextRight, 6, quitW, () -> {
-                            leaveConfirmOpen = true;
+                            openLeaveConfirm();
                             rebuildWidgets();
                         });
                     }
@@ -445,7 +495,7 @@ final class SalasasaScreen extends Screen {
                                 }));
                                 rowY += 21;
                             }
-                            if (!c.online && c.board.isBotSeat(menuSeat)) {
+                            if (canKickBot(menuSeat)) {
                                 var kickBtn = button(tr("salasasa.ui.kick_bot"), mx + 5, rowY, mw - 10, () -> {
                                     var req = new JsonObject();
                                     req.addProperty("seat_original_index", c.board.seatOriginalIndex(menuSeat));
@@ -537,21 +587,6 @@ final class SalasasaScreen extends Screen {
                 }
                 if (c.spectator) button(tr("salasasa.ui.stop_spectating"), width - 72, 6, 66, c::endSpectating);
                 stickerPicker.populate(this);
-                if (leaveConfirmOpen) {
-                    int mw = leaveDialogWidth();
-                    int mh = leaveDialogHeight();
-                    int mx = (width - mw) / 2;
-                    int my = (height - mh) / 2;
-                    int bw = (mw - 28) / 2;
-                    button(tr("salasasa.leave.yes"), mx + 10, my + mh - 27, bw, () -> {
-                        leaveConfirmOpen = false;
-                        leave();
-                    });
-                    button(tr("salasasa.leave.no"), mx + 18 + bw, my + mh - 27, mw - 28 - bw, () -> {
-                        leaveConfirmOpen = false;
-                        rebuildWidgets();
-                    });
-                }
             }
         }
         if (c.page != SEAT && !inRoom()) {
@@ -1093,7 +1128,7 @@ final class SalasasaScreen extends Screen {
             remoteLobbyNotice.mouseClicked(mx, my, button);
             return true;
         }
-        if (c.page == GAME && c.board.hasBlockingResultOverlay()) {
+        if (c.page == GAME && (leaveConfirmOpen || c.board.hasBlockingResultOverlay())) {
             super.mouseClicked(mx, my, button);
             return true;
         }
@@ -1124,7 +1159,7 @@ final class SalasasaScreen extends Screen {
                 return true;
             }
             if (button == 0 && c.board.clearDiscardSelection()) rebuildWidgets();
-            if (!settingsOpen && !voteOpen && !leaveConfirmOpen) {
+            if (!settingsOpen && !voteOpen) {
                 if (button == 1 && c.board.handleMouseShortcut(true)) {
                     lastEmptyClickAt = 0;
                     return true;
@@ -1145,7 +1180,7 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-        if (rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
+        if (leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && c.board.hasBlockingResultOverlay()) {
             c.board.scrollResult(vertical);
             return true;
@@ -1158,7 +1193,7 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
+        if (leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && !c.spectator && button == 0 && c.board.dragHand(mx, my, width, height)) return true;
         if (c.page == RULES && ruleGrid.drag(my)) return true;
         return super.mouseDragged(mx, my, button, dx, dy);
@@ -1166,7 +1201,7 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
-        if (rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
+        if (leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && !c.spectator && button == 0 && c.board.releaseHand(mx, my, width, height)) return true;
         if (c.page == RULES && ruleGrid.release()) return true;
         return super.mouseReleased(mx, my, button);
@@ -1176,8 +1211,13 @@ final class SalasasaScreen extends Screen {
         return addRenderableWidget(new EditBox(font, left, top, width, 19, Component.literal(label)));
     }
 
+    private boolean canKickBot(int seat) {
+        return !c.online && c.board.isBotSeat(seat)
+                && (!c.seat.has("manageMatchBots") || SalasasaClient.flag(c.seat, "manageMatchBots"));
+    }
+
     void leave() {
-        if (!c.handedOffRoom) ClientPlayNetworking.send(new TablePackets.Leave());
+        if (c.pos != null || !c.handedOffRoom) ClientPlayNetworking.send(new TablePackets.Leave());
         c.detachTable();
         minecraft.setScreen(null);
     }
@@ -1213,8 +1253,7 @@ final class SalasasaScreen extends Screen {
         }
         if (leaveConfirmOpen) {
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-                leaveConfirmOpen = false;
-                rebuildWidgets();
+                closeLeaveConfirm();
                 return true;
             }
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
@@ -1232,7 +1271,7 @@ final class SalasasaScreen extends Screen {
                 return true;
             }
             if (c.page == GAME) {
-                leaveConfirmOpen = true;
+                openLeaveConfirm();
                 rebuildWidgets();
                 return true;
             }
@@ -1261,7 +1300,8 @@ final class SalasasaScreen extends Screen {
         if (rejoinDialogOpen()) {
             if (!abandonConfirmation.isEmpty()) cancelAbandon();
             else if (c.reconnectingGame()) minecraft.setScreen(new PauseScreen(true));
-        } else if (remoteLobbyNoticeOpen()) dismissRemoteLobbyNotice();
+        } else if (leaveConfirmOpen) closeLeaveConfirm();
+        else if (remoteLobbyNoticeOpen()) dismissRemoteLobbyNotice();
         else if (c.page == LOGIN || c.page == REGISTER) c.closeAccountPage();
         else if (c.page == RULES) c.show(c.online ? ROOMS : SEAT);
         else if (c.spectator) c.endSpectating();
@@ -1302,9 +1342,14 @@ final class SalasasaScreen extends Screen {
                 renderRejoinDialog(g, mx, my, t);
                 return;
             }
+            if (leaveConfirmOpen) {
+                c.board.render(g, font, width, height, -1, -1);
+                renderLeaveConfirm(g, mx, my, t);
+                return;
+            }
             c.board.hover(mx, my, width, height);
             c.board.render(g, font, width, height, mx, my);
-            if (c.board.hasBlockingResultOverlay() && !leaveConfirmOpen) {
+            if (c.board.hasBlockingResultOverlay()) {
                 c.board.renderTopOverlay(g, font, width, height);
                 super.render(g, mx, my, t);
                 return;
@@ -1354,7 +1399,7 @@ final class SalasasaScreen extends Screen {
                 var slot = c.board.scoreSlot(menuSeat, width, height);
                 int rows = (!c.online && c.board.isEmptySeat(menuSeat))
                         ? 3
-                        : 1 + (menuSeat != c.board.viewer ? 1 : 0) + (!c.online && c.board.isBotSeat(menuSeat) ? 1 : 0);
+                        : 1 + (menuSeat != c.board.viewer ? 1 : 0) + (canKickBot(menuSeat) ? 1 : 0);
                 int mw = 96;
                 int mh = 18 + rows * 21 + 2;
                 int pmx = slot.x() + slot.width() + 4;
@@ -1369,25 +1414,6 @@ final class SalasasaScreen extends Screen {
             if (!c.spectator && c.board.active && !c.board.finished()) renderLeaveHint(g);
             }
             c.board.renderTopOverlay(g, font, width, height);
-            if (leaveConfirmOpen) {
-                g.fill(0, 0, width, height, 0x77000000);
-                int mw = leaveDialogWidth();
-                int mh = leaveDialogHeight();
-                int modalX = (width - mw) / 2;
-                int modalY = (height - mh) / 2;
-                g.fill(modalX - 1, modalY - 1, modalX + mw + 1, modalY + mh + 1, 0xff5a7a8c);
-                g.fill(modalX, modalY, modalX + mw, modalY + mh, 0xf2172530);
-                g.fill(modalX, modalY, modalX + mw, modalY + 2, 0xffffa63a);
-                g.drawCenteredString(font, Component.translatable("salasasa.leave.title"),
-                        modalX + mw / 2, modalY + 17, 0xfff3eee4);
-                if (c.online) {
-                    int lineY = modalY + 34;
-                    for (var line : font.split(leaveWarning(), mw - 24)) {
-                        g.drawCenteredString(font, line, modalX + mw / 2, lineY, 0xffdfcda8);
-                        lineY += 11;
-                    }
-                }
-            }
         } else {
             var style = seatStyle();
             int left = x - panelInset, right = x + w + panelInset;

@@ -171,7 +171,7 @@ public final class TableLayout {
         }
         if (!Set.of("waiting_players", "ready", "cancelled").contains(view.status())) {
             for (int i : view.wall.remaining) {
-                Tile wall = wall(i, 0);
+                Tile wall = view.wall.tile(i);
                 for (var indicator : view.wall.indicators)
                     if (i == indicator.slot())
                         wall =

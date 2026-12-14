@@ -701,7 +701,7 @@ final class LobbyRoomBrowser {
         return rule + "   " + name;
     }
 
-    private static int roomPlayerCount(JsonObject room) {
+    static int roomPlayerCount(JsonObject room) {
         if (room.has("player_list") && room.get("player_list").isJsonArray()) {
             int n = 0;
             for (JsonElement el : room.getAsJsonArray("player_list")) {

@@ -7,6 +7,8 @@ import cn.salasasa.platform.HongqueWire;
 import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableCenter;
+import cn.satori.mahjong.protocol.ObserverHand;
+import cn.satori.mahjong.protocol.Rinshan;
 import cn.satori.mahjong.protocol.TableAnnouncements;
 import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TableOrientation;
@@ -24,17 +26,21 @@ import java.util.*;
 
 /**
  * Live 3D table projection cache for nearby bystanders viewing any active local match on the server:
- * - Competitive mode: concealed hands are masked as blank white tiles (face=37).
+ * - Competitive mode: concealed hands are masked as question marks (face=37).
  * - Casual mode: concealed hands are shown face-up openly so friends can spectate freely.
  */
 final class WorldLocalBoards {
     record Motion(float fx, float fy, float fz, float fyaw, float fpitch, float lift, long started, long duration) {}
 
     record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
+                    int serial, Map<String, Integer> copyIds, Set<String> drawn, long openingAt,
                     int[] hover, int[] revisions, HandDragPreview[] drags,
                     Map<Integer, List<Integer>> reveals, PlayHints hints, Map<String, Motion> motions) {
         List<Tile> renderTiles() {
-            long now = System.nanoTime();
+            return renderTiles(System.nanoTime(), null);
+        }
+
+        private List<Tile> renderTiles(long now, int[] continuingDrag) {
             List<Tile> frame = tiles;
             if (!motions.isEmpty()) {
                 List<Tile> animated = new ArrayList<>(tiles.size());
@@ -46,8 +52,10 @@ final class WorldLocalBoards {
                         if (elapsed < m.duration()) {
                             anyActive = true;
                             float p = Math.clamp(elapsed / (float) m.duration(), 0f, 1f);
-                            float e = 1f - (1f - p) * (1f - p) * (1f - p); // Cubic ease-out
-                            float arc = 4f * p * (1f - p) * m.lift();
+                            boolean insert = m.duration() == INSERT_NS;
+                            float e = insert ? smooth((p - .14f) / .64f) : smooth(p);
+                            float arc = insert ? m.lift() * smooth(p / .24f) * (1 - smooth((p - .72f) / .28f))
+                                    : 4f * p * (1f - p) * m.lift();
                             float x = m.fx() + (t.x() - m.fx()) * e;
                             float y = m.fy() + (t.y() - m.fy()) * e + arc;
                             float z = m.fz() + (t.z() - m.fz()) * e;
@@ -61,11 +69,28 @@ final class WorldLocalBoards {
                 }
                 if (anyActive) frame = animated;
             }
+            if (openingAt != 0 && now < openingAt + Rinshan.CONTACT_NS) {
+                float progress = ((now - openingAt) / 1_000_000_000f - Rinshan.START) / Rinshan.DURATION;
+                var opening = new ArrayList<>(frame);
+                for (int i = 0; i < opening.size(); i++) {
+                    Tile tile = opening.get(i);
+                    if (tile.key().equals("wall-0") || tile.key().equals("wall-4"))
+                        opening.set(i, Rinshan.opening(tile, 0, progress));
+                }
+                frame = opening;
+            }
             for (int seat = 0; seat < drags.length; seat++) {
+                // A live drag will be applied once on top of the next snapshot.
+                if (continuingDrag != null && continuingDrag[seat] == revisions[seat]) continue;
                 var drag = drags[seat];
                 if (drag.active(now)) frame = drag.apply(frame, seat, handKey(seat, drag.index), true, now);
             }
             return frame;
+        }
+
+        private static float smooth(float value) {
+            float t = Math.clamp(value, 0f, 1f);
+            return t * t * (3 - 2 * t);
         }
 
         private static float lerpAngle(float a, float b, float t) {
@@ -88,7 +113,35 @@ final class WorldLocalBoards {
         }
     }
 
+    private static final long INSERT_NS = 480_000_000L;
     private record Key(ResourceKey<Level> dimension, BlockPos pos) {}
+
+    record Ghost(int chair, String name, long started, boolean discard, int river, int count) {}
+    private static final Map<Key, List<Ghost>> GHOSTS = new HashMap<>();
+    static List<Ghost> ghosts(TableBlockEntity table) {
+        return GHOSTS.getOrDefault(new Key(table.getLevel().dimension(), table.getBlockPos()), List.of());
+    }
+
+    static void roster(ResourceKey<Level> dimension, BlockPos pos, JsonObject packet) {
+        var key = new Key(dimension, pos.immutable());
+        var old = GHOSTS.getOrDefault(key, List.of());
+        var players = new ArrayList<Ghost>();
+        for (var value : packet.getAsJsonArray("ghosts")) {
+            var row = value.getAsJsonObject();
+            int chair = PlayBoard.number(row, "chair", -1);
+            if (chair < 0 || chair > 3) continue;
+            String name = PlayBoard.text(row, "name");
+            int river = PlayBoard.number(row, "river", 0);
+            int count = PlayBoard.number(row, "count", 0);
+            Ghost prior = old.stream().filter(g -> g.chair == chair && g.name.equals(name)).findFirst().orElse(null);
+            boolean cut = prior != null && river > prior.river;
+            boolean draw = prior != null && count == prior.count + 1;
+            players.add(new Ghost(chair, name, cut || draw ? System.nanoTime() : prior == null ? 0 : prior.started,
+                    cut || !draw && prior != null && prior.discard, river, count));
+        }
+        if (players.isEmpty()) GHOSTS.remove(key);
+        else GHOSTS.put(key, List.copyOf(players));
+    }
 
     private static final Map<Key, Snapshot> TABLES = new HashMap<>();
     private record Calls(TableAnnouncements timeline, float rotation) {}
@@ -101,7 +154,10 @@ final class WorldLocalBoards {
         if (game == null || !game.has("players_info")) return;
         var key = new Key(dimension, pos.immutable());
         var previous = TABLES.get(key);
-        var next = build(game, previous);
+        int serial = PlayBoard.number(game, "hand_serial", PlayBoard.number(game, "current_round", 0));
+        if (previous != null && (previous.serial != serial || !previous.game.equals(PlayBoard.text(game, "gamestate_id"))
+                || previous.casual != PlayBoard.bool(game, "casual"))) previous = null;
+        var next = build(game, previous, serial);
         TABLES.put(key, next);
         if (previous != null && next.casual && next.game.equals(previous.game)) {
             for (int i = 0; i < next.revisions.length; i++)
@@ -112,6 +168,7 @@ final class WorldLocalBoards {
     static void clear(ResourceKey<Level> dimension, BlockPos pos) {
         var key = new Key(dimension, pos.immutable());
         TABLES.remove(key);
+        GHOSTS.remove(key);
         CALLS.remove(key);
     }
 
@@ -173,6 +230,7 @@ final class WorldLocalBoards {
 
     static void clearAll() {
         TABLES.clear();
+        GHOSTS.clear();
         CALLS.clear();
     }
 
@@ -187,10 +245,13 @@ final class WorldLocalBoards {
         return TABLES.get(new Key(table.getLevel().dimension(), table.getBlockPos()));
     }
 
-    private static Snapshot build(JsonObject j, Snapshot previous) {
+    private static Snapshot build(JsonObject j, Snapshot previous, int serial) {
+        var copyIds = new HashMap<String, Integer>();
+        var drawnKeys = new HashSet<String>();
         String rule = PlayBoard.text(j, "room_rule");
         boolean casual = PlayBoard.bool(j, "casual");
-        int playersCount = PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
+        int playersCount = PlayBoard.bool(j, "public_board") ? j.getAsJsonArray("players_info").size()
+                : PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
         var chairs = PlayBoard.ints(j, "physical_chairs");
         List<Integer> displaySeats = chairs.size() == playersCount
                 ? chairs.stream().map(TableOrientation::cloudSeat).toList() : List.of();
@@ -242,19 +303,24 @@ final class WorldLocalBoards {
                 revisions[seat] = PlayBoard.number(layout, "revision", -1);
                 order = PlayBoard.ints(layout, "order");
             }
-            if (order.isEmpty()) {
+            if (order.size() != hand.size() || new HashSet<>(order).size() != order.size()
+                    || order.stream().anyMatch(index -> index < 0 || index >= hand.size())) {
                 var sorted = new ArrayList<Integer>(hand.size());
                 for (int i = 0; i < hand.size(); i++) sorted.add(i);
                 if (casual) sorted.subList(0, Math.max(0, hand.size() - (draw ? 1 : 0)))
                         .sort(Comparator.comparingInt(i -> PlayBoard.normal(hand.get(i))));
                 order = sorted;
             }
+            var ids = casual && layout != null ? PlayBoard.ints(layout, "copy_ids") : List.<Integer>of();
+            if (ids.size() == hand.size() && new HashSet<>(ids).size() == ids.size())
+                for (int i = 0; i < ids.size(); i++) copyIds.put(handKey(seat, i), ids.get(i));
             int position = 0;
             for (int i : order) {
                 int code = hand.get(i);
-                int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = blank white tile for competitive masking
+                int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = question mark for competitive masking
                 boolean drawn = draw && i == hand.size() - 1 && position == hand.size() - 1;
-                // Stand hand tiles upright in both casual (faces visible) and competitive (blank white tiles) modes.
+                if (drawn) drawnKeys.add(handKey(seat, i));
+                // Stand hand tiles upright in both casual (faces visible) and competitive (question marks) modes.
                 list.add(TableLayout.handTile(
                         handKey(seat, i),
                         seat,
@@ -304,10 +370,17 @@ final class WorldLocalBoards {
                 for (int i = firstTile; i < list.size(); i++)
                     list.set(i, TableLayout.rotateSeat(list.get(i), displaySeats.get(seat)));
         }
+        // Independently matched players share physical furniture only. They have no common wall or center.
+        if (PlayBoard.bool(j, "hand_only")) {
+            var motions = computeMotions(previous, list, copyIds, revisions, drawnKeys, false, System.nanoTime());
+            return new Snapshot(List.copyOf(list), null, TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
+                    PlayBoard.text(j, "gamestate_id"), casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), 0,
+                    hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions);
+        }
         // Live wall representation for bystanders matching PlayBoard/ProjectedWall (dead wall slots 0..13 at tail).
         var wuhan = cn.salasasa.platform.RegionalGamePackets.info(j, "wuhan");
         int reserve = wuhan == null ? ProjectedWall.reservedTiles(rule) : PlayBoard.number(wuhan, "wall_reserve", 10);
-        int wallCount = Math.clamp(remaining + reserve, 0, 136);
+        int wallCount = Math.clamp(PlayBoard.number(j, "wall_count", remaining + reserve), 0, 136);
         int completedKans = 0;
         for (JsonObject p : players) {
             if (p == null) continue;
@@ -320,8 +393,9 @@ final class WorldLocalBoards {
         var projected = new ProjectedWall();
         var replacementRule = ProjectedWall.Replacement.forRule(rule, j.getAsJsonArray("players_info").size());
         projected.restore(replacementRule, wallCount, PlayBoard.number(j, "replacement_draws", completedKans));
-        for (int i : projected.frame(wallCount).remaining) {
-            Tile t = TableLayout.wall(i, 0);
+        var wall = projected.frame(wallCount);
+        for (int i : wall.remaining) {
+            Tile t = wall.tile(i);
             int indicator = (i - 4) / 2;
             if (rule.equals("riichi") && i >= 4 && i % 2 == 0 && indicator < dora.size()) {
                 t = t.pose(t.x(), t.y(), t.z(), t.yaw(), -90, PlayBoard.face(dora.get(indicator)));
@@ -347,17 +421,27 @@ final class WorldLocalBoards {
         hints.regionalFaces(cn.salasasa.platform.RegionalGamePackets.jokerFaces(rule,
                 cn.salasasa.platform.RegionalGamePackets.info(j, rule)));
         String gameId = PlayBoard.text(j, "gamestate_id");
-        Map<String, Motion> motions = computeMotions(previous, list, gameId);
-        return new Snapshot(List.copyOf(list), PlayBoard.bool(j, "hand_only") ? null : center,
+        long now = System.nanoTime();
+        long openingAt = wall.rinshanSlot < 0 ? 0
+                : previous != null ? previous.openingAt : PlayBoard.bool(j, "opening_deal") ? now : 0;
+        boolean tookRinshan = rule.equals("riichi") && wall.rinshanSlot < 0;
+        Map<String, Motion> motions = computeMotions(previous, list, copyIds, revisions, drawnKeys, tookRinshan, now);
+        return new Snapshot(List.copyOf(list), center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
-                gameId, casual, hover, revisions, drags, Map.copyOf(reveals), hints, motions);
+                gameId, casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), openingAt,
+                hover, revisions, drags, Map.copyOf(reveals), hints, motions);
     }
 
     /** Computes smooth 3D draw, discard, meld (Chi/Pon/Kan), and hand-reflow animations between snapshots. */
-    private static Map<String, Motion> computeMotions(Snapshot previous, List<Tile> nextTiles, String gameId) {
-        if (previous == null || !gameId.equals(previous.game())) return Map.of();
-        long now = System.nanoTime();
-        List<Tile> prevFrame = previous.renderTiles();
+    private static Map<String, Motion> computeMotions(Snapshot previous, List<Tile> nextTiles,
+            Map<String, Integer> copyIds, int[] revisions, Set<String> drawnKeys, boolean tookRinshan, long now) {
+        if (previous == null) return Map.of();
+        List<Tile> prevFrame = previous.renderTiles(now, revisions);
+        var sources = ObserverHand.sources(prevFrame, previous.copyIds, nextTiles, copyIds);
+        var survivors = new HashSet<>(sources.values());
+        var outgoing = prevFrame.stream().filter(t -> ObserverHand.isHand(t) && !survivors.contains(t)).toList();
+        var targets = new HashMap<String, Tile>();
+        for (var t : previous.tiles) targets.put(t.key(), t);
         Map<String, Tile> prevByKey = new HashMap<>(prevFrame.size() * 2);
         float[] hx = new float[4], hy = new float[4], hz = new float[4];
         int[] hc = new int[4];
@@ -384,22 +468,45 @@ final class WorldLocalBoards {
         for (Tile nt : nextTiles) {
             String k = nt.key();
             if (k.startsWith("wall-")) continue;
-            Tile pt = prevByKey.get(k);
+            boolean hand = ObserverHand.isHand(nt);
+            Tile pt = hand && previous.casual ? sources.get(k) : prevByKey.get(k);
             if (pt != null) {
+                // A new event on another seat must not restart a slide already in flight.
+                var running = previous.motions.get(pt.key());
+                Tile oldTarget = targets.get(pt.key());
+                if (running != null && now - running.started() < running.duration()
+                        && oldTarget.face() == nt.face() && oldTarget.x() == nt.x() && oldTarget.y() == nt.y()
+                        && oldTarget.z() == nt.z() && oldTarget.pitch() == nt.pitch() && oldTarget.yaw() == nt.yaw()) {
+                    motions.put(k, running);
+                    continue;
+                }
                 float distSq = (nt.x() - pt.x()) * (nt.x() - pt.x())
                         + (nt.y() - pt.y()) * (nt.y() - pt.y())
                         + (nt.z() - pt.z()) * (nt.z() - pt.z());
                 if (distSq > 0.0001f || Math.abs(nt.yaw() - pt.yaw()) > 1f || Math.abs(nt.pitch() - pt.pitch()) > 1f) {
+                    boolean insert = hand && previous.drawn.contains(pt.key()) && !drawnKeys.contains(k)
+                            && pt.face() != 37 && Math.hypot(nt.x() - pt.x(), nt.z() - pt.z())
+                                    > TileGeometry.HAND_PITCH + TileGeometry.WIDTH * .5f;
                     motions.put(k, new Motion(pt.x(), pt.y(), pt.z(), pt.yaw(), pt.pitch(),
-                            0.015f, now, 190_000_000L));
+                            insert ? TileGeometry.HEIGHT * 1.05f : hand ? 0 : .015f,
+                            now, insert ? INSERT_NS : hand ? 260_000_000L : 190_000_000L));
                 }
             } else {
                 int s = Math.clamp(nt.seat(), 0, 3);
                 if (k.startsWith("river-")) {
-                    // Discard flight from seat's hand into river with smooth parabolic arc
-                    motions.put(k, new Motion(hx[s], hy[s] + 0.06f, hz[s], nt.yaw(), 0f,
-                            0.11f, now, 260_000_000L));
-                } else if (k.startsWith("world-hand-")) {
+                    Tile cut = previous.casual ? outgoing.stream()
+                            .filter(t -> t.seat() == s && t.face() == nt.face()).findFirst().orElse(null) : null;
+                    motions.put(k, cut == null
+                            ? new Motion(hx[s], hy[s] + .06f, hz[s], nt.yaw(), 0, .11f, now, 260_000_000L)
+                            : new Motion(cut.x(), cut.y(), cut.z(), cut.yaw(), cut.pitch(), .11f, now, 260_000_000L));
+                } else if (hand) {
+                    if (tookRinshan && drawnKeys.contains(k) && prevByKey.containsKey("wall-0")) {
+                        Tile origin = prevByKey.get("wall-0");
+                        motions.put(k, new Motion(origin.x(), origin.y(), origin.z(), origin.yaw(),
+                                origin.pitch(), .1f, now, 220_000_000L));
+                        tookRinshan = false;
+                        continue;
+                    }
                     // Draw drop-in from above/inward into hand slot
                     motions.put(k, new Motion(nt.x() * 0.86f, nt.y() + 0.14f, nt.z() * 0.86f, nt.yaw(), nt.pitch(),
                             0.03f, now, 220_000_000L));

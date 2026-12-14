@@ -271,7 +271,8 @@ final class LocalMatch {
                         "seating",
                         "players",
                         seats.stream().map(p -> p.id.toString()).toList()));
-        for (var p : seats) sendSnapshot(p);
+        for (var p : seats) send(p, snapshot(p));
+        emitWorldView(true);
         // Hold bots until the 3.9s opening deal animation completes on clients in real matches.
         openingHoldUntil = realClock ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(3850) : 0L;
         if (sichuan && !doubles) opening(exchange ? Phase.EXCHANGE : Phase.VOID);
@@ -329,6 +330,7 @@ final class LocalMatch {
             if (exposed != null && !revealed) exposedHands.remove(other.id);
             var row = other.view(i, casual || sichuanHandsRevealed);
             if (!casual) row.remove("local_hand_layout");
+            else row.getAsJsonObject("local_hand_layout").add("copy_ids", obj("v", other.hand.copyIds()).get("v"));
             if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (sichuanHandsRevealed) row.addProperty("settlement_revealed", true);
             if (!casual && !sichuanHandsRevealed) {
@@ -374,8 +376,14 @@ final class LocalMatch {
     }
 
     void emitWorldView() {
+        emitWorldView(false);
+    }
+
+    private void emitWorldView(boolean opening) {
         if (wall == null || phase == Phase.FINISHED) return;
-        output.accept(obj("event", "worldView", "casual", casual, "packet", publicSnapshot()));
+        var packet = publicSnapshot();
+        if (opening && riichi) packet.addProperty("opening_deal", true);
+        output.accept(obj("event", "worldView", "casual", casual, "packet", packet));
     }
 
     void revealHand(UUID owner) {
@@ -489,14 +497,24 @@ final class LocalMatch {
             row.addProperty("hand_tiles_count", Math.max(0, seats.get(seat).hand.size() - 1));
             if (row.has("hand_tiles")) {
                 var tiles = row.getAsJsonArray("hand_tiles");
-                if (!tiles.isEmpty()) tiles.remove(tiles.size() - 1);
+                if (!tiles.isEmpty()) {
+                    int last = tiles.size() - 1;
+                    tiles.remove(last);
+                    var layout = row.getAsJsonObject("local_hand_layout");
+                    if (layout != null) {
+                        if (layout.has("copy_ids")) layout.getAsJsonArray("copy_ids").remove(last);
+                        layout.getAsJsonArray("order").asList().removeIf(index -> index.getAsInt() == last);
+                    }
+                }
             }
             return;
         }
     }
 
     void sendSnapshot(TablePlayer p) {
-        send(p, snapshot(p));
+        var packet = snapshot(p);
+        if (riichi) packet.addProperty("restore_hand", true);
+        send(p, packet);
         if (seats.indexOf(p) == 0) emitWorldView();
     }
 
@@ -556,7 +574,7 @@ final class LocalMatch {
         if (p == null || p.bot < 0 || p.hand.size() <= 1) return;
         p.hand.automatic();
         int end = p.drawn ? p.hand.size() - 1 : p.hand.size();
-        if (end > 1) p.hand.subList(0, end).sort(Comparator.comparingInt(t -> normal(t)));
+        if (end > 1) p.hand.sortStanding(end, Comparator.comparingInt(t -> normal(t)));
     }
 
     void kickBot(UUID botId) {
@@ -965,9 +983,11 @@ final class LocalMatch {
             }
             owner.hand.arrange(order);
         }
-        updateHover(owner, -1);
+        // Publish the new revision while observers still have the previous drag pose.
+        owner.hoveredIndex = -1;
         for (var recipient : seats) if (recipient == owner || casual) sendHandArrangement(owner, recipient);
         emitWorldView();
+        clearHandDrag(owner);
     }
 
     private void sendHandArrangement(TablePlayer owner, TablePlayer recipient) {

@@ -383,7 +383,8 @@ final class PlayBoard {
             JsonObject j = packet.getAsJsonObject("game_info");
             if (j.has("players_info") && j.has("gamestate_id")) {
                 boolean exchanged = number(j, "sbr_exchange_direction", 0) > 0;
-                boolean opening = type.endsWith("/game_start") && !client.spectator && !exchanged;
+                boolean opening = type.endsWith("/game_start") && !client.spectator && !exchanged
+                        && !bool(packet, "restore_hand");
                 boolean same = active && id.equals(text(j, "gamestate_id"));
                 int view = BoardPerspective.resolve(packet,
                         client.online && !client.spectator && client.library.table == null ? client.userId : 0,
@@ -1804,7 +1805,7 @@ final class PlayBoard {
             }
         }
         for (int i : wallFrame.remaining) {
-            Tile tile = TableLayout.wall(i, 0);
+            Tile tile = wallFrame.tile(i);
             int indicator = (i - 4) / 2;
             if (channel.equals("riichi") && i >= 4 && i % 2 == 0 && indicator < dora.size())
                 tile =
@@ -2689,7 +2690,6 @@ final class PlayBoard {
         boolean wasDrag = draggingHand;
         if (wasDrag) dragHand(x, y, width, height);
         int slot = handDrag.index == idx ? handDrag.slot : -1;
-        cancelHandDrag(true);
         if (wasDrag) {
             var order = new ArrayList<>(displayOrder(seats[viewer]));
             int source = order.indexOf(idx);
@@ -2698,7 +2698,10 @@ final class PlayBoard {
                 order.add(slot, idx);
                 sendHandOrder(order, false);
             }
-        } else if (idx >= 0 && idx < seats[viewer].hand.size()) {
+        }
+        // Commit before releasing, so nearby observers can settle from the held pose.
+        cancelHandDrag(true);
+        if (!wasDrag && idx >= 0 && idx < seats[viewer].hand.size()) {
             var hit = pointedTile(x, y, width, height, viewer);
             if (hit != null && hit.key().equals(handKey(viewer, idx))
                     && hit.face() == face(seats[viewer].hand.get(idx))) clickHandTile(idx);

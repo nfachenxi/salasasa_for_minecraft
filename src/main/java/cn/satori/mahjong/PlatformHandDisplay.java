@@ -52,13 +52,15 @@ final class PlatformHandDisplay implements WebSocket.Listener, AutoCloseable {
         }
         var proof = new JsonObject();
         proof.addProperty("table", table);
+        proof.addProperty("table_status", 1);
+        proof.addProperty("public_board", 1);
         proof.addProperty("token", token);
         ws.sendText(proof.toString(), true).exceptionally(error -> { fail(); return null; });
         ws.request(1);
     }
 
     @Override public java.util.concurrent.CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
-        if (frame.length() + data.length() > 8192) {
+        if (frame.length() + data.length() > 65536) {
             fail();
             return null;
         }
@@ -69,8 +71,12 @@ final class PlatformHandDisplay implements WebSocket.Listener, AutoCloseable {
                 server.execute(() -> {
                     if (!closed) {
                         lastSeen = System.nanoTime();
-                        if ("ready".equals(packet.get("type").getAsString())) ready = true;
-                        receive.accept(packet);
+                        try {
+                            if ("ready".equals(packet.get("type").getAsString())) ready = true;
+                            receive.accept(packet);
+                        } catch (RuntimeException malformed) {
+                            fail();
+                        }
                     }
                 });
             } catch (RuntimeException invalid) {
@@ -91,12 +97,18 @@ final class PlatformHandDisplay implements WebSocket.Listener, AutoCloseable {
 
     boolean expired() { return System.nanoTime() - lastSeen > 10_000_000_000L; }
 
-    boolean request(int seat) {
+    boolean request(int seat) { return request(seat, null); }
+
+    boolean request(int seat, PublicBoard board) {
         WebSocket ws = socket;
         if (closed || !ready || sending || ws == null) return false;
         var request = new JsonObject();
         request.addProperty("type", "request");
         request.addProperty("seat", seat);
+        if (board != null) {
+            request.addProperty("game", board.game);
+            request.add("hand_serial", board.frame.get("hand_serial"));
+        }
         sending = true;
         ws.sendText(request.toString(), true).whenComplete((unused, error) -> server.execute(() -> {
             sending = false;
