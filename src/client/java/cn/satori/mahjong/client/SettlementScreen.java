@@ -62,7 +62,7 @@ final class SettlementScreen extends SatoriSeatPage {
                                         b -> {
                                             if (result.get("finished").getAsBoolean()) {
                                                 client.dismissedSettlement = id;
-                                                minecraft.setScreen(new MatchResultScreen(client));
+                                                RenderCompat.setScreen(minecraft, new MatchResultScreen(client));
                                             } else {
                                                 var action = continuation();
                                                 if (action != null) client.action(action);
@@ -125,13 +125,13 @@ final class SettlementScreen extends SatoriSeatPage {
             return;
         }
         if (client.view == null) {
-            minecraft.setScreen(new AccountScreen(client));
+            RenderCompat.setScreen(minecraft, new AccountScreen(client));
             return;
         }
         if (client.presentation != null) {
             var next = client.presentation.settlement();
             if (next == null || !next.get("id").getAsString().equals(id)) {
-                minecraft.setScreen(new SeatedTableScreen(client));
+                RenderCompat.setScreen(minecraft, new SeatedTableScreen(client));
                 return;
             }
             result = next;
@@ -170,9 +170,9 @@ final class SettlementScreen extends SatoriSeatPage {
     @Override
     public void render(GuiGraphics g, int x, int y, float delta) {
         renderBackground(g, x, y, delta);
-        g.pose().pushPose();
-        g.pose().translate(left, top, 0);
-        g.pose().scale(scale, scale, 1f);
+        GuiCompat.pushPose(g);
+        GuiCompat.translate(g, left, top);
+        GuiCompat.scale(g, scale, scale);
         int panelWidth = SettlementLayout.WIDTH, panelHeight = SettlementLayout.HEIGHT;
         g.fill(0, 0, panelWidth, panelHeight, 0xFF161616);
         g.fill(2, 2, panelWidth - 2, panelHeight - 2, 0xFFC6C6C6);
@@ -215,15 +215,15 @@ final class SettlementScreen extends SatoriSeatPage {
         g.fill(14, 62, 320, 258, 0xFF444B45);
         g.fill(15, 63, 319, 257, 0xFF242F2B);
         g.enableScissor(16, 64, 318, 256);
-        g.pose().pushPose();
-        g.pose().translate(0, -scroll, 0);
+        GuiCompat.pushPose(g);
+        GuiCompat.translate(g, 0, -scroll);
         if (hora) drawWin(g, detail);
         else drawDraw(g, detail);
-        g.pose().popPose();
+        GuiCompat.popPose(g);
         g.disableScissor();
         drawScores(g);
         if (contentBottom(detail) > 252) text(g, tr("scroll"), 20, 260, 0xFF4F4F4F);
-        g.pose().popPose();
+        GuiCompat.popPose(g);
         super.render(g, x, y, delta);
     }
 
@@ -263,9 +263,9 @@ final class SettlementScreen extends SatoriSeatPage {
         var sizes = new java.util.ArrayList<Integer>();
         for (var raw : melds) sizes.add(raw.getAsJsonObject().getAsJsonArray("tiles").size());
         var row = SettlementLayout.handRow(hand.size(), sizes, win);
-        g.pose().pushPose();
-        g.pose().translate(25, top, 0);
-        g.pose().scale(row.scale(), row.scale(), 1f);
+        GuiCompat.pushPose(g);
+        GuiCompat.translate(g, 25, top);
+        GuiCompat.scale(g, row.scale(), row.scale());
         for (int i = 0; i < hand.size(); i++)
             GuiTile.draw(
                     g,
@@ -287,7 +287,7 @@ final class SettlementScreen extends SatoriSeatPage {
                 x += SettlementLayout.MELD_TILE_WIDTH;
             }
         }
-        g.pose().popPose();
+        GuiCompat.popPose(g);
     }
 
     private int winScoreTop() {

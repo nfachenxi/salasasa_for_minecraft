@@ -11,6 +11,9 @@
 /build/
 /bin/
 /run/
+versions/*/.gradle/
+versions/*/build/
+versions/*/run/
 /tools/node_modules/
 __pycache__/
 .venv/

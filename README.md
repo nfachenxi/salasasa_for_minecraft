@@ -81,6 +81,10 @@ open_mahjong_unity 的目标是持续推进开发进度，并最终支持超过3
 
 salasasa_for_minecraft 的目标是未来制作象棋，围棋，斗兽棋，桥牌等数十种棋牌类mod，并且设计一个整合包，实现在minecraft中游玩绝大多数人类广泛流传的桌面游戏，并且提供积分商店供玩家兑换物品
 
+[Boardgames for Minecraft](https://github.com/xelnagamiao/boardgames_for_minecraft) 已支持围棋、五子棋、中国象棋、国际象棋和日本将棋，提供双人对局、观战及演示挂盘功能。
+
+[Broadcast for Minecraft](https://github.com/xelnagamiao/broadcast_for_minecraft) 支持通过可拼接的屏幕实时转播麻将桌、棋盘和演示挂盘，也可接入摄像机展示赛场画面。
+
 ## 来源与许可说明
 
 麻将桌设计：[satori-mahjong](https://github.com/liereyy2/satori-mahjong) （项目基于此麻将桌进行开发，非常感谢！）

@@ -27,7 +27,7 @@ final class ManageScreen extends SatoriScreen {
                         12,
                         50,
                         panelWidth - 24,
-                        () -> minecraft.setScreen(new KeyScreen(client, this)));
+                        () -> RenderCompat.setScreen(minecraft, new KeyScreen(client, this)));
         button(tr("manage.authorize"), 12, 80, 120, this::owner, client::authorizeAi);
         button(
                 tr("manage.resume"),
@@ -41,7 +41,7 @@ final class ManageScreen extends SatoriScreen {
                 panelWidth - 90,
                 panelHeight - 40,
                 78,
-                () -> minecraft.setScreen(new GameRoomScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new GameRoomScreen(client)));
         credits =
                 button(
                         tr("credits.open"),
@@ -71,6 +71,6 @@ final class ManageScreen extends SatoriScreen {
     public void refreshButtons() {
         super.refreshButtons();
         if (key != null) KeyScreen.updateSelection(key, client);
-        if (credits != null) credits.visible = client.view != null && client.view.needsCredits();
+        if (credits != null) GuiCompat.setVisible(credits, client.view != null && client.view.needsCredits());
     }
 }

@@ -8,7 +8,6 @@ import com.mojang.math.Axis;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
-import net.minecraft.client.renderer.MultiBufferSource;
 
 import org.joml.Vector3f;
 
@@ -128,7 +127,7 @@ final class TableRackModel {
             float targetMinAlong,
             float targetMaxAlong,
             PoseStack pose,
-            MultiBufferSource buffers,
+            RenderBuffers buffers,
             Vector3f lamp,
             Vector3f up) {
         if (!mode.hasRack) return;
@@ -165,7 +164,7 @@ final class TableRackModel {
                         / 2;
         float tileCenterY = 1.003f + HandViewMode.RACK_LIFT + halfHeight;
 
-        int light = net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+        int light = RenderCompat.FULL_BRIGHT;
         int overlay = net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
         var bodyBuf = buffers.getBuffer(TableTileMaterial.furniture(style.bodyMat));
         var trimBuf = buffers.getBuffer(TableTileMaterial.furniture(style.trimMat));

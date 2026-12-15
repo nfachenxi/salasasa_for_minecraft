@@ -17,7 +17,8 @@ final class GuiTile {
         var face = cn.satori.mahjong.protocol.TileFaceBounds.fit(w - 2, h - 2);
         int textureWidth = hongque == null ? 384 : 220;
         int textureHeight = hongque == null ? 528 : 366;
-        g.blit(
+        GuiCompat.blit(
+                g,
                 SatoriMahjong.id(hongque == null ? "textures/tiles/" + id + ".png" : hongque),
                 x + 1 + face.x(),
                 y + 1 + face.y(),

@@ -1,8 +1,11 @@
 package cn.satori.mahjong;
 
+//? if <26.3 {
 import com.mojang.serialization.MapCodec;
+//?}
 
 import net.minecraft.core.*;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.*;
 import net.minecraft.world.entity.player.Player;
@@ -20,10 +23,12 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
     }
 
+    //? if <26.3 {
     @Override
     protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
         return simpleCodec(ChairBlock::new);
     }
+    //?}
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> b) {
@@ -45,6 +50,14 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
                 });
     }
 
+    //? if >=1.21.5 {
+    /*@Override
+    protected void affectNeighborsAfterRemoval(
+            BlockState state, ServerLevel serverLevel, BlockPos pos, boolean moving) {
+        super.affectNeighborsAfterRemoval(state, serverLevel, pos, moving);
+        TableAssembly.removed(serverLevel, pos.relative(state.getValue(FACING), 2), false);
+    }
+    *///?} else {
     @Override
     protected void onRemove(
             BlockState state,
@@ -53,10 +66,11 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
             BlockState newState,
             boolean moving) {
         super.onRemove(state, level, pos, newState, moving);
-        if (!state.is(newState.getBlock()) && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+        if (!state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
             TableAssembly.removed(serverLevel, pos.relative(state.getValue(FACING), 2), false);
         }
     }
+    //?}
 
     @Override
     protected float getDestroyProgress(
@@ -68,6 +82,19 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         return 1.0f / 200.0f;
     }
 
+    //? if >=1.21.2 {
+    /*@Override
+    protected void onExplosionHit(
+            BlockState state,
+            ServerLevel level,
+            BlockPos pos,
+            Explosion explosion,
+            java.util.function.BiConsumer<net.minecraft.world.item.ItemStack, BlockPos> dropConsumer) {
+        BlockPos center = pos.relative(state.getValue(FACING), 2);
+        if (TableBlock.isOnlineProtected(level, center)) return;
+        super.onExplosionHit(state, level, pos, explosion, dropConsumer);
+    }
+    *///?} else {
     @Override
     protected void onExplosionHit(
             BlockState state,
@@ -79,6 +106,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         if (TableBlock.isOnlineProtected(level, center)) return;
         super.onExplosionHit(state, level, pos, explosion, dropConsumer);
     }
+    //?}
 
     @Override
     public BlockState playerWillDestroy(
@@ -93,7 +121,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
             BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (player instanceof ServerPlayer serverPlayer) {
             BlockPos center = pos.relative(state.getValue(FACING), 2);
-            int chair = TableSeating.direction(center, pos.getCenter());
+            int chair = TableSeating.direction(center, SatoriMahjong.blockCenter(pos));
             if (level.getBlockEntity(center) instanceof TableBlockEntity table) {
                 if (player.isShiftKeyDown() && table.session.openChairBotMenu(serverPlayer, chair))
                     return InteractionResult.SUCCESS;
@@ -110,6 +138,6 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         var level = player.level();
         BlockPos center = pos.relative(level.getBlockState(pos).getValue(FACING), 2);
         return level.getBlockEntity(center) instanceof TableBlockEntity table
-                && table.session.openChairBotMenu(player, TableSeating.direction(center, pos.getCenter()));
+                && table.session.openChairBotMenu(player, TableSeating.direction(center, SatoriMahjong.blockCenter(pos)));
     }
 }

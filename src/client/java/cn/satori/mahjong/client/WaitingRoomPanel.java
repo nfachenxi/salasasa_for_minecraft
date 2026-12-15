@@ -252,7 +252,7 @@ final class WaitingRoomPanel {
         }
         if (seat.bot()) {
             String rmLabel = tr("salasasa.ui.remove_label");
-            var removeBtn = new Button(btnX, btnY, btnW, btnH, Component.literal(rmLabel), b -> {
+            var removeBtn = new CompatButton(btnX, btnY, btnW, btnH, Component.literal(rmLabel), b -> {
                 if (platform) c.send(SalasasaProtocol.kick(room, seat.address(), seat.uid()));
                 else {
                     var req = revision(revision);
@@ -261,10 +261,10 @@ final class WaitingRoomPanel {
                 }
             }, n -> n.get()) {
                 @Override
-                protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+                protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
                     int gx = getX(), gy = getY(), gw = getWidth(), gh = getHeight();
-                    int bg = !this.active ? 0xff4a2a2d : this.isHoveredOrFocused() ? 0xffb83238 : 0xff8e262b;
-                    int border = !this.active ? 0xff6e4246 : this.isHoveredOrFocused() ? 0xffff7a7e : 0xffc7454b;
+                    int bg = !this.active ? 0xff4a2a2d : (this.isHovered() || this.isFocused()) ? 0xffb83238 : 0xff8e262b;
+                    int border = !this.active ? 0xff6e4246 : (this.isHovered() || this.isFocused()) ? 0xffff7a7e : 0xffc7454b;
                     g.fill(gx, gy, gx + gw, gy + gh, bg);
                     g.renderOutline(gx, gy, gw, gh, border);
                     var font = Minecraft.getInstance().font;

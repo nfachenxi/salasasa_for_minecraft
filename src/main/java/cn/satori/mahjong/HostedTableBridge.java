@@ -67,7 +67,7 @@ final class HostedTableBridge {
         var row = new JsonObject();
         row.addProperty("table_id", id.toString());
         row.addProperty("game_id", gameId());
-        row.addProperty("dimension", dimension.location().toString());
+        row.addProperty("dimension", SatoriMahjong.dimId(dimension));
         row.addProperty("x", pos.getX());
         row.addProperty("y", pos.getY());
         row.addProperty("z", pos.getZ());
@@ -123,7 +123,7 @@ final class HostedTableBridge {
 
     boolean allowsSeat(ServerPlayer player, int chair) {
         if (state == null && restoringGame) {
-            player.displayClientMessage(
+            player.sendSystemMessage(
                     net.minecraft.network.chat.Component.translatable("satori.hosted.loading"),
                     true);
             return false;
@@ -133,7 +133,7 @@ final class HostedTableBridge {
             var seat = row.getAsJsonObject();
             if (seat.get("seat").getAsInt() == TableOrientation.cloudSeat(chair)
                     && seat.get("kind").getAsString().equals("ai")) {
-                player.displayClientMessage(
+                player.sendSystemMessage(
                         net.minecraft.network.chat.Component.translatable("satori.hosted.ai_seat"),
                         true);
                 return false;
@@ -163,7 +163,7 @@ final class HostedTableBridge {
                 (seat, p) -> {
                     var row = new JsonObject();
                     row.addProperty("player_id", p.getUUID().toString());
-                    row.addProperty("name", p.getGameProfile().getName());
+                    row.addProperty("name", SatoriMahjong.profileName(p));
                     row.addProperty("seat", seat);
                     rows.add(row);
                 });
@@ -485,7 +485,7 @@ final class HostedTableBridge {
             pending.clear();
             error = "game_deleted";
             for (var player : players().values())
-                player.displayClientMessage(
+                player.sendSystemMessage(
                         net.minecraft.network.chat.Component.translatable(
                                 "satori.message.game_deleted"),
                         false);
@@ -508,7 +508,7 @@ final class HostedTableBridge {
                         sessions.remove(entry.getValue().getUUID());
                         entry.getValue().stopRiding();
                         entry.getValue()
-                                .displayClientMessage(
+                                .sendSystemMessage(
                                         net.minecraft.network.chat.Component.translatable(
                                                 "satori.hosted.ai_seat"),
                                         true);
@@ -546,7 +546,7 @@ final class HostedTableBridge {
         var nearby = new HashSet<UUID>();
         for (var p : host.server.getPlayerList().getPlayers()) {
             if (!p.level().dimension().equals(dimension)
-                    || p.distanceToSqr(pos.getCenter()) > 64 * 64) continue;
+                    || p.distanceToSqr(SatoriMahjong.blockCenter(pos)) > 64 * 64) continue;
             nearby.add(p.getUUID());
             int physicalSeat = -1;
             for (var entry : seated.entrySet())

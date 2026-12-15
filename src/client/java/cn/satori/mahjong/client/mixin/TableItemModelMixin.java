@@ -1,10 +1,11 @@
 package cn.satori.mahjong.client.mixin;
 
+//? if <1.21.4 {
+import cn.satori.mahjong.client.platform.SatoriClientPlatform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.fabricmc.fabric.api.client.model.loading.v1.FabricBakedModelManager;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,7 +21,15 @@ abstract class TableItemModelMixin {
         if (!id.getNamespace().equals("satori_mahjong")
                 || !(id.getPath().equals("table") || id.getPath().equals("satori_table"))) return model;
         var manager = Minecraft.getInstance().getModelManager();
-        var icon = ((FabricBakedModelManager) manager).getModel(id.withPrefix("gui/"));
-        return icon == manager.getMissingModel() ? model : icon;
+        var icon = SatoriClientPlatform.get().getModel(manager, id.withPrefix("gui/"));
+        return icon == null || icon == manager.getMissingModel() ? model : icon;
     }
 }
+//?} else {
+/*import net.minecraft.client.Minecraft;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(Minecraft.class)
+abstract class TableItemModelMixin {
+}
+*///?}

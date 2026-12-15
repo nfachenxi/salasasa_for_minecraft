@@ -21,7 +21,7 @@ final class AccountScreen extends SatoriScreen {
                     panelWidth - 122,
                     8,
                     110,
-                    () -> minecraft.setScreen(new CameraSettingsScreen(client)));
+                    () -> RenderCompat.setScreen(minecraft, new CameraSettingsScreen(client)));
         button("account.website", 12, 168, panelWidth - 24, () -> SatoriWebsite.openLogin(this));
         if (client.user() != null) {
             button(
@@ -29,14 +29,14 @@ final class AccountScreen extends SatoriScreen {
                     160,
                     108,
                     110,
-                    () -> minecraft.setScreen(new FeedbackScreen(client, this)));
+                    () -> RenderCompat.setScreen(minecraft, new FeedbackScreen(client, this)));
             button(
                     "account.copy_id",
                     12,
                     80,
                     140,
                     () -> minecraft.keyboardHandler.setClipboard(client.user().id().toString()));
-            button("table.open", 12, 108, 140, () -> minecraft.setScreen(new TableScreen(client)));
+            button("table.open", 12, 108, 140, () -> RenderCompat.setScreen(minecraft, new TableScreen(client)));
             button("account.web_profile", 12, 142, 140, () -> SatoriWebsite.openProfile(this));
             button("account.logout", 160, 80, 110, client::logout);
             button("close", panelWidth - 90, 142, 78, this::onClose);

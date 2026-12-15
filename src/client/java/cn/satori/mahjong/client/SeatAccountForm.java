@@ -12,7 +12,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 final class SeatAccountForm {
     private List<EditBox> fields = List.of();
@@ -103,12 +103,12 @@ final class SeatAccountForm {
             screen.widget(check);
             String linkText = tr("salasasa.account.view_terms");
             int linkW = font.width(linkText) + 10;
-            screen.widget(new Button(x + width - linkW, termsY, linkW, 18, Component.literal(linkText),
-                    b -> Minecraft.getInstance().setScreen(new RegulationsScreen(screen, () -> agreedTerms = true)),
+            screen.widget(new CompatButton(x + width - linkW, termsY, linkW, 18, Component.literal(linkText),
+                    b -> RenderCompat.setScreen(Minecraft.getInstance(), new RegulationsScreen(screen, () -> agreedTerms = true)),
                     n -> n.get()) {
                 @Override
-                protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
-                    int col = isHoveredOrFocused() ? 0xffffcc70 : 0xff8ed6b8;
+                protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
+                    int col = (isHovered() || isFocused()) ? 0xffffcc70 : 0xff8ed6b8;
                     int tx = getX() + (getWidth() - font.width(linkText)) / 2;
                     int ty = getY() + (getHeight() - font.lineHeight) / 2;
                     g.drawString(font, linkText, tx, ty, col, false);
@@ -166,7 +166,7 @@ final class SeatAccountForm {
     }
 
     boolean key(SalasasaScreen screen, int keyCode, int scanCode, int modifiers) {
-        if (keyCode != GLFW.GLFW_KEY_ENTER && keyCode != GLFW.GLFW_KEY_KP_ENTER) return false;
+        if (keyCode != InputConstants.KEY_RETURN && keyCode != InputConstants.KEY_NUMPADENTER) return false;
         if (screen.getFocused() == null) return false;
         int index = fields.indexOf(screen.getFocused());
         if (index < 0) return false;

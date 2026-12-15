@@ -33,7 +33,7 @@ final class RankedParty {
     }
 
     void open() {
-        client.mc.setScreen(new Panel(client.mc.screen));
+        RenderCompat.setScreen(client.mc, new Panel(RenderCompat.getScreen(client.mc)));
         send("get");
         client.send(SalasasaProtocol.friends());
     }
@@ -86,8 +86,8 @@ final class RankedParty {
             int to = TableTools.integer(invite, "to_user_id", -1);
             if (type.equals("party/incoming")) {
                 remember(invite);
-                if (!(client.mc.screen instanceof Panel) && client.mc.player != null) {
-                    client.mc.player.displayClientMessage(label("received"), false);
+                if (!(RenderCompat.getScreen(client.mc) instanceof Panel) && client.mc.player != null) {
+                    GuiCompat.clientMessage(client.mc, label("received"));
                 }
             } else if (type.equals("party/invite_closed") || type.equals("party/respond") && flag(packet, "success")) {
                 invites.remove(str(invite, "invite_id", ""));
@@ -109,14 +109,14 @@ final class RankedParty {
     }
 
     private void refresh() {
-        if (client.mc.screen instanceof Panel screen) screen.refresh();
+        if (RenderCompat.getScreen(client.mc) instanceof Panel screen) screen.refresh();
     }
 
     private static Component label(String key, Object... args) {
         return Component.translatable("salasasa.party." + key, args);
     }
 
-    private final class Panel extends Screen {
+    private final class Panel extends CompatScreen {
         private final Screen parent;
         private int left, span, page;
 
@@ -192,7 +192,7 @@ final class RankedParty {
         }
 
         @Override public boolean isPauseScreen() { return false; }
-        @Override public void onClose() { client.mc.setScreen(parent); }
+        @Override public void onClose() { RenderCompat.setScreen(client.mc, parent); }
 
         @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
             g.fill(left - 4, 4, left + span + 4, height - 2, 0xf2172530);

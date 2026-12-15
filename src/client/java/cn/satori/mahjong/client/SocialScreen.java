@@ -16,7 +16,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.*;
 
-final class SocialScreen extends Screen {
+final class SocialScreen extends CompatScreen {
     private static final Map<String, Integer> GRADE_TARGET =
             Map.ofEntries(
                     Map.entry("10级", 20),
@@ -502,7 +502,7 @@ final class SocialScreen extends Screen {
                     (k, v) -> {
                         String key = "salasasa.social.stat." + k;
                         line(
-                                net.minecraft.client.resources.language.I18n.exists(key)
+                                GuiCompat.hasTranslation(key)
                                         ? net.minecraft.client.resources.language.I18n.get(key)
                                         : k.replace('_', ' '),
                                 v.toString(),
@@ -713,7 +713,8 @@ final class SocialScreen extends Screen {
                 };
         int tex = image == 1 ? 300 : 512;
         g.fill(x - 1, y - 1, x + size + 1, y + size + 1, frame == 2202 ? 0xff7acde4 : 0xffefc23d);
-        g.blit(
+        GuiCompat.blit(
+                g,
                 SatoriMahjong.id("textures/social/" + image + ".png"),
                 x,
                 y,

@@ -87,7 +87,7 @@ final class CreateScreen extends SatoriScreen {
                         12,
                         142,
                         panelWidth - 24,
-                        () -> minecraft.setScreen(new KeyScreen(client, this)));
+                        () -> RenderCompat.setScreen(minecraft, new KeyScreen(client, this)));
         length =
                 button(
                         east ? "create.east" : "create.hanchan",
@@ -98,7 +98,7 @@ final class CreateScreen extends SatoriScreen {
                             east = !east;
                             length.setMessage(tr(east ? "create.east" : "create.hanchan"));
                         });
-        button("back", 113, 170, 70, () -> minecraft.setScreen(new TableScreen(client)));
+        button("back", 113, 170, 70, () -> RenderCompat.setScreen(minecraft, new TableScreen(client)));
         submit =
                 button(
                         tr("create.submit"),

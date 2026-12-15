@@ -3,6 +3,6 @@
   "minVersion": "0.8.7",
   "package": "cn.satori.mahjong.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["TableItemModelMixin", "TableTilePassMixin", "TableFrustumMixin", "SeatedCameraMixin", "FreecamSeatMixin"],
+  "client": ["TableItemModelMixin", "TableTilePassMixin", "TableFrustumMixin", "SeatedCameraMixin", "SeatedLocalPlayerMixin", "FreecamSeatMixin", "GateConnectionAccess"],
   "injectors": {"defaultRequire": 1}
 }

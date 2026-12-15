@@ -49,13 +49,13 @@ final class MatchResultScreen extends SatoriScreen {
                 12,
                 panelHeight - 44,
                 half,
-                () -> minecraft.setScreen(new AccountScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new AccountScreen(client)));
         button(
                 "games.title",
                 16 + half,
                 panelHeight - 44,
                 half,
-                () -> minecraft.setScreen(new TableScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new TableScreen(client)));
     }
 
     @Override

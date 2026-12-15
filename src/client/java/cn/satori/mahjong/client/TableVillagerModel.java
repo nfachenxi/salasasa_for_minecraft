@@ -11,8 +11,6 @@ import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -38,12 +36,21 @@ final class TableVillagerModel {
     };
     private static final ResourceLocation PIGLIN_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/piglin/zombified_piglin.png");
+    //? if >=26.1 {
+    /*private static final ResourceLocation WITCH_TEX =
+            ResourceLocation.withDefaultNamespace("textures/entity/witch/witch.png");
+    private static final ResourceLocation ENDERMAN_TEX =
+            ResourceLocation.withDefaultNamespace("textures/entity/enderman/enderman.png");
+    private static final ResourceLocation TRADER_TEX =
+            ResourceLocation.withDefaultNamespace("textures/entity/wandering_trader/wandering_trader.png");
+    *///?} else {
     private static final ResourceLocation WITCH_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/witch.png");
     private static final ResourceLocation ENDERMAN_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/enderman/enderman.png");
     private static final ResourceLocation TRADER_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/wandering_trader.png");
+    //?}
 
     // Villager / Trader (64x64)
     private final ModelPart vHead, vBody, vArms, vLeftLeg, vRightLeg;
@@ -136,7 +143,7 @@ final class TableVillagerModel {
         };
     }
 
-    void submit(int chair, int tier, float time, PoseStack pose, MultiBufferSource buffers,
+    void submit(int chair, int tier, float time, PoseStack pose, RenderBuffers buffers,
                 Quaternionf cameraOrientation, int light) {
         pose.pushPose();
         // World-space physical chair direction: 0=South (+Z), 1=West (-X), 2=North (-Z), 3=East (+X).
@@ -170,16 +177,16 @@ final class TableVillagerModel {
         pose.pushPose();
         pose.translate(0.0, nameY, 0.0);
         pose.mulPose(Axis.YP.rotationDegrees(chair * 90f));
-        pose.mulPose(cameraOrientation);
+        RenderCompat.rotate(pose, cameraOrientation);
         pose.scale(0.015f, -0.015f, 0.015f);
         Font font = Minecraft.getInstance().font;
         Component label = Component.literal(tierLabel(tier));
         float halfW = -font.width(label) / 2f;
         int color = tier == 3 ? 0xffffd479 : tier == 2 ? 0xff9ee8ff : 0xffe4ede9;
-        font.drawInBatch(label, halfW, 0, color, false,
-                pose.last().pose(), buffers, Font.DisplayMode.SEE_THROUGH, 0x990a1821, 15728880);
-        font.drawInBatch(label, halfW, 0, color, false,
-                pose.last().pose(), buffers, Font.DisplayMode.NORMAL, 0, 15728880);
+        buffers.drawText(pose, label, halfW, 0, color, false,
+                Font.DisplayMode.SEE_THROUGH, 0x990a1821, RenderCompat.FULL_BRIGHT);
+        buffers.drawText(pose, label, halfW, 0, color, false,
+                Font.DisplayMode.NORMAL, 0, RenderCompat.FULL_BRIGHT);
         pose.popPose();
 
         pose.popPose();
@@ -188,10 +195,10 @@ final class TableVillagerModel {
     private void submitVillagerLike(ResourceLocation baseTex, ResourceLocation profTex,
                                     ModelPart head, ModelPart body, ModelPart arms,
                                     ModelPart leftLeg, ModelPart rightLeg,
-                                    int chair, float time, PoseStack pose, MultiBufferSource buffers,
+                                    int chair, float time, PoseStack pose, RenderBuffers buffers,
                                     int light, float scale) {
-        var baseType = RenderType.entityCutoutNoCull(baseTex);
-        var profType = profTex == null ? null : RenderType.entityCutoutNoCull(profTex);
+        var baseType = RenderCompat.entityCutoutNoCull(baseTex);
+        var profType = profTex == null ? null : RenderCompat.entityCutoutNoCull(profTex);
         pose.pushPose();
         pose.scale(scale, -scale, scale);
 
@@ -224,9 +231,9 @@ final class TableVillagerModel {
 
     private void submitHumanoid(ResourceLocation tex, ModelPart head, ModelPart body,
                                 ModelPart leftArm, ModelPart rightArm, ModelPart leftLeg, ModelPart rightLeg,
-                                int chair, float time, PoseStack pose, MultiBufferSource buffers,
+                                int chair, float time, PoseStack pose, RenderBuffers buffers,
                                 int light, float scale) {
-        var renderType = RenderType.entityCutoutNoCull(tex);
+        var renderType = RenderCompat.entityCutoutNoCull(tex);
         pose.pushPose();
         pose.scale(scale, -scale, scale);
 

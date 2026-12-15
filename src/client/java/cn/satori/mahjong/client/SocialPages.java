@@ -50,7 +50,7 @@ final class SocialPages {
 
         String label() {
             String prefix = "salasasa.social.rule." + key;
-            return I18n.exists(prefix) ? I18n.get(prefix) : PlatformText.ruleFamily(family);
+            return GuiCompat.hasTranslation(prefix) ? I18n.get(prefix) : PlatformText.ruleFamily(family);
         }
     }
 
@@ -154,7 +154,7 @@ final class SocialPages {
             c.update();
             return;
         }
-        previous = c.mc.screen;
+        previous = RenderCompat.getScreen(c.mc);
         fromFriends = false;
         page = Page.FRIENDS;
         people = People.FRIENDS;
@@ -166,9 +166,9 @@ final class SocialPages {
     }
 
     void openProfile() {
-        fromFriends = c.mc.screen instanceof SocialScreen && page == Page.FRIENDS;
+        fromFriends = RenderCompat.getScreen(c.mc) instanceof SocialScreen && page == Page.FRIENDS;
         if (fromFriends) friendOffset = offset;
-        else previous = c.mc.screen;
+        else previous = RenderCompat.getScreen(c.mc);
         page = Page.PROFILE;
         details = Details.STATS;
         offset = 0;
@@ -231,10 +231,10 @@ final class SocialPages {
 
     void tick() {
         boolean inFriendsLobby =
-                c.mc.screen instanceof SalasasaScreen
+                RenderCompat.getScreen(c.mc) instanceof SalasasaScreen
                         && c.page == SalasasaClient.Page.ROOMS
                         && c.lobbyTab == SalasasaClient.LobbyTab.FRIENDS;
-        if (!(c.mc.screen instanceof SocialScreen) && !inFriendsLobby) return;
+        if (!(RenderCompat.getScreen(c.mc) instanceof SocialScreen) && !inFriendsLobby) return;
         long now = System.nanoTime();
         if ((page == Page.FRIENDS || inFriendsLobby) && now >= nextPoll) fetchFriends();
         if (!busy.isEmpty() && now >= busyUntil) {
@@ -273,12 +273,12 @@ final class SocialPages {
     }
 
     void screen() {
-        c.mc.setScreen(new SocialScreen(this));
+        RenderCompat.setScreen(c.mc, new SocialScreen(this));
     }
 
     void refresh() {
-        if (c.mc.screen instanceof SocialScreen s) s.refresh();
-        else if (c.mc.screen instanceof SalasasaScreen s && c.page == SalasasaClient.Page.ROOMS) s.refresh();
+        if (RenderCompat.getScreen(c.mc) instanceof SocialScreen s) s.refresh();
+        else if (RenderCompat.getScreen(c.mc) instanceof SalasasaScreen s && c.page == SalasasaClient.Page.ROOMS) s.refresh();
     }
 
     void back() {
@@ -295,7 +295,7 @@ final class SocialPages {
             return;
         }
         page = null;
-        if (previous instanceof TableToolsScreen) c.mc.setScreen(previous);
+        if (previous instanceof TableToolsScreen) RenderCompat.setScreen(c.mc, previous);
         else c.show(c.page);
         previous = null;
     }
@@ -412,7 +412,7 @@ final class SocialPages {
                         "respond_friend_request")
                 .contains(path)) {
             if (path.startsWith("realtime_")
-                    && c.mc.screen instanceof SocialScreen
+                    && RenderCompat.getScreen(c.mc) instanceof SocialScreen
                     && j.has("message"))
                 notice = PlatformText.notice(str(j, "message", "")).getString();
             return false;

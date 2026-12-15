@@ -56,7 +56,7 @@ final class TableViewTiles {
             lastProjection =
                     ReferenceHandProjection.fit(
                             view,
-                            mc.gameRenderer.getProjectionMatrix((float) TableCameraFraming.FOV),
+                            RenderCompat.projectionMatrix(mc, (float) TableCameraFraming.FOV, aspect),
                             aspect,
                             frame.viewer);
             lastFrame = frame;

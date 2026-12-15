@@ -3,38 +3,20 @@ package cn.satori.mahjong.client;
 import cn.satori.mahjong.protocol.TableCenter;
 import static cn.salasasa.platform.PlatformText.tr;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
 
 /** Native rendering of the same center square, score ring and wind badges as MahjongBoard3D. */
 final class TableCenterRenderer {
     private static final float OUTER_BORDER_Y = TableCenter.SCORE_SURFACE_Y - TableCenter.PRINT_LAYER_STEP;
     private static final float MARKING_Y = TableCenter.SCORE_SURFACE_Y + TableCenter.PRINT_LAYER_STEP;
     private static final float INNER_SURFACE_Y = MARKING_Y + TableCenter.PRINT_LAYER_STEP;
+    private static final ResourceLocation WHITE_TEX = cn.satori.mahjong.SatoriMahjong.id("textures/misc/white.png");
 
-    // Opaque, non-blended quads with depth write so center surfaces never sort over TableCenterGlyphs.
-    private static final RenderType PANEL =
-            RenderType.create(
-                    "satori_table_center",
-                    DefaultVertexFormat.POSITION_COLOR,
-                    VertexFormat.Mode.QUADS,
-                    256,
-                    false,
-                    false,
-                    RenderType.CompositeState.builder()
-                            .setShaderState(RenderStateShard.POSITION_COLOR_SHADER)
-                            .setTransparencyState(RenderStateShard.NO_TRANSPARENCY)
-                            .setCullState(RenderStateShard.NO_CULL)
-                            .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
-                            .setWriteMaskState(RenderStateShard.COLOR_DEPTH_WRITE)
-                            .createCompositeState(false));
-    void submit(TableCenter center, PoseStack pose, MultiBufferSource buffers, float indicatorPulse, boolean satoriTable) {
+    void submit(TableCenter center, PoseStack pose, RenderBuffers buffers, float indicatorPulse, boolean satoriTable) {
         float u = TableCenter.UNIT;
         rect(-218, -218, 218, 218, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
         rect(-211, -211, 211, 211, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
@@ -133,7 +115,7 @@ final class TableCenterRenderer {
     }
 
     private void score(
-            int value, float radius, int color, PoseStack pose, MultiBufferSource buffers) {
+            int value, float radius, int color, PoseStack pose, RenderBuffers buffers) {
         String all = Integer.toString(value);
         boolean split = Math.abs((long) value) >= 100;
         String high = split ? all.substring(0, all.length() - 2) : all;
@@ -151,7 +133,7 @@ final class TableCenterRenderer {
             float size,
             int color,
             PoseStack pose,
-            MultiBufferSource buffers) {
+            RenderBuffers buffers) {
         TableCenterGlyphs.submit(value, x, z, size, color, pose, buffers);
     }
 
@@ -163,13 +145,13 @@ final class TableCenterRenderer {
             float y,
             int color,
             PoseStack pose,
-            MultiBufferSource buffers) {
+            RenderBuffers buffers) {
         float u = TableCenter.UNIT;
         var matrix = pose.last();
-        var vertices = buffers.getBuffer(PANEL);
-        vertices.addVertex(matrix, left * u, y, bottom * u).setColor(color);
-        vertices.addVertex(matrix, right * u, y, bottom * u).setColor(color);
-        vertices.addVertex(matrix, right * u, y, top * u).setColor(color);
-        vertices.addVertex(matrix, left * u, y, top * u).setColor(color);
+        var vertices = buffers.getBuffer(RenderCompat.entitySolid(WHITE_TEX));
+        vertices.addVertex(matrix, left * u, y, bottom * u).setColor(color).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
+        vertices.addVertex(matrix, right * u, y, bottom * u).setColor(color).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
+        vertices.addVertex(matrix, right * u, y, top * u).setColor(color).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
+        vertices.addVertex(matrix, left * u, y, top * u).setColor(color).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
     }
 }

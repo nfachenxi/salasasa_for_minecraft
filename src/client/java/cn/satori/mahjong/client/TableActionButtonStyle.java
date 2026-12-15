@@ -43,11 +43,11 @@ record TableActionButtonStyle(String label, int accent) {
     String caption() { return tr(label); }
 
     Button createButton(String title, int x, int y, int width, Runnable press) {
-        return new Button(x, y, width, 20, Component.literal(title), button -> press.run(), message -> message.get()) {
+        return new CompatButton(x, y, width, 20, Component.literal(title), button -> press.run(), message -> message.get()) {
             @Override
-            protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-                super.renderWidget(graphics, mouseX, mouseY, delta);
-                int alpha = active ? (isHoveredOrFocused() ? 255 : 204) : 102;
+            protected void drawButton(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+                drawDefaultButton(graphics, mouseX, mouseY, delta);
+                int alpha = active ? ((isHovered() || isFocused()) ? 255 : 204) : 102;
                 graphics.fill(getX() + 4, getBottom() - 4, getRight() - 4, getBottom() - 2, alpha << 24 | accent);
             }
         };

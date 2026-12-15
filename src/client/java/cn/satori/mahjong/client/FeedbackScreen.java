@@ -26,7 +26,7 @@ final class FeedbackScreen extends SatoriScreen {
                 new BugReport(
                         SatoriClient.release(),
                         SatoriClient.loader(),
-                        SharedConstants.getCurrentVersion().getName(),
+                        GuiCompat.gameVersionName(),
                         client.game == null ? null : client.game.gameId);
     }
 
@@ -44,7 +44,7 @@ final class FeedbackScreen extends SatoriScreen {
         String saved = description == null ? "" : description.getValue();
         description =
                 addRenderableWidget(
-                        new MultiLineEditBox(
+                        GuiCompat.multiLineEditBox(
                                 font,
                                 left + 12,
                                 top + 60,
@@ -81,7 +81,7 @@ final class FeedbackScreen extends SatoriScreen {
                                         client.message = "feedback_uncertain";
                                     }
                                 }));
-        button("back", 16 + half, panelHeight - 76, half, () -> minecraft.setScreen(parent));
+        button("back", 16 + half, panelHeight - 76, half, () -> RenderCompat.setScreen(minecraft, parent));
         if (client.hosted == null)
             button(
                     "feedback.messages",

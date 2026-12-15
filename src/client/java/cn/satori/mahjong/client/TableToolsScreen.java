@@ -17,7 +17,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.*;
 
-final class TableToolsScreen extends Screen {
+final class TableToolsScreen extends CompatScreen {
     private record Entry(String label, boolean enabled, Runnable action) {}
 
     private final TableTools t;
@@ -408,7 +408,7 @@ final class TableToolsScreen extends Screen {
         }
         super.render(g, mx, my, delta);
         if (hoveredFullFan != null) {
-            g.renderTooltip(font, Component.literal(hoveredFullFan), mx, my);
+            GuiCompat.tooltip(g, font, Component.literal(hoveredFullFan), mx, my);
         }
     }
 

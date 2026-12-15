@@ -56,7 +56,7 @@ final class SeatedTableHints {
         int rows = (waits.size() + columns - 1) / columns;
         var lines =
                 font.getSplitter().splitLines(label(hint), available, net.minecraft.network.chat.Style.EMPTY).stream()
-                        .map(FormattedText::getString)
+                        .map(GuiCompat::textString)
                         .toList();
         int labelWidth = lines.stream().mapToInt(font::width).max().orElseThrow();
         int panelWidth = Math.max(labelWidth, columns * TILE_W) + 2 * PAD;

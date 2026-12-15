@@ -52,7 +52,7 @@ final class LobbyRoomBrowser {
     private record FriendRow(int y, JsonObject row) {}
 
     /** Button clipped visually and for pointer hit-testing to a scrollable list viewport. */
-    private static class ClippedButton extends Button {
+    private static class ClippedButton extends CompatButton {
         final int clipL, clipT, clipR, clipB;
 
         ClippedButton(int x, int y, int w, int h, Component label, OnPress press,
@@ -79,14 +79,14 @@ final class LobbyRoomBrowser {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+        protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
             g.enableScissor(clipL, clipT, clipR, clipB);
             drawClipped(g, mx, my, dt);
             g.disableScissor();
         }
 
         protected void drawClipped(GuiGraphics g, int mx, int my, float dt) {
-            super.renderWidget(g, mx, my, dt);
+            drawDefaultButton(g, mx, my, dt);
         }
     }
 
@@ -259,7 +259,7 @@ final class LobbyRoomBrowser {
                     b -> {
                         if (locked) {
                             client.message = "";
-                            client.mc.setScreen(new RoomPasswordScreen(screen, room));
+                            RenderCompat.setScreen(client.mc, new RoomPasswordScreen(screen, room));
                         } else client.joinRoom(id, "", null);
                     }, listX + 1, viewportTop, listRight - 1, viewportBottom));
             joinBtn.active = canPlay && !running && count < capacity && !id.isBlank();
@@ -294,7 +294,7 @@ final class LobbyRoomBrowser {
                 if (v.isJsonObject() && target.equals(str(v.getAsJsonObject(), "room_id", ""))
                         && flag(v.getAsJsonObject(), "has_password")) {
                     client.message = "";
-                    client.mc.setScreen(new RoomPasswordScreen(screen, v.getAsJsonObject()));
+                    RenderCompat.setScreen(client.mc, new RoomPasswordScreen(screen, v.getAsJsonObject()));
                     return;
                 }
             }
@@ -350,7 +350,7 @@ final class LobbyRoomBrowser {
         // Top-right prominent "? 说明", Refresh & Cancel All buttons in match header
         int helpW = Math.max(42, font.width(tr("salasasa.ranked.help_btn")) + 10);
         var helpBtn = screen.button(tr("salasasa.ranked.help_btn"), innerLeft + innerW - helpW, matchHeaderY, helpW,
-                () -> client.mc.setScreen(new MatchDescribeScreen(screen, model.group)));
+                () -> RenderCompat.setScreen(client.mc, new MatchDescribeScreen(screen, model.group)));
         helpBtn.setHeight(16);
         helpBtn.setMessage(Component.translatable("salasasa.ranked.help_btn").withColor(0xffffd479));
         helpBtn.setTooltip(Tooltip.create(Component.translatable("salasasa.ranked.help_tip")));
@@ -408,7 +408,7 @@ final class LobbyRoomBrowser {
                         RankedLobbyScreen.name(key), b -> model.change(key, !enrolled),
                         listX + 1, viewportTop, listRight - 1, viewportBottom) {
                     @Override protected void drawClipped(GuiGraphics g, int mx, int my, float dt) {
-                        if (isHoveredOrFocused() && active) {
+                        if ((isHovered() || isFocused()) && active) {
                             g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0x18ffffff);
                         }
                     }
@@ -654,7 +654,7 @@ final class LobbyRoomBrowser {
             var b = screen.widget(new ClippedButton(innerLeft, ry, rowWidth, 19, Component.literal(desc),
                     ignored -> library.enter(row), listX + 1, viewportTop, listRight - 1, viewportBottom) {
                 @Override protected void drawClipped(GuiGraphics g, int mx, int my, float dt) {
-                    g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused()), getX(), getY(), getWidth(), getHeight());
+                    GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
                     g.drawString(font, font.plainSubstrByWidth(getMessage().getString(), getWidth() - 10),
                             getX() + 5, getY() + (getHeight() - font.lineHeight) / 2 + 1,
                             active ? 0xfff3f0e8 : 0xffaeb4b7, false);

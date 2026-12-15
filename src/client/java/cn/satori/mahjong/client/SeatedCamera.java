@@ -14,7 +14,7 @@ public final class SeatedCamera {
 
     static void pause(SatoriSeatPage page) {
         pausedPage = page;
-        Minecraft.getInstance().setScreen(new net.minecraft.client.gui.screens.PauseScreen(true));
+        RenderCompat.setScreen(Minecraft.getInstance(), new net.minecraft.client.gui.screens.PauseScreen(true));
     }
 
     private static Marker camera;
@@ -36,6 +36,10 @@ public final class SeatedCamera {
 
     public static boolean active() {
         return camera != null && seat != null;
+    }
+
+    public static boolean isLocalView(Minecraft mc) {
+        return active() && mc.getCameraEntity() == camera;
     }
 
     public static boolean isSeated(Minecraft mc) {
@@ -71,10 +75,10 @@ public final class SeatedCamera {
     }
 
     private static void transition(long duration) {
-        var current = Minecraft.getInstance().gameRenderer.getMainCamera();
-        from = current.getPosition();
-        fromYaw = current.getYRot();
-        fromPitch = current.getXRot();
+        var current = RenderCompat.mainCamera(Minecraft.getInstance());
+        from = RenderCompat.camPos(current);
+        fromYaw = RenderCompat.camYRot(current);
+        fromPitch = RenderCompat.camXRot(current);
         started = System.nanoTime();
         transitionNanos = duration;
     }
@@ -88,11 +92,11 @@ public final class SeatedCamera {
             reset();
             if (mc.player != null
                     && mc.level != null
-                    && (mc.screen instanceof SeatedTableScreen
-                            || mc.screen instanceof CameraSettingsScreen
+                    && (RenderCompat.getScreen(mc) instanceof SeatedTableScreen
+                            || RenderCompat.getScreen(mc) instanceof CameraSettingsScreen
                             || wasSeated
-                                    && mc.screen instanceof TablePage page
-                                    && page.controller().hosted != null)) mc.setScreen(null);
+                                    && RenderCompat.getScreen(mc) instanceof TablePage page
+                                    && page.controller().hosted != null)) RenderCompat.setScreen(mc, null);
             return;
         }
         // The server owns dismounting; do not re-enter while its passenger update is in flight.
@@ -106,11 +110,15 @@ public final class SeatedCamera {
             focus = center;
             facing = direction;
             oldFov = mc.options.fov().get();
-            oldHideGui = mc.options.hideGui;
+            oldHideGui = RenderCompat.isHudHidden(mc);
             oldPerspective = mc.options.getCameraType();
             transition(650_000_000L);
             // Player dimensions keep Camera's eye-height interpolation continuous at entry.
+            //? if >=26.2 {
+            /*camera = new Marker(EntityTypes.PLAYER, mc.level);
+            *///?} else {
             camera = new Marker(EntityType.PLAYER, mc.level);
+            //?}
             camera.setPos(from.x, from.y - camera.getEyeHeight(), from.z);
             camera.setYRot(fromYaw);
             camera.setXRot(fromPitch);
@@ -118,13 +126,13 @@ public final class SeatedCamera {
             aspect = (double) mc.getWindow().getWidth() / mc.getWindow().getHeight();
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             mc.options.fov().set((int) TableCameraFraming.FOV);
-            mc.options.hideGui = true;
+            RenderCompat.setHudHidden(mc, true);
             mc.setCameraEntity(camera);
         }
-        if (pausedPage != null && (mc.screen == null || mc.screen instanceof TablePage)) {
+        if (pausedPage != null && (RenderCompat.getScreen(mc) == null || RenderCompat.getScreen(mc) instanceof TablePage)) {
             var page = pausedPage;
             pausedPage = null;
-            if (mc.screen == null && page.controller().seated()) mc.setScreen(page);
+            if (RenderCompat.getScreen(mc) == null && page.controller().seated()) RenderCompat.setScreen(mc, page);
         }
         if (mc.getCameraEntity() != camera) mc.setCameraEntity(camera);
         if (mc.options.getCameraType() != CameraType.FIRST_PERSON)
@@ -159,7 +167,7 @@ public final class SeatedCamera {
         camera = null;
         if (mc.getCameraEntity() == previous) mc.setCameraEntity(mc.player);
         mc.options.fov().set(oldFov);
-        mc.options.hideGui = oldHideGui;
+        RenderCompat.setHudHidden(mc, oldHideGui);
         mc.options.setCameraType(oldPerspective);
         seat = null;
         focus = null;
@@ -175,7 +183,7 @@ public final class SeatedCamera {
                         && next != departing;
         if (send) departing = (TableSeatEntity) mc.player.getVehicle();
         reset();
-        mc.setScreen(null);
+        RenderCompat.setScreen(mc, null);
         return send;
     }
 }

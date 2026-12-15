@@ -102,7 +102,7 @@ final class CameraSettingsScreen extends SatoriSeatPage {
                 Button.builder(
                                 tr("done"),
                                 b ->
-                                        minecraft.setScreen(
+                                        RenderCompat.setScreen(minecraft, 
                                                 SeatedCamera.active()
                                                         ? new SeatedTableScreen(client)
                                                         : null))
@@ -118,7 +118,7 @@ final class CameraSettingsScreen extends SatoriSeatPage {
 
     @Override
     public void tick() {
-        if (!SeatedCamera.active()) minecraft.setScreen(null);
+        if (!SeatedCamera.active()) RenderCompat.setScreen(minecraft, null);
     }
 
     @Override
@@ -170,15 +170,31 @@ final class CameraSettingsScreen extends SatoriSeatPage {
             set.accept(min + value * (max - min));
         }
 
+        //? if >=26.4 {
+        /*@Override
+        public void extractWidgetRenderState(GuiGraphics g) {
+            drawSlider(g);
+        }
+        *///?} else if >=26.1 {
+        /*@Override
+        public void extractWidgetRenderState(GuiGraphics g, int x, int y, float delta) {
+            drawSlider(g);
+        }
+        *///?} else {
         @Override
         public void renderWidget(GuiGraphics g, int x, int y, float delta) {
+            drawSlider(g);
+        }
+        //?}
+
+        private void drawSlider(GuiGraphics g) {
             g.fill(getX(), getY(), getRight(), getBottom(), 0xA019302A);
             g.renderOutline(
                     getX(),
                     getY(),
                     getWidth(),
                     getHeight(),
-                    isHoveredOrFocused() ? 0xFFDCC58F : 0x8864786B);
+                    (isHovered() || isFocused()) ? 0xFFDCC58F : 0x8864786B);
             int handle = getX() + 3 + (int) Math.round(value * (getWidth() - 10));
             g.fill(handle, getY() + 2, handle + 4, getBottom() - 2, 0xA0DCC58F);
             g.drawCenteredString(

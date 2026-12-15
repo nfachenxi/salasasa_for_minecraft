@@ -6,7 +6,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 /** Seat controls use the same palette as the nameplates, including keyboard focus. */
-class SeatLobbyButton extends Button {
+class SeatLobbyButton extends CompatButton {
     enum Role { NORMAL, TRANSFER, PRIMARY }
 
     private final SeatLobbyStyle style;
@@ -19,10 +19,10 @@ class SeatLobbyButton extends Button {
         this.role = role;
     }
 
-    @Override protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+    @Override protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
         if (style == SeatLobbyStyle.CURRENT) {
             if (active || role != Role.TRANSFER) {
-                super.renderWidget(g, mx, my, dt);
+                drawDefaultButton(g, mx, my, dt);
                 return;
             }
             g.fill(getX(), getY(), getRight(), getBottom(), 0xff12191c);
@@ -34,7 +34,7 @@ class SeatLobbyButton extends Button {
         }
         var surface = style.surface;
         var text = style.lettering;
-        boolean focus = active && isHoveredOrFocused();
+        boolean focus = active && (isHovered() || isFocused());
         int fill, edge, ink;
         if (!active) {
             if (role == Role.TRANSFER) {

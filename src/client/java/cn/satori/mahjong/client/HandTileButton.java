@@ -7,7 +7,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 /** Invisible, keyboard-accessible hit target over the actual 3D tile silhouette. */
-final class HandTileButton extends Button {
+final class HandTileButton extends CompatButton {
     final String tileKey;
     final int face;
     private HandTilePicker.Region region;
@@ -52,5 +52,5 @@ final class HandTileButton extends Button {
     public void playDownSound(net.minecraft.client.sounds.SoundManager sounds) {}
 
     @Override
-    protected void renderWidget(GuiGraphics g, int x, int y, float delta) {}
+    protected void drawButton(GuiGraphics g, int x, int y, float delta) {}
 }

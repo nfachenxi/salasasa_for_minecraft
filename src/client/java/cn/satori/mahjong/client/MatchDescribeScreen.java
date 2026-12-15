@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Unity-style MatchDescribePanel modal showing tier rules, pt settlement, timers, and rank admission. */
-final class MatchDescribeScreen extends Screen {
+final class MatchDescribeScreen extends CompatScreen {
     private final Screen parent;
     private final String group;
     private final List<FormattedCharSequence> lines = new ArrayList<>();
@@ -102,6 +102,6 @@ final class MatchDescribeScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        RenderCompat.setScreen(minecraft, parent);
     }
 }

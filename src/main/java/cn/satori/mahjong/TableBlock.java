@@ -1,13 +1,17 @@
 package cn.satori.mahjong;
 
+//? if <26.3 {
 import com.mojang.serialization.MapCodec;
+//?}
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+//? if <1.21.2 {
 import net.minecraft.world.ItemInteractionResult;
+//?}
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -64,6 +68,14 @@ public final class TableBlock extends BaseEntityBlock {
                 : null;
     }
 
+    //? if >=1.21.5 {
+    /*@Override
+    protected void affectNeighborsAfterRemoval(
+            BlockState state, ServerLevel serverLevel, BlockPos pos, boolean moving) {
+        super.affectNeighborsAfterRemoval(state, serverLevel, pos, moving);
+        TableAssembly.removed(serverLevel, center(pos, state), state.getValue(PART) == 4);
+    }
+    *///?} else {
     @Override
     protected void onRemove(
             BlockState state, Level level, BlockPos pos, BlockState newState, boolean moving) {
@@ -78,11 +90,14 @@ public final class TableBlock extends BaseEntityBlock {
             super.onRemove(state, level, pos, newState, moving);
         }
     }
+    //?}
 
+    //? if <26.3 {
     @Override
     protected MapCodec<? extends BaseEntityBlock> codec() {
         return simpleCodec(TableBlock::new);
     }
+    //?}
 
     @Override
     public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
@@ -154,6 +169,18 @@ public final class TableBlock extends BaseEntityBlock {
         return 1.0f / 200.0f;
     }
 
+    //? if >=1.21.2 {
+    /*@Override
+    protected void onExplosionHit(
+            BlockState state,
+            ServerLevel level,
+            BlockPos pos,
+            Explosion explosion,
+            java.util.function.BiConsumer<ItemStack, BlockPos> dropConsumer) {
+        if (isOnlineProtected(level, center(pos, state))) return;
+        super.onExplosionHit(state, level, pos, explosion, dropConsumer);
+    }
+    *///?} else {
     @Override
     protected void onExplosionHit(
             BlockState state,
@@ -164,6 +191,7 @@ public final class TableBlock extends BaseEntityBlock {
         if (isOnlineProtected(level, center(pos, state))) return;
         super.onExplosionHit(state, level, pos, explosion, dropConsumer);
     }
+    //?}
 
     static boolean isOnlineProtected(BlockGetter level, BlockPos center) {
         return level.getBlockEntity(center) instanceof TableBlockEntity table
@@ -178,6 +206,38 @@ public final class TableBlock extends BaseEntityBlock {
         return super.playerWillDestroy(level, pos, state, player);
     }
 
+    //? if >=1.21.2 {
+    /*@Override
+    protected InteractionResult useItemOn(
+            ItemStack stack,
+            BlockState state,
+            Level level,
+            BlockPos pos,
+            Player player,
+            net.minecraft.world.InteractionHand hand,
+            BlockHitResult hit) {
+        BlockPos center = center(pos, state);
+        if (stack.getItem() instanceof net.minecraft.world.item.DyeItem dye) {
+            if (!level.isClientSide() && level.getBlockEntity(center) instanceof TableBlockEntity table) {
+                String dyeColor = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(dye).getPath().replace("_dye", "");
+                table.setFeltColor(dyeColor);
+                if (!player.isCreative()) stack.shrink(1);
+                level.playSound(null, pos, net.minecraft.sounds.SoundEvents.DYE_USE,
+                        net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
+            }
+            return InteractionResult.SUCCESS;
+        }
+        if (stack.is(net.minecraft.world.item.Items.WET_SPONGE)) {
+            if (!level.isClientSide() && level.getBlockEntity(center) instanceof TableBlockEntity table) {
+                table.setFeltColor("");
+                level.playSound(null, pos, net.minecraft.sounds.SoundEvents.GENERIC_SPLASH,
+                        net.minecraft.sounds.SoundSource.BLOCKS, 0.8f, 1.1f);
+            }
+            return InteractionResult.SUCCESS;
+        }
+        return InteractionResult.TRY_WITH_EMPTY_HAND;
+    }
+    *///?} else {
     @Override
     protected ItemInteractionResult useItemOn(
             ItemStack stack,
@@ -207,6 +267,7 @@ public final class TableBlock extends BaseEntityBlock {
         }
         return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
     }
+    //?}
 
     @Override
     protected InteractionResult useWithoutItem(
@@ -214,7 +275,7 @@ public final class TableBlock extends BaseEntityBlock {
         if (level.isClientSide()) return InteractionResult.SUCCESS;
         BlockPos center = center(pos, state);
         if (!complete(level, center)) {
-            player.displayClientMessage(Component.translatable("satori.table.incomplete"), true);
+            SatoriMahjong.actionBar(player, Component.translatable("satori.table.incomplete"));
             return InteractionResult.SUCCESS;
         }
         if (player instanceof ServerPlayer serverPlayer) {

@@ -7,17 +7,16 @@ import static cn.salasasa.platform.PlatformText.tr;
 import cn.salasasa.platform.RoomRuleSummary;
 import java.util.ArrayList;
 import java.util.List;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractScrollWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
 
 /** Read-only two-column rules list. Values wrap inside the viewport, including detailed riichi options. */
-final class RoomRulesList extends AbstractScrollWidget {
+final class RoomRulesList extends CompatScrollWidget {
     private record Line(List<FormattedCharSequence> label, List<FormattedCharSequence> value, int height, String narration) {}
 
     private final Font font;
@@ -46,13 +45,13 @@ final class RoomRulesList extends AbstractScrollWidget {
     void scrollTo(double value) { setScrollAmount(value); }
 
     @Override
-    protected void renderBackground(GuiGraphics g) {
+    protected void drawBackground(GuiGraphics g) {
         g.fill(getX(), getY(), getRight(), getBottom(), 0xff1d3038);
         if (isFocused()) g.renderOutline(getX(), getY(), getWidth(), getHeight(), 0xff97abac);
     }
 
     @Override
-    protected void renderContents(GuiGraphics g, int mx, int my, float delta) {
+    protected void drawContents(GuiGraphics g, int mx, int my, float delta) {
         int x = getX(), right = getRight();
         int y = getY();
         for (var line : lines) {
@@ -64,17 +63,17 @@ final class RoomRulesList extends AbstractScrollWidget {
     }
 
     @Override
-    public boolean keyPressed(int key, int scanCode, int modifiers) {
+    protected boolean onKeyPressed(int key, int scanCode, int modifiers) {
         double next = switch (key) {
-            case GLFW.GLFW_KEY_UP -> scrollAmount() - scrollRate();
-            case GLFW.GLFW_KEY_DOWN -> scrollAmount() + scrollRate();
-            case GLFW.GLFW_KEY_PAGE_UP -> scrollAmount() - getHeight();
-            case GLFW.GLFW_KEY_PAGE_DOWN -> scrollAmount() + getHeight();
-            case GLFW.GLFW_KEY_HOME -> 0;
-            case GLFW.GLFW_KEY_END -> getMaxScrollAmount();
+            case InputConstants.KEY_UP -> scrollAmount() - scrollRate();
+            case InputConstants.KEY_DOWN -> scrollAmount() + scrollRate();
+            case InputConstants.KEY_PAGEUP -> scrollAmount() - getHeight();
+            case InputConstants.KEY_PAGEDOWN -> scrollAmount() + getHeight();
+            case InputConstants.KEY_HOME -> 0;
+            case InputConstants.KEY_END -> maxScroll();
             default -> Double.NaN;
         };
-        if (Double.isNaN(next)) return super.keyPressed(key, scanCode, modifiers);
+        if (Double.isNaN(next)) return super.onKeyPressed(key, scanCode, modifiers);
         setScrollAmount(next);
         return true;
     }

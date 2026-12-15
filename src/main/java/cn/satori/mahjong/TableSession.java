@@ -127,7 +127,7 @@ public final class TableSession implements AutoCloseable {
     private void notifyRequester(UUID id, JsonObject packet) {
         if (id == null || !(table.getLevel() instanceof ServerLevel level)) return;
         var player = level.getServer().getPlayerList().getPlayer(id);
-        if (player != null) player.displayClientMessage(Component.literal(packet.get("message").getAsString()), true);
+        if (player != null) player.sendSystemMessage(Component.literal(packet.get("message").getAsString()), true);
     }
 
     private void channelFailed(UUID id) {
@@ -285,7 +285,7 @@ public final class TableSession implements AutoCloseable {
                 }
                 if (oldId != null) {
                     replaceMatchSeat(oldId, p.getUUID(), seat);
-                    engine.humanTakeOver(oldId, p.getUUID(), p.getGameProfile().getName());
+                    engine.humanTakeOver(oldId, p.getUUID(), SatoriMahjong.profileName(p));
                     return true;
                 }
             }
@@ -322,7 +322,7 @@ public final class TableSession implements AutoCloseable {
             var p = live.get(i);
             var s = new JsonObject();
             if (p != null) {
-                s.addProperty("name", p.getGameProfile().getName());
+                s.addProperty("name", SatoriMahjong.profileName(p));
                 s.addProperty("ready", ready.contains(p.getUUID()));
                 if (p == player) j.addProperty("myChair", i);
             } else if (bots.containsKey(i)) {
@@ -343,7 +343,7 @@ public final class TableSession implements AutoCloseable {
         visibleOptions.remove("password");
         j.add("options", visibleOptions);
         j.addProperty("host", player.getUUID().equals(host));
-        j.addProperty("manageMatchBots", player.getUUID().equals(host) || player.hasPermissions(2));
+        j.addProperty("manageMatchBots", player.getUUID().equals(host) || SatoriMahjong.isOperator(player));
         j.addProperty("ready", ready.contains(player.getUUID()));
         j.addProperty("hasLocalEngine", RuleCatalog.supportsLocalEngine(preset));
         j.addProperty("seatCount", RuleCatalog.seatCountForPreset(preset));
@@ -495,7 +495,7 @@ public final class TableSession implements AutoCloseable {
 
     boolean requestHandReveal(ServerPlayer requester, int chair) {
         if (handDisplay == null && !lobby.anyBrowsing() && (engine == null || !isCompetitiveLocal())) return false;
-        if (requester.distanceToSqr(table.getBlockPos().getCenter()) > 64
+        if (requester.distanceToSqr(SatoriMahjong.blockCenter(table.getBlockPos())) > 64
                 || !requester.level().mayInteract(requester, table.getBlockPos())) return false;
         if (projected != null) {
             int index = projected.chairs.indexOf(chair);
@@ -677,7 +677,7 @@ public final class TableSession implements AutoCloseable {
 
     void error(ServerPlayer player, String message) {
         send(player, "error", new JsonPrimitive(message), false);
-        player.displayClientMessage(cn.salasasa.platform.PlatformText.notice(message), true);
+        player.sendSystemMessage(cn.salasasa.platform.PlatformText.notice(message), true);
     }
 
     private boolean shown(int index) {
@@ -823,7 +823,7 @@ public final class TableSession implements AutoCloseable {
     public static void request(ServerPlayer p, HostedPackets.Request packet) {
         if (packet.control()
                 || !p.level().dimension().equals(packet.dimension())
-                || p.distanceToSqr(packet.pos().getCenter()) > 64
+                || p.distanceToSqr(SatoriMahjong.blockCenter(packet.pos())) > 64
                 || !(p.level().getBlockEntity(packet.pos()) instanceof TableBlockEntity table))
             return;
         try {
@@ -837,7 +837,7 @@ public final class TableSession implements AutoCloseable {
                 }
             }
         } catch (Exception e) {
-            p.displayClientMessage(
+            p.sendSystemMessage(
                     Component.literal("牌桌操作失败：" + e.getClass().getSimpleName()), true);
         }
     }
@@ -1035,7 +1035,7 @@ public final class TableSession implements AutoCloseable {
             }
             case "kickLocalBot" -> {
                 Integer chair = requestedMatchChair(j);
-                if (engine != null && chair != null && (id.equals(host) || p.hasPermissions(2))) kickBotAtChair(p, chair);
+                if (engine != null && chair != null && (id.equals(host) || SatoriMahjong.isOperator(p))) kickBotAtChair(p, chair);
                 return;
             }
             case "addLocalMatchBot" -> {
@@ -1058,7 +1058,7 @@ public final class TableSession implements AutoCloseable {
         for (int chair = 3; chair >= 0; chair--) {
             var p = live.get(chair);
             if (p != null) {
-                names.put(p.getUUID(), p.getGameProfile().getName());
+                names.put(p.getUUID(), SatoriMahjong.profileName(p));
                 matchSeats.put(p.getUUID(), chair);
             } else {
                 var bot = bots.get(chair);
@@ -1135,23 +1135,25 @@ public final class TableSession implements AutoCloseable {
 
     void retainChunk() {
         if (!(table.getLevel() instanceof ServerLevel level)) return;
-        var chunk = new net.minecraft.world.level.ChunkPos(table.getBlockPos());
+        var p = table.getBlockPos();
+        var chunk = new net.minecraft.world.level.ChunkPos(p.getX() >> 4, p.getZ() >> 4);
         if (RUNNING.stream().noneMatch(other -> other.sameChunk(level, chunk)))
-            level.getChunkSource().addRegionTicket(SatoriMahjong.LOCAL_MATCH_TICKET, chunk, 2, chunk);
+            SatoriMahjong.keepChunkLoaded(level, p, true);
         RUNNING.add(this);
     }
 
     private boolean sameChunk(ServerLevel level, net.minecraft.world.level.ChunkPos chunk) {
+        var p = table.getBlockPos();
         return table.getLevel() == level
-                && chunk.equals(new net.minecraft.world.level.ChunkPos(table.getBlockPos()));
+                && chunk.equals(new net.minecraft.world.level.ChunkPos(p.getX() >> 4, p.getZ() >> 4));
     }
 
     void releaseChunk() {
         if (!RUNNING.remove(this) || !(table.getLevel() instanceof ServerLevel level)) return;
-        var chunk = new net.minecraft.world.level.ChunkPos(table.getBlockPos());
+        var p = table.getBlockPos();
+        var chunk = new net.minecraft.world.level.ChunkPos(p.getX() >> 4, p.getZ() >> 4);
         if (RUNNING.stream().noneMatch(other -> other.sameChunk(level, chunk)))
-            level.getChunkSource()
-                    .removeRegionTicket(SatoriMahjong.LOCAL_MATCH_TICKET, chunk, 2, chunk);
+            SatoriMahjong.keepChunkLoaded(level, p, false);
     }
 
     /**
@@ -1199,7 +1201,7 @@ public final class TableSession implements AutoCloseable {
         if (lastWorldView == null || (engine == null && handDisplay == null && personal.isEmpty())
                 || !(table.getLevel() instanceof ServerLevel level)) return;
         var seatedPlayers = new HashSet<>(seated().values());
-        var center = table.getBlockPos().getCenter();
+        var center = SatoriMahjong.blockCenter(table.getBlockPos());
         boolean containsReveal = lastWorldView.getAsJsonArray("players_info").asList().stream()
                 .anyMatch(row -> row.getAsJsonObject().has("hand_revealed"));
         for (ServerPlayer player : level.players()) {
@@ -1307,7 +1309,7 @@ public final class TableSession implements AutoCloseable {
     private void broadcastWorldCall(JsonObject call) {
         if (!(table.getLevel() instanceof ServerLevel level)) return;
         var seatedPlayers = new HashSet<>(seated().values());
-        var center = table.getBlockPos().getCenter();
+        var center = SatoriMahjong.blockCenter(table.getBlockPos());
         for (ServerPlayer player : level.players())
             if (!seatedPlayers.contains(player) && player.distanceToSqr(center) <= 16.0 * 16.0)
                 send(player, "worldCall", call, false);
@@ -1324,7 +1326,7 @@ public final class TableSession implements AutoCloseable {
                 if (!player.isShiftKeyDown() || previous == null || previous.until <= now
                         || previous.chair != chair || !bot.equals(previous.bot)) {
                     session.removals.put(id, new Removal(chair, bot, now + 3_000_000_000L));
-                    player.displayClientMessage(Component.translatable("salasasa.chair.confirm_remove"), true);
+                    player.sendSystemMessage(Component.translatable("salasasa.chair.confirm_remove"), true);
                     return true;
                 }
             }
@@ -1340,7 +1342,7 @@ public final class TableSession implements AutoCloseable {
                 || lobby.anyBrowsing()) return false;
         var center = table.getBlockPos();
         var chairPos = TableSeating.chair(center, chair);
-        return p.distanceToSqr(chairPos.getCenter()) <= 36 && p.level().mayInteract(p, center)
+        return p.distanceToSqr(SatoriMahjong.blockCenter(chairPos)) <= 36 && p.level().mayInteract(p, center)
                 && p.level().mayInteract(p, chairPos) && TableBlock.complete(p.level(), center)
                 && p.level().getBlockState(chairPos).getBlock() instanceof ChairBlock;
     }
@@ -1379,7 +1381,7 @@ public final class TableSession implements AutoCloseable {
         syncBots();
         broadcast();
         if (actor != null) {
-            actor.displayClientMessage(
+            actor.sendSystemMessage(
                     Component.literal("已移除机器人 " + removed.name() + "，右键空座即可落座接管"), true);
         }
     }

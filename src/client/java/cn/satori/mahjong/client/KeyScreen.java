@@ -53,7 +53,7 @@ final class KeyScreen extends SatoriScreen {
                             () -> !client.account.keysLoading && key.available(),
                             () -> {
                                 client.account.selectedKey = key.id();
-                                minecraft.setScreen(parent);
+                                RenderCompat.setScreen(minecraft, parent);
                             });
             item.setTooltip(Tooltip.create(label));
         }
@@ -91,8 +91,8 @@ final class KeyScreen extends SatoriScreen {
                 12,
                 panelHeight - 40,
                 panelWidth - 112,
-                () -> ConfirmLinkScreen.confirmLinkNow(this, WEBSITE));
-        button("back", panelWidth - 92, panelHeight - 40, 80, () -> minecraft.setScreen(parent));
+                () -> GuiCompat.confirmLinkNow(this, WEBSITE));
+        button("back", panelWidth - 92, panelHeight - 40, 80, () -> RenderCompat.setScreen(minecraft, parent));
     }
 
     @Override

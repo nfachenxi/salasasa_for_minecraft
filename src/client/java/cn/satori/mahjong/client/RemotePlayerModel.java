@@ -2,49 +2,83 @@ package cn.satori.mahjong.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.PlayerModel;
-import net.minecraft.client.model.geom.ModelLayers;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.DefaultPlayerSkin;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.resources.ResourceLocation;
+
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** Client-only avatar. No synthetic player, collision, tab list entry or skin request. */
 final class RemotePlayerModel {
-    private static PlayerModel<Player> normal, slim;
-    static void draw(WorldLocalBoards.Ghost ghost, PoseStack pose, MultiBufferSource buffers, int light) {
+    private static final ModelPart HEAD = bake(CubeListBuilder.create().texOffs(0, 0).addBox(-4f, -8f, -4f, 8f, 8f, 8f));
+    private static final ModelPart BODY = bake(CubeListBuilder.create().texOffs(16, 16).addBox(-4f, 0f, -2f, 8f, 12f, 4f));
+    private static final ModelPart LEFT_ARM = bake(CubeListBuilder.create().texOffs(32, 48).addBox(-1f, -2f, -2f, 4f, 12f, 4f));
+    private static final ModelPart RIGHT_ARM = bake(CubeListBuilder.create().texOffs(40, 16).addBox(-3f, -2f, -2f, 4f, 12f, 4f));
+    private static final ModelPart LEFT_LEG = bake(CubeListBuilder.create().texOffs(16, 48).addBox(-2f, 0f, -2f, 4f, 12f, 4f));
+    private static final ModelPart RIGHT_LEG = bake(CubeListBuilder.create().texOffs(0, 16).addBox(-2f, 0f, -2f, 4f, 12f, 4f));
+
+    private static ModelPart bake(CubeListBuilder cubes) {
+        MeshDefinition mesh = new MeshDefinition();
+        mesh.getRoot().addOrReplaceChild("part", cubes, PartPose.ZERO);
+        return LayerDefinition.create(mesh, 64, 64).bakeRoot().getChild("part");
+    }
+
+    static void draw(WorldLocalBoards.Ghost ghost, PoseStack pose, RenderBuffers buffers, int light) {
         var skin = DefaultPlayerSkin.get(UUID.nameUUIDFromBytes(ghost.name().getBytes(StandardCharsets.UTF_8)));
-        if (normal == null) {
-            var models = Minecraft.getInstance().getEntityModels();
-            normal = new PlayerModel<>(models.bakeLayer(ModelLayers.PLAYER), false);
-            slim = new PlayerModel<>(models.bakeLayer(ModelLayers.PLAYER_SLIM), true);
-        }
-        var model = skin.model().id().equals("slim") ? slim : normal;
-        // These models bypass LivingEntityRenderer, which normally selects adult proportions.
-        model.young = false;
+        //? if >=1.21.11 {
+        /*ResourceLocation tex = skin.body().texturePath();
+        *///?} else {
+        ResourceLocation tex = skin.texture();
+        //?}
         float t = Math.clamp((System.nanoTime() - ghost.started()) / 420_000_000f, 0f, 1f);
-        float reach = (float)Math.sin(t * Math.PI);
-        model.head.xRot = .17f + (ghost.discard() ? 0 : reach * .27f);
-        model.hat.copyFrom(model.head);
-        model.leftLeg.xRot = model.rightLeg.xRot = -1.45f;
-        model.leftLeg.yRot = -.28f;
-        model.rightLeg.yRot = .28f;
-        model.rightArm.xRot = -.72f - (ghost.discard() ? reach * .87f : 0);
-        model.leftArm.xRot = -.72f;
-        model.leftSleeve.copyFrom(model.leftArm);
-        model.rightSleeve.copyFrom(model.rightArm);
-        model.leftPants.copyFrom(model.leftLeg);
-        model.rightPants.copyFrom(model.rightLeg);
+        float reach = (float) Math.sin(t * Math.PI);
+        var vc = buffers.getBuffer(RenderCompat.entityTranslucent(tex));
+        int tint = 0xbfffffff;
+
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-90f * ghost.chair()));
         pose.translate(0, cn.satori.mahjong.TableSeatEntity.CUSHION_TOP + .75 * .9375, 2.0);
         pose.scale(.9375f, -.9375f, .9375f);
-        model.renderToBuffer(pose, buffers.getBuffer(RenderType.entityTranslucent(skin.texture())), light,
-                OverlayTexture.NO_OVERLAY, 0xbfffffff);
+
+        pose.pushPose();
+        pose.mulPose(Axis.XP.rotation(.17f + (ghost.discard() ? 0 : reach * .27f)));
+        HEAD.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        pose.popPose();
+
+        BODY.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+
+        pose.pushPose();
+        pose.translate(-0.31, 0.12, 0.0);
+        pose.mulPose(Axis.XP.rotation(-.72f - (ghost.discard() ? reach * .87f : 0)));
+        RIGHT_ARM.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        pose.popPose();
+
+        pose.pushPose();
+        pose.translate(0.31, 0.12, 0.0);
+        pose.mulPose(Axis.XP.rotation(-.72f));
+        LEFT_ARM.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        pose.popPose();
+
+        pose.pushPose();
+        pose.translate(-0.12, 0.75, 0.0);
+        pose.mulPose(Axis.YP.rotation(.28f));
+        pose.mulPose(Axis.XP.rotation(-1.45f));
+        RIGHT_LEG.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        pose.popPose();
+
+        pose.pushPose();
+        pose.translate(0.12, 0.75, 0.0);
+        pose.mulPose(Axis.YP.rotation(-.28f));
+        pose.mulPose(Axis.XP.rotation(-1.45f));
+        LEFT_LEG.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        pose.popPose();
+
         pose.popPose();
     }
 }

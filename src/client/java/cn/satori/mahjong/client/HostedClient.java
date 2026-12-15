@@ -114,12 +114,12 @@ final class HostedClient {
         var mc = Minecraft.getInstance();
         if (message.open()
                 || (game.isEmpty()
-                        && mc.screen instanceof SeatedTableScreen page
+                        && RenderCompat.getScreen(mc) instanceof SeatedTableScreen page
                         && page.controller() == client)
                 || ((confirmed || game.isEmpty())
-                        && mc.screen instanceof MatchResultScreen result
+                        && RenderCompat.getScreen(mc) instanceof MatchResultScreen result
                         && result.controller() == client))
-            mc.setScreen(new HostedLobbyScreen(client));
+            RenderCompat.setScreen(mc, new HostedLobbyScreen(client));
     }
 
     void tick() {
@@ -134,14 +134,14 @@ final class HostedClient {
             reconnectAfter = System.nanoTime() + 5_000_000_000L;
             command("session", new JsonObject());
         }
-        if (mc.screen instanceof HostedLobbyScreen page
+        if (RenderCompat.getScreen(mc) instanceof HostedLobbyScreen page
                 && page.controller() == client
                 && client.view != null
                 && client.game != null) {
-            if (client.view.status().equals("playing")) mc.setScreen(new SeatedTableScreen(client));
+            if (client.view.status().equals("playing")) RenderCompat.setScreen(mc, new SeatedTableScreen(client));
             else if (client.view.status().equals("finished")
                     && !(self() != null && self().get("confirmed").getAsBoolean()))
-                mc.setScreen(new MatchResultScreen(client));
+                RenderCompat.setScreen(mc, new MatchResultScreen(client));
         }
     }
 

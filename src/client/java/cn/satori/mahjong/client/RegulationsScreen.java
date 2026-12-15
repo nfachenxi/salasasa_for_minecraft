@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Scrollable modal showing the Salasasa platform account regulations (matching Unity LoginPanel). */
-final class RegulationsScreen extends Screen {
+final class RegulationsScreen extends CompatScreen {
     private final Screen parent;
     private final Runnable onAgree;
     private final List<FormattedCharSequence> wrapped = new ArrayList<>();
@@ -41,7 +41,7 @@ final class RegulationsScreen extends Screen {
         int btnW = 100;
         addRenderableWidget(Button.builder(Component.translatable("salasasa.account.regulations.accept"), b -> {
             if (onAgree != null) onAgree.run();
-            minecraft.setScreen(parent);
+            RenderCompat.setScreen(minecraft, parent);
         }).bounds(left + panelW / 2 - btnW - 4, bodyBottom + 6, btnW, 19).build());
         addRenderableWidget(Button.builder(Component.translatable("satori.close"), b -> onClose())
                 .bounds(left + panelW / 2 + 4, bodyBottom + 6, btnW, 19).build());
@@ -77,5 +77,5 @@ final class RegulationsScreen extends Screen {
 
     @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { RenderCompat.setScreen(minecraft, parent); }
 }

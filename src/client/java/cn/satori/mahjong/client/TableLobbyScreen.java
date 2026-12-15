@@ -33,7 +33,7 @@ final class TableLobbyScreen extends SatoriScreen {
                                 && client.table != null
                                 && client.table.editable()
                                 && client.table.gameId().isEmpty(),
-                () -> minecraft.setScreen(new CreateScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new CreateScreen(client)));
         button(
                 tr("games.enter"),
                 16 + half,
@@ -46,13 +46,13 @@ final class TableLobbyScreen extends SatoriScreen {
                 12,
                 panelHeight - 44,
                 half,
-                () -> minecraft.setScreen(new TableScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new TableScreen(client)));
         button(
                 "games.main",
                 16 + half,
                 panelHeight - 44,
                 half,
-                () -> minecraft.setScreen(new AccountScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new AccountScreen(client)));
     }
 
     private void enter() {

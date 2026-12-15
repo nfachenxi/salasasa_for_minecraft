@@ -6,7 +6,6 @@ import cn.satori.mahjong.protocol.RiichiHelpExamples;
 import cn.satori.mahjong.protocol.SichuanHelp;
 
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractScrollWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.NarratedElementType;
@@ -20,7 +19,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** Read-only rulebook: the seat, camera, authoritative stream and animations stay active. */
-final class MahjongHelpScreen extends Screen implements TablePage {
+final class MahjongHelpScreen extends CompatScreen implements TablePage {
     private static final int TEXT = 0xFFF3EBDC, MUTED = 0xFFB6C8C2, ACCENT = 0xFF77E0C8;
     private final ClientController client;
     private final Screen parent;
@@ -136,8 +135,9 @@ final class MahjongHelpScreen extends Screen implements TablePage {
     }
 
     private void layoutContent() {
-        search.visible = search.active = page == Page.YAKU;
-        int y = top + (search.visible ? 88 : 62);
+        GuiCompat.setVisible(search, page == Page.YAKU);
+        search.active = page == Page.YAKU;
+        int y = top + (GuiCompat.isVisible(search) ? 88 : 62);
         content.setY(y);
         content.setHeight(top + panelHeight - 27 - y);
         content.rebuild();
@@ -145,7 +145,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
 
     @Override
     public void tick() {
-        if (!client.seated()) minecraft.setScreen(null);
+        if (!client.seated()) RenderCompat.setScreen(minecraft, null);
     }
 
     @Override
@@ -169,7 +169,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(client.seated() ? parent : null);
+        RenderCompat.setScreen(minecraft, client.seated() ? parent : null);
     }
 
     @Override
@@ -177,7 +177,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
         return false;
     }
 
-    private final class HelpButton extends Button {
+    private final class HelpButton extends CompatButton {
         private boolean selected;
 
         HelpButton(int x, int y, int w, Component title, Runnable press, boolean selected) {
@@ -186,14 +186,14 @@ final class MahjongHelpScreen extends Screen implements TablePage {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        protected void drawButton(GuiGraphics g, int mouseX, int mouseY, float delta) {
             g.fill(
                     getX(),
                     getY(),
                     getRight(),
                     getBottom(),
-                    selected ? 0xFF30574D : isHoveredOrFocused() ? 0xFF314941 : 0xFF203832);
-            if (selected || isHoveredOrFocused())
+                    selected ? 0xFF30574D : (isHovered() || isFocused()) ? 0xFF314941 : 0xFF203832);
+            if (selected || (isHovered() || isFocused()))
                 g.renderOutline(getX(), getY(), width, height, selected ? ACCENT : MUTED);
             g.drawCenteredString(
                     font, getMessage(), getX() + width / 2, getY() + 7, selected ? ACCENT : TEXT);
@@ -208,7 +208,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
             int y,
             int height) {}
 
-    private final class HelpText extends AbstractScrollWidget {
+    private final class HelpText extends CompatScrollWidget {
         private List<Card> cards = List.of();
         private int innerHeight;
 
@@ -230,7 +230,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
         }
 
         @Override
-        protected void renderBackground(GuiGraphics g) {}
+        protected void drawBackground(GuiGraphics g) {}
 
         void rebuild() {
             var next = new ArrayList<Card>();
@@ -284,7 +284,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
         }
 
         @Override
-        protected void renderContents(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        protected void drawContents(GuiGraphics g, int mouseX, int mouseY, float delta) {
             for (var card : cards) {
                 if (card.y + card.height < scrollAmount() || card.y > scrollAmount() + height)
                     continue;
@@ -327,14 +327,14 @@ final class MahjongHelpScreen extends Screen implements TablePage {
         }
 
         @Override
-        public boolean keyPressed(int key, int scanCode, int modifiers) {
+        protected boolean onKeyPressed(int key, int scanCode, int modifiers) {
             switch (key) {
                 case 266 -> setScrollAmount(scrollAmount() - height + 24);
                 case 267 -> setScrollAmount(scrollAmount() + height - 24);
                 case 268 -> setScrollAmount(0);
-                case 269 -> setScrollAmount(getMaxScrollAmount());
+                case 269 -> setScrollAmount(maxScroll());
                 default -> {
-                    return super.keyPressed(key, scanCode, modifiers);
+                    return super.onKeyPressed(key, scanCode, modifiers);
                 }
             }
             return true;

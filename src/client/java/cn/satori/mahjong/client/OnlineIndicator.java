@@ -9,7 +9,8 @@ final class OnlineIndicator {
       Component.literal("\ue000")
           .withStyle(
               style ->
-                  style.withFont(
+                  GuiCompat.styleWithFont(
+                      style,
                       ResourceLocation.fromNamespaceAndPath("salasasa_for_minecraft", "online")));
 
   static boolean publicRoom(String serverLabel) {

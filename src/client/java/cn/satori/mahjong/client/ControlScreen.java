@@ -47,7 +47,7 @@ final class ControlScreen extends SatoriScreen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent != null && parent.controller().seated() ? parent : null);
+        RenderCompat.setScreen(minecraft, parent != null && parent.controller().seated() ? parent : null);
     }
 
     private void send(String kind, JsonObject data) {
@@ -174,7 +174,7 @@ final class ControlScreen extends SatoriScreen {
                     navigation + 26,
                     (panelWidth - 28) / 2,
                     () ->
-                            ConfirmLinkScreen.confirmLinkNow(
+                            GuiCompat.confirmLinkNow(
                                     this, "https://mj.satori-ai.cn/profile?view=api-key"));
             button(
                     "account.logout",
@@ -264,12 +264,7 @@ final class ControlScreen extends SatoriScreen {
                                             && match(index)
                                                     .get("dimension")
                                                     .getAsString()
-                                                    .equals(
-                                                            minecraft
-                                                                    .level
-                                                                    .dimension()
-                                                                    .location()
-                                                                    .toString()),
+                                                    .equals(GuiCompat.dimensionId(minecraft.level)),
                             () -> {
                                 var body = new JsonObject();
                                 body.add("table_id", match(index).get("table_id"));
@@ -306,7 +301,7 @@ final class ControlScreen extends SatoriScreen {
         }
         super.refreshButtons();
         for (int row = 0; row < highlights.size(); row++)
-            highlights.get(row).visible = matches && match(row) != null;
+            GuiCompat.setVisible(highlights.get(row), matches && match(row) != null);
     }
 
     private void renderMatches(GuiGraphics g) {

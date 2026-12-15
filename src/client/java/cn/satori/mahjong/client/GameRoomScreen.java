@@ -84,14 +84,14 @@ final class GameRoomScreen extends SatoriScreen {
                     y,
                     half,
                     this::owner,
-                    () -> minecraft.setScreen(new ManageScreen(client)));
+                    () -> RenderCompat.setScreen(minecraft, new ManageScreen(client)));
         else if (status.equals("finished"))
             button(
                     "table.result",
                     12,
                     y,
                     half,
-                    () -> minecraft.setScreen(new MatchResultScreen(client)));
+                    () -> RenderCompat.setScreen(minecraft, new MatchResultScreen(client)));
         else
             button(
                     tr("room.table"),
@@ -115,7 +115,7 @@ final class GameRoomScreen extends SatoriScreen {
                 12,
                 panelHeight - 46,
                 half,
-                () -> minecraft.setScreen(new TableScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new TableScreen(client)));
         button(
                 tr("table.copy_id"),
                 16 + half,

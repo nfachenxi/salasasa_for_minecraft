@@ -496,10 +496,10 @@ final class RoundResultPanel {
         if (animating) {
             float cx = left + w / 2f;
             float cy = top + h / 2f;
-            g.pose().pushPose();
-            g.pose().translate(cx, cy, 0f);
-            g.pose().scale(scale, scale, 1f);
-            g.pose().translate(-cx, -cy, 0f);
+            GuiCompat.pushPose(g);
+            GuiCompat.translate(g, cx, cy);
+            GuiCompat.scale(g, scale, scale);
+            GuiCompat.translate(g, -cx, -cy);
         }
 
         // Card background + warm gold accent bar (classic blue-slate palette)
@@ -605,7 +605,7 @@ final class RoundResultPanel {
             var tiles = waits.getOrDefault(s.seat, List.of());
             if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }
-        if (animating) g.pose().popPose();
+        if (animating) GuiCompat.popPose(g);
     }
 
     private void renderDetails(GuiGraphics g, Font font, int left, int right, int y, int height,

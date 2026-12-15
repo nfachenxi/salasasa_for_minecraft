@@ -2,11 +2,11 @@ package cn.satori.mahjong.client;
 
 import static cn.salasasa.platform.PlatformText.tr;
 
+import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.TableBlock;
 import cn.satori.mahjong.protocol.TableAnnouncements;
 import cn.satori.mahjong.protocol.TableCenter;
 import cn.satori.mahjong.protocol.TableOrientation;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -50,14 +50,16 @@ final class TableCallHud {
 
     static void renderNearby(GuiGraphics graphics) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen != null || mc.level == null || mc.player == null) return;
+        if (RenderCompat.getScreen(mc) != null || mc.level == null || mc.player == null) return;
         long now = System.nanoTime();
         int width = graphics.guiWidth(), height = graphics.guiHeight();
         for (var source : WorldLocalBoards.activeCalls(mc.level.dimension(), now)) {
-            var camera = mc.gameRenderer.getMainCamera();
-            double distance = camera.getPosition().distanceToSqr(source.pos().getCenter());
+            var camera = RenderCompat.mainCamera(mc);
+            var camPos = RenderCompat.camPos(camera);
+            var posCenter = SatoriMahjong.blockCenter(source.pos());
+            double distance = camPos.distanceToSqr(posCenter);
             if (distance > 16 * 16 || !TableBlock.complete(mc.level, source.pos())) continue;
-            var sight = mc.level.clip(new ClipContext(camera.getPosition(), source.pos().getCenter().add(0, 1.1, 0),
+            var sight = mc.level.clip(new ClipContext(camPos, posCenter.add(0, 1.1, 0),
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
             if (sight.getType() == HitResult.Type.BLOCK && sight.getBlockPos().distManhattan(source.pos()) > 1) continue;
             var point = projectSeat(source.pos(), source.call().actor(), source.rotation(), width, height);
@@ -98,19 +100,13 @@ final class TableCallHud {
         int y = Math.clamp((int) (anchor.y() + slideY * slide), margin, Math.max(margin, height - (seated ? 62 : margin)));
         int left = x - panelWidth / 2, top = y - panelHeight / 2;
         float light = call.light(now);
-        RenderSystem.enableBlend();
-        g.setColor(light, light, light, alpha);
-        try {
-            g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(true, false), left, top, panelWidth, panelHeight);
-        } finally {
-            g.setColor(1, 1, 1, 1);
-        }
-        var pose = g.pose();
-        pose.pushPose();
-        pose.translate(x - labelWidth * scale / 2, y - font.lineHeight * scale / 2, 0);
-        pose.scale(scale, scale, 1);
+        GuiCompat.blitSpriteTinted(g, SalasasaScreen.BUTTON_SPRITES.get(true, false), left, top, panelWidth, panelHeight,
+                light, light, light, alpha);
+        GuiCompat.pushPose(g);
+        GuiCompat.translate(g, x - labelWidth * scale / 2, y - font.lineHeight * scale / 2);
+        GuiCompat.scale(g, scale, scale);
         g.drawString(font, label, 0, 0, argb(alpha, 0xFFFFFF), true);
-        pose.popPose();
+        GuiCompat.popPose(g);
     }
 
     private static int argb(float opacity, int rgb) { return Math.round(opacity * 255) << 24 | rgb; }

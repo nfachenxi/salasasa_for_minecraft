@@ -36,7 +36,7 @@ public final class TableAssembly {
                                             TableSeating.outward(
                                                             TableSeating.direction(
                                                                     context.getClickedPos(),
-                                                                    pos.getCenter()))
+                                                                    SatoriMahjong.blockCenter(pos)))
                                                     .getOpposite());
             if (!level.hasChunkAt(pos)
                     || level.isOutsideBuildHeight(pos.above())

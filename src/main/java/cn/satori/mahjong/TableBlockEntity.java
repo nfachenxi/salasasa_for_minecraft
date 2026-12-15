@@ -117,6 +117,46 @@ public final class TableBlockEntity extends BlockEntity {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
     }
 
+    //? if >=1.21.5 {
+    /*@Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+            if (isSatoriTable()) HostedServer.get(serverLevel.getServer()).destroyTable(this);
+            else session.close();
+        }
+        super.preRemoveSideEffects(pos, state);
+    }
+    *///?}
+
+    //? if >=1.21.6 {
+    /*@Override
+    protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        output.putString("game_id", gameId);
+        output.putString("builder", builder);
+        output.putString("cloud_table_id", cloudTable.toString());
+        if (!feltColor.isEmpty()) output.putString("felt_color", feltColor);
+    }
+
+    @Override
+    protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        roomLabel = input.getStringOr("room_label", "");
+        gameId = input.getStringOr("game_id", "");
+        builder = input.getStringOr("builder", "");
+        String savedCloud = input.getStringOr("cloud_table_id", "");
+        if (!savedCloud.isEmpty()) {
+            try {
+                cloudTable = UUID.fromString(savedCloud);
+            } catch (IllegalArgumentException ignored) {}
+        }
+        onlineProtected = input.getBooleanOr("online_protected", false);
+        feltColor = input.getStringOr("felt_color", "");
+        botSeats = input.getIntOr("bot_seats", 0);
+        chairActions = input.getIntOr("chair_actions", 0);
+        for (int i = 0; i < 4; i++) seatLabels[i] = input.getStringOr("seat_status_" + i, "");
+    }
+    *///?} else {
     @Override
     protected void saveAdditional(CompoundTag output, HolderLookup.Provider registries) {
         super.saveAdditional(output, registries);
@@ -144,6 +184,7 @@ public final class TableBlockEntity extends BlockEntity {
         chairActions = input.getInt("chair_actions");
         for (int i = 0; i < 4; i++) seatLabels[i] = input.getString("seat_status_" + i);
     }
+    //?}
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {

@@ -71,8 +71,7 @@ final class MixedSeatControls {
                         && !flag(state, "playing")
                         && !flag(state, "publishing")
                         && !flag(state, "remote");
-        c.mc.setScreen(
-                new Screen(Component.literal(name)) {
+        RenderCompat.setScreen(c.mc, new CompatScreen(Component.literal(name)) {
                     private void destination(int x, int y, int source, int target, String label) {
                         addRenderableWidget(
                                 Button.builder(

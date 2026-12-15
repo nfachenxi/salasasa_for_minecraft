@@ -129,7 +129,7 @@ public final class HostedServer implements AutoCloseable {
             directory.put(
                     new HostedTableDirectory.Entry(
                             id,
-                            dimension.location().toString(),
+                            SatoriMahjong.dimId(dimension),
                             pos.getX(),
                             pos.getY(),
                             pos.getZ()));
@@ -275,9 +275,9 @@ public final class HostedServer implements AutoCloseable {
     }
 
     boolean canManageAccount(ServerPlayer p, BlockPos pos) {
-        return (server.isSingleplayerOwner(p.getGameProfile())
-                        || p.hasPermissions(2))
-                && p.distanceToSqr(pos.getCenter()) <= 64
+        return (SatoriMahjong.isSingleplayerOwner(server, p)
+                        || SatoriMahjong.isOperator(p))
+                && p.distanceToSqr(SatoriMahjong.blockCenter(pos)) <= 64
                 && p.level().hasChunkAt(pos)
                 && p.level().mayInteract(p, pos)
                 && p.level().getBlockEntity(pos) instanceof TableBlockEntity table
@@ -331,7 +331,7 @@ public final class HostedServer implements AutoCloseable {
 
     boolean allowsSeat(ServerPlayer p, TableBlockEntity block, int chair) {
         if (releases.pending().contains(block.cloudTableId())) {
-            p.displayClientMessage(
+            p.sendSystemMessage(
                     Component.translatable("satori.message.table_release_pending"), true);
             return false;
         }
@@ -363,7 +363,7 @@ public final class HostedServer implements AutoCloseable {
         }
         if (packet.control()) {
             if (!canManageAccount(p, packet.pos())) {
-                p.displayClientMessage(Component.translatable("satori.control.denied"), true);
+                p.sendSystemMessage(Component.translatable("satori.control.denied"), true);
                 var denied = new JsonObject();
                 denied.addProperty("denied", true);
                 SatoriMahjong.hostedState(

@@ -47,7 +47,7 @@ final class WorldTables {
                         .removeIf(e -> now - e.getValue().started >= TableHighlight.DURATION);
                 highlights.put(address, new Highlight(id, now));
                 var mc = net.minecraft.client.Minecraft.getInstance();
-                if (mc.screen instanceof ControlScreen) mc.setScreen(null);
+                if (RenderCompat.getScreen(mc) instanceof ControlScreen) RenderCompat.setScreen(mc, null);
             }
             case "table_view" -> {
                 if (json.get("view").isJsonNull()) {

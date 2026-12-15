@@ -6,11 +6,11 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static cn.satori.mahjong.client.SalasasaClient.*;
 
-final class RoomPasswordScreen extends Screen {
+final class RoomPasswordScreen extends CompatScreen {
     private final SalasasaScreen parent;
     private final String roomId, instance;
     private SecretEditBox field;
@@ -69,14 +69,14 @@ final class RoomPasswordScreen extends Screen {
     void refreshJoin() { join.active = !parent.c.waitingForRoomJoin() && !field.getValue().isEmpty(); }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (getFocused() == field && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+        if (getFocused() == field && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
             submit();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
-    @Override public void onClose() { field.setValue(""); minecraft.setScreen(parent); }
+    @Override public void onClose() { field.setValue(""); RenderCompat.setScreen(minecraft, parent); }
     @Override public boolean isPauseScreen() { return false; }
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         String status = parent.c.waitingForRoomJoin() ? parent.c.roomJoinStatus(this) : error;

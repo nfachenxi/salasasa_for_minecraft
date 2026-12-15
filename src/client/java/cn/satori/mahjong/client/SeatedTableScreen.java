@@ -52,7 +52,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
     private void dockButton(
             Component name, int x, int y, int w, BooleanSupplier enabled, Runnable press) {
         var control = button(name, 0, 0, w, enabled, press);
-        control.visible = false;
+        GuiCompat.setVisible(control, false);
         dock.add(new DockEntry(control, x, y));
     }
 
@@ -72,7 +72,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                 new TableHelpButton(
                         width - 35,
                         8,
-                        () -> minecraft.setScreen(new MahjongHelpScreen(client, this))));
+                        () -> RenderCompat.setScreen(minecraft, new MahjongHelpScreen(client, this))));
         int menuWidth = Math.min(144, width - 24);
         addRenderableWidget(
                 new DockButton(
@@ -91,7 +91,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                     menuWidth,
                     () -> true,
                     () ->
-                            minecraft.setScreen(
+                            RenderCompat.setScreen(minecraft, 
                                     client.hosted != null
                                             ? new CameraSettingsScreen(client)
                                             : new AccountScreen(client)));
@@ -101,7 +101,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                         1,
                         menuWidth,
                         () -> true,
-                        () -> minecraft.setScreen(new TableScreen(client)));
+                        () -> RenderCompat.setScreen(minecraft, new TableScreen(client)));
             menu(
                     tr("feedback.title"),
                     client.hosted != null ? 1 : 2,
@@ -110,7 +110,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                             client.hosted != null
                                     ? client.hosted.configured()
                                     : client.user() != null,
-                    () -> minecraft.setScreen(new FeedbackScreen(client, this)));
+                    () -> RenderCompat.setScreen(minecraft, new FeedbackScreen(client, this)));
             menu(
                     tr("table.copy_id"),
                     client.hosted != null ? 2 : 3,
@@ -136,7 +136,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                     0,
                     140,
                     () -> true,
-                    () -> minecraft.setScreen(new TableScreen(client)));
+                    () -> RenderCompat.setScreen(minecraft, new TableScreen(client)));
             return;
         }
         exchange.synchronize(view);
@@ -183,7 +183,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                                         client.hasActionContext()
                                                 && exchange.action(client.view).isPresent()));
                 dock.add(new DockEntry(confirm, 0, 0));
-                confirm.visible = false;
+                GuiCompat.setVisible(confirm, false);
                 return;
             }
             List<CloudView.Action> actions =
@@ -207,7 +207,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                                 new TileActionButton(
                                         cell - 4, action, () -> client.action(action)));
                 gates.add(new Gate(choice, client::hasActionContext));
-                choice.visible = false;
+                GuiCompat.setVisible(choice, false);
                 dock.add(new DockEntry(choice, n % columns * cell, paging + n / columns * 30));
             }
             if (pages > 1) {
@@ -273,7 +273,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
         int top = handTop - 20 - dockHeight;
         boolean animationComplete = !client.scene.animating(client.scene.now());
         for (var item : dock) {
-            item.button.visible = animationComplete && (visible || phaseHasNoHand) && top >= 65;
+            GuiCompat.setVisible(item.button, animationComplete && (visible || phaseHasNoHand) && top >= 65);
             item.button.setX(left + item.x);
             item.button.setY(top + item.y);
         }
@@ -281,8 +281,8 @@ final class SeatedTableScreen extends SatoriSeatPage {
 
     String selectedTile() {
         if (menuExpanded || !client.hasActionContext() || !client.seated()) return null;
-        double x = minecraft.mouseHandler.xpos() * width / minecraft.getWindow().getScreenWidth();
-        double y = minecraft.mouseHandler.ypos() * height / minecraft.getWindow().getScreenHeight();
+        double x = GuiCompat.mouseX(minecraft, width);
+        double y = GuiCompat.mouseY(minecraft, height);
         for (var tile : hand) if (tile.active && tile.isMouseOver(x, y)) return tile.tileKey;
         for (var tile : hand) if (tile.active && tile.isFocused()) return tile.tileKey;
         return null;
@@ -321,7 +321,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                         handTop - 12,
                         0xFFFFD78C);
                 for (var tile : hand)
-                    if (tile.visible && exchange.selected(tile.tileKey)) {
+                    if (GuiCompat.isVisible(tile) && exchange.selected(tile.tileKey)) {
                         g.renderOutline(
                                 tile.getX(),
                                 tile.getY(),
@@ -352,11 +352,11 @@ final class SeatedTableScreen extends SatoriSeatPage {
                 int half = font.width(label) + 14;
                 g.fill(cx - half, cy - 7, cx + half, cy + 25, 0xB0122332);
                 g.renderOutline(cx - half, cy - 7, half * 2, 32, 0xCCD7B97C);
-                g.pose().pushPose();
-                g.pose().translate(cx, cy, 0);
-                g.pose().scale(2f, 2f, 1f);
+                GuiCompat.pushPose(g);
+                GuiCompat.translate(g, cx, cy);
+                GuiCompat.scale(g, 2f, 2f);
                 g.drawCenteredString(font, label, 0, 0, 0xFFFFD7A0);
-                g.pose().popPose();
+                GuiCompat.popPose(g);
             }
         }
         if (!client.statusMessage().isBlank())
@@ -431,7 +431,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
         return true;
     }
 
-    private static final class DockButton extends Button {
+    private static final class DockButton extends CompatButton {
         private final boolean quiet;
 
         DockButton(int x, int y, int w, Component text, Runnable action) {
@@ -450,8 +450,8 @@ final class SeatedTableScreen extends SatoriSeatPage {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int x, int y, float delta) {
-            boolean hover = isHoveredOrFocused() && active;
+        protected void drawButton(GuiGraphics g, int x, int y, float delta) {
+            boolean hover = (isHovered() || isFocused()) && active;
             g.fill(getX(), getY(), getRight(), getBottom(), hover ? 0xB3234B40 : 0x8C101F1C);
             g.renderOutline(
                     getX(),
@@ -459,7 +459,12 @@ final class SeatedTableScreen extends SatoriSeatPage {
                     getWidth(),
                     getHeight(),
                     !active ? 0x50414B48 : hover ? 0xCFE3C692 : 0x8864786B);
-            renderString(g, net.minecraft.client.Minecraft.getInstance().font, active ? 0xFFF0E9D8 : 0xFF85918C);
+            g.drawCenteredString(
+                    net.minecraft.client.Minecraft.getInstance().font,
+                    getMessage(),
+                    getX() + getWidth() / 2,
+                    getY() + (getHeight() - 8) / 2,
+                    active ? 0xFFF0E9D8 : 0xFF85918C);
         }
     }
 }

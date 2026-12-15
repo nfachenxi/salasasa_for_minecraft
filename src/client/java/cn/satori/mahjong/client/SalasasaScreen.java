@@ -12,7 +12,6 @@ import cn.satori.mahjong.TablePackets;
 
 import com.google.gson.*;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -23,13 +22,13 @@ import net.minecraft.util.FormattedCharSequence;
 
 import java.util.*;
 
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
+import static com.mojang.blaze3d.platform.InputConstants.KEY_RETURN;
+import static com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE;
+import static com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER;
+import static com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT;
+import static com.mojang.blaze3d.platform.InputConstants.KEY_TAB;
 
-final class SalasasaScreen extends Screen {
+final class SalasasaScreen extends CompatScreen {
     static final WidgetSprites BUTTON_SPRITES = new WidgetSprites(
             ResourceLocation.withDefaultNamespace("widget/button"),
             ResourceLocation.withDefaultNamespace("widget/button_disabled"),
@@ -104,8 +103,8 @@ final class SalasasaScreen extends Screen {
     }
 
     private void renderLeaveConfirm(GuiGraphics g, int mx, int my, float tick) {
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
+        GuiCompat.pushPose(g);
+        GuiCompat.translateZ(g, 400);
         g.fill(0, 0, width, height, 0x77000000);
         int mw = leaveDialogWidth();
         int mh = leaveDialogHeight();
@@ -124,7 +123,7 @@ final class SalasasaScreen extends Screen {
             }
         }
         super.render(g, mx, my, tick);
-        g.pose().popPose();
+        GuiCompat.popPose(g);
     }
 
     boolean remoteLobbyNoticeOpen() { return c.page == ROOMS && remoteLobbyNotice != null; }
@@ -163,7 +162,7 @@ final class SalasasaScreen extends Screen {
                 width / 2, top + 13, 0xffffffff);
         int durationY = drawNoticeLines(g, remoteLobbyNoticeLines, left + 16, top + 33) + NOTICE_PARAGRAPH_GAP;
         drawNoticeLines(g, remoteLobbyDurationLines, left + 16, durationY);
-        remoteLobbyNotice.render(g, mx, my, t);
+        GuiCompat.renderWidget(remoteLobbyNotice, g, mx, my, t);
     }
 
     private int drawNoticeLines(GuiGraphics g, List<FormattedCharSequence> lines, int x, int y) {
@@ -233,8 +232,8 @@ final class SalasasaScreen extends Screen {
     private void renderRejoinDialog(GuiGraphics g, int mx, int my, float tick) {
         int right = rejoinLeft + rejoinWidth;
         int bottom = rejoinTop + rejoinHeight;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
+        GuiCompat.pushPose(g);
+        GuiCompat.translateZ(g, 400);
         g.fill(0, 0, width, height, 0x66000000);
         g.fill(rejoinLeft - 2, rejoinTop - 2, right + 2, bottom + 2, 0xff101010);
         g.fill(rejoinLeft - 1, rejoinTop - 1, right + 1, bottom + 1, 0xff646464);
@@ -246,8 +245,8 @@ final class SalasasaScreen extends Screen {
             g.drawCenteredString(font, line, width / 2, lineY, 0xffdddddd);
             lineY += NOTICE_LINE_HEIGHT;
         }
-        for (var button : rejoinButtons) button.render(g, mx, my, tick);
-        g.pose().popPose();
+        for (var button : rejoinButtons) GuiCompat.renderWidget(button, g, mx, my, tick);
+        GuiCompat.popPose(g);
     }
 
     private int leaveDialogWidth() { return Math.min(width - 24, c.online ? 276 : 196); }
@@ -800,10 +799,10 @@ final class SalasasaScreen extends Screen {
                                    String heading, String desc,
                                    int bg, int hoverBg, int border, int accent,
                                    Runnable action) {
-        widget(new Button(bx, by, bw, bh, Component.literal(heading), b -> action.run(), n -> n.get()) {
+        widget(new CompatButton(bx, by, bw, bh, Component.literal(heading), b -> action.run(), n -> n.get()) {
             @Override
-            protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
-                boolean hov = isHoveredOrFocused();
+            protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
+                boolean hov = (isHovered() || isFocused());
                 int gx = getX(), gy = getY(), gw = getWidth(), gh = getHeight();
                 g.fill(gx - 1, gy - 1, gx + gw + 1, gy + gh + 1, hov ? accent : border);
                 g.fill(gx, gy, gx + gw, gy + gh, hov ? hoverBg : bg);
@@ -1031,7 +1030,7 @@ final class SalasasaScreen extends Screen {
     }
 
     void openRuleGuide() {
-        net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, "https://salasasa.cn/guide");
+        GuiCompat.confirmLinkNow(this, "https://salasasa.cn/guide");
     }
 
     private boolean validSeed() {
@@ -1121,11 +1120,11 @@ final class SalasasaScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (rejoinDialogOpen()) {
-            for (var choice : rejoinButtons) if (choice.mouseClicked(mx, my, button)) break;
+            for (var choice : rejoinButtons) if (GuiCompat.mouseClicked(choice, mx, my, button)) break;
             return true;
         }
         if (remoteLobbyNoticeOpen()) {
-            remoteLobbyNotice.mouseClicked(mx, my, button);
+            GuiCompat.mouseClicked(remoteLobbyNotice, mx, my, button);
             return true;
         }
         if (c.page == GAME && (leaveConfirmOpen || c.board.hasBlockingResultOverlay())) {
@@ -1133,7 +1132,7 @@ final class SalasasaScreen extends Screen {
             return true;
         }
         if (c.page == GAME && c.board.seatMenuOpen() >= 0)
-            for (Button item : seatMenuButtons) if (item.mouseClicked(mx, my, button)) return true;
+            for (Button item : seatMenuButtons) if (GuiCompat.mouseClicked(item, mx, my, button)) return true;
         if (c.page == GAME && stickerPicker.click(this, mx, my, button)) return true;
         if (choices.click(this, mx, my, button)) return true;
         if (c.page == RULES && button == 0 && ruleGrid.press(mx, my)) return true;
@@ -1217,9 +1216,9 @@ final class SalasasaScreen extends Screen {
     }
 
     void leave() {
-        if (c.pos != null || !c.handedOffRoom) ClientPlayNetworking.send(new TablePackets.Leave());
+        if (c.pos != null || !c.handedOffRoom) SatoriClient.sendLeave();
         c.detachTable();
-        minecraft.setScreen(null);
+        RenderCompat.setScreen(minecraft, null);
     }
 
     private void back() {
@@ -1238,25 +1237,25 @@ final class SalasasaScreen extends Screen {
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (rejoinDialogOpen()) {
-            if (key == GLFW_KEY_ESCAPE) onClose();
-            else if (key == GLFW_KEY_TAB && rejoinButtons.size() == 2)
+            if (key == KEY_ESCAPE) onClose();
+            else if (key == KEY_TAB && rejoinButtons.size() == 2)
                 setFocused(rejoinButtons.get(getFocused() == rejoinButtons.getFirst() ? 1 : 0));
-            else if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)
+            else if ((key == KEY_RETURN || key == KEY_NUMPADENTER)
                     && getFocused() instanceof Button focused && rejoinButtons.contains(focused))
-                focused.onPress();
+                GuiCompat.pressButton(focused);
             return true;
         }
         if (remoteLobbyNoticeOpen()) {
-            if (key == GLFW_KEY_ESCAPE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)
+            if (key == KEY_ESCAPE || key == KEY_RETURN || key == KEY_NUMPADENTER)
                 dismissRemoteLobbyNotice();
             return true;
         }
         if (leaveConfirmOpen) {
-            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            if (key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {
                 closeLeaveConfirm();
                 return true;
             }
-            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
+            if (key == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN || key == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER) {
                 leaveConfirmOpen = false;
                 leave();
                 return true;
@@ -1265,7 +1264,7 @@ final class SalasasaScreen extends Screen {
         }
         if (c.page == GAME && stickerPicker.key(this, key, scanCode, modifiers)) return true;
         if (choices.key(this, key, scanCode, modifiers)) return true;
-        if (key == GLFW_KEY_LEFT_SHIFT && !c.spectator) {
+        if (key == KEY_LSHIFT && !c.spectator) {
             if (c.page == SEAT) {
                 leave();
                 return true;
@@ -1277,12 +1276,12 @@ final class SalasasaScreen extends Screen {
             }
         }
         if (c.page == SEAT && !flag(c.seat, "created") && c.seatLayout == SeatLobbyLayout.UNDER
-                && key == org.lwjgl.glfw.GLFW.GLFW_KEY_F7) {
+                && key == com.mojang.blaze3d.platform.InputConstants.KEY_F7) {
             c.seatStyle = c.seatStyle.next();
             refresh();
             return true;
         }
-        if (c.page == SEAT && !flag(c.seat, "created") && key == org.lwjgl.glfw.GLFW.GLFW_KEY_F6) {
+        if (c.page == SEAT && !flag(c.seat, "created") && key == com.mojang.blaze3d.platform.InputConstants.KEY_F6) {
             previewLayout(c.seatLayout.next());
             return true;
         }
@@ -1299,7 +1298,7 @@ final class SalasasaScreen extends Screen {
     public void onClose() {
         if (rejoinDialogOpen()) {
             if (!abandonConfirmation.isEmpty()) cancelAbandon();
-            else if (c.reconnectingGame()) minecraft.setScreen(new PauseScreen(true));
+            else if (c.reconnectingGame()) RenderCompat.setScreen(minecraft, new PauseScreen(true));
         } else if (leaveConfirmOpen) closeLeaveConfirm();
         else if (remoteLobbyNoticeOpen()) dismissRemoteLobbyNotice();
         else if (c.page == LOGIN || c.page == REGISTER) c.closeAccountPage();
@@ -1312,9 +1311,9 @@ final class SalasasaScreen extends Screen {
                 c.board.closeSeatMenu();
                 rebuildWidgets();
             } else {
-                minecraft.setScreen(new PauseScreen(true));
+                RenderCompat.setScreen(minecraft, new PauseScreen(true));
             }
-        } else if (c.page == SEAT) minecraft.setScreen(new PauseScreen(true));
+        } else if (c.page == SEAT) RenderCompat.setScreen(minecraft, new PauseScreen(true));
         else back();
     }
 

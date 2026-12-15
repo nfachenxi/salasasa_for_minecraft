@@ -50,7 +50,7 @@ final class TableScreen extends SatoriScreen {
                 30,
                 half,
                 () -> client.user() != null && client.table != null && client.table.editable(),
-                () -> minecraft.setScreen(new CreateScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new CreateScreen(client)));
         button(
                 tr("games.refresh"),
                 16 + half,
@@ -89,10 +89,10 @@ final class TableScreen extends SatoriScreen {
                                 cell,
                                 () -> !loading && item.canDelete(),
                                 () ->
-                                        minecraft.setScreen(
+                                        RenderCompat.setScreen(minecraft, 
                                                 new ConfirmScreen(
                                                         confirmed -> {
-                                                            minecraft.setScreen(this);
+                                                            RenderCompat.setScreen(minecraft, this);
                                                             if (confirmed)
                                                                 client.deleteGame(
                                                                         item.id(),
@@ -133,7 +133,7 @@ final class TableScreen extends SatoriScreen {
                 12,
                 panelHeight - 44,
                 half,
-                () -> minecraft.setScreen(new AccountScreen(client)));
+                () -> RenderCompat.setScreen(minecraft, new AccountScreen(client)));
         button(
                 tr("games.current"),
                 16 + half,
@@ -163,14 +163,14 @@ final class TableScreen extends SatoriScreen {
                     if (active != request) return;
                     data = value;
                     loading = false;
-                    if (minecraft.screen == this) init();
+                    if (RenderCompat.getScreen(minecraft) == this) init();
                 },
                 code -> {
                     if (active != request) return;
                     loading = false;
                     error = code;
                     data = null;
-                    if (minecraft.screen == this) init();
+                    if (RenderCompat.getScreen(minecraft) == this) init();
                 });
     }
 

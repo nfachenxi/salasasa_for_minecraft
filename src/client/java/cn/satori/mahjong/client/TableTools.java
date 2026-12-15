@@ -45,7 +45,7 @@ final class TableTools {
     }
 
     void show(Tab tab) {
-        c.mc.setScreen(new TableToolsScreen(this, tab));
+        RenderCompat.setScreen(c.mc, new TableToolsScreen(this, tab));
     }
 
     boolean mayVote() {
@@ -66,17 +66,17 @@ final class TableTools {
         if (!c.board.active || tab == Tab.VOTE && !mayVote()) return;
         var screen = new TableToolsScreen(this, tab);
         screen.returnToGame = true;
-        c.mc.setScreen(screen);
+        RenderCompat.setScreen(c.mc, screen);
     }
 
     boolean visible() {
-        return c.mc.screen instanceof TableToolsScreen || c.mc.screen instanceof SocialScreen;
+        return RenderCompat.getScreen(c.mc) instanceof TableToolsScreen || RenderCompat.getScreen(c.mc) instanceof SocialScreen;
     }
 
     void refresh() {
-        if (c.mc.screen instanceof TableToolsScreen screen) screen.refresh();
-        if (c.mc.screen instanceof SocialScreen screen) screen.refresh();
-        if (c.mc.screen instanceof SalasasaScreen screen && (c.page == Page.ROOMS || c.page == Page.GAME)) screen.refresh();
+        if (RenderCompat.getScreen(c.mc) instanceof TableToolsScreen screen) screen.refresh();
+        if (RenderCompat.getScreen(c.mc) instanceof SocialScreen screen) screen.refresh();
+        if (RenderCompat.getScreen(c.mc) instanceof SalasasaScreen screen && (c.page == Page.ROOMS || c.page == Page.GAME)) screen.refresh();
     }
 
     void clearSession() {
@@ -142,7 +142,7 @@ final class TableTools {
 
     void notifyPlayer(String message) {
         if (c.mc.player != null)
-            c.mc.player.displayClientMessage(Component.literal(message), false);
+            GuiCompat.clientMessage(c.mc, Component.literal(message));
     }
 
     boolean receive(JsonObject j, String type) {

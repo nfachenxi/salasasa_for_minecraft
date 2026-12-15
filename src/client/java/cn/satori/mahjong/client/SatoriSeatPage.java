@@ -5,9 +5,9 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
-abstract class SatoriSeatPage extends Screen implements TablePage {
+abstract class SatoriSeatPage extends CompatScreen implements TablePage {
     SatoriSeatPage(Component title) {
         super(title);
     }
@@ -18,13 +18,13 @@ abstract class SatoriSeatPage extends Screen implements TablePage {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
-        if (key != GLFW.GLFW_KEY_LEFT_SHIFT || !seatShortcut())
+        if (key != InputConstants.KEY_LSHIFT || !seatShortcut())
             return super.keyPressed(key, scan, modifiers);
         if (controller().view != null && controller().view.status().equals("playing")) {
-            minecraft.setScreen(new ConfirmScreen(yes -> {
-                if (!controller().seated()) minecraft.setScreen(null);
+            RenderCompat.setScreen(minecraft, new ConfirmScreen(yes -> {
+                if (!controller().seated()) RenderCompat.setScreen(minecraft, null);
                 else if (yes) SatoriClient.leaveSeat();
-                else minecraft.setScreen(this);
+                else RenderCompat.setScreen(minecraft, this);
             }, Component.translatable("salasasa.leave.title"),
                     Component.translatable("salasasa.leave.online_warning")));
         } else SatoriClient.leaveSeat();

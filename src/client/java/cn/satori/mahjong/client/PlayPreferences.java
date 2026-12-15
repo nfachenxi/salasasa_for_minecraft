@@ -1,8 +1,7 @@
 package cn.satori.mahjong.client;
 
+import cn.satori.mahjong.SatoriMahjong;
 import com.google.gson.*;
-
-import net.fabricmc.loader.api.FabricLoader;
 
 import java.nio.file.*;
 
@@ -91,7 +90,7 @@ final class PlayPreferences {
     }
 
     private static final Path FILE =
-            FabricLoader.getInstance().getConfigDir().resolve("salasasa-play-prefs.json");
+            SatoriMahjong.configPath().resolve("salasasa-play-prefs.json");
     private static ClaimStyle claimStyle = ClaimStyle.MAJSOUL;
     private static AuraStyle auraStyle = AuraStyle.CHAMPAGNE_GOLD;
     private static MouseShortcut moqieShortcut = MouseShortcut.DOUBLE_CLICK;

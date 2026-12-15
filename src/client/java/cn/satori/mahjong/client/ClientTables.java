@@ -48,18 +48,18 @@ public final class ClientTables {
         }
         if (packet.control()) {
             if (json.has("denied")) {
-                if (mc.screen instanceof ControlScreen screen && screen.position.equals(packet.pos()))
+                if (RenderCompat.getScreen(mc) instanceof ControlScreen screen && screen.position.equals(packet.pos()))
                     screen.onClose();
                 return;
             }
             if (packet.open()) {
-                var parent = mc.screen instanceof HostedLobbyScreen lobby
+                var parent = RenderCompat.getScreen(mc) instanceof HostedLobbyScreen lobby
                                 && lobby.controller().table != null
                                 && lobby.controller().table.pos().equals(packet.pos())
                         ? lobby
                         : null;
-                mc.setScreen(new ControlScreen(accountPage, packet.pos(), json, parent));
-            } else if (mc.screen instanceof ControlScreen screen
+                RenderCompat.setScreen(mc, new ControlScreen(accountPage, packet.pos(), json, parent));
+            } else if (RenderCompat.getScreen(mc) instanceof ControlScreen screen
                     && screen.position.equals(packet.pos())) screen.update(json);
             return;
         }
@@ -123,9 +123,8 @@ public final class ClientTables {
     public void openAccount() {
         var mc = Minecraft.getInstance();
         if (mc.player != null)
-            mc.player.displayClientMessage(
-                    net.minecraft.network.chat.Component.translatable("satori.hosted.config_help"),
-                    false);
+            GuiCompat.clientMessage(mc, 
+                    net.minecraft.network.chat.Component.translatable("satori.hosted.config_help"));
     }
 
     public void disconnect() {

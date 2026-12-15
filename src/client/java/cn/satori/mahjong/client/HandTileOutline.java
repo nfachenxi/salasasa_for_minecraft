@@ -6,9 +6,6 @@ import cn.satori.mahjong.protocol.TileOutline;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-
 import org.joml.Vector3f;
 
 import java.util.List;
@@ -19,7 +16,7 @@ final class HandTileOutline {
             TableScene.Tile tile,
             List<TileOutline.Edge> edges,
             PoseStack pose,
-            MultiBufferSource buffers) {
+            RenderBuffers buffers) {
         submit(tile, edges, pose, buffers, 0xFFEBD4A2, 2);
     }
 
@@ -27,13 +24,13 @@ final class HandTileOutline {
             TableScene.Tile tile,
             List<TileOutline.Edge> edges,
             PoseStack pose,
-            MultiBufferSource buffers,
+            RenderBuffers buffers,
             int color,
             float width) {
         pose.pushPose();
         pose.mulPose(TileGeometry.localTransform(tile));
         var matrix = pose.last();
-        var vertices = buffers.getBuffer(RenderType.lines());
+        var vertices = buffers.getBuffer(RenderCompat.lines());
         for (var edge : edges) {
             var a = TileOutline.corner(edge.from());
             var b = TileOutline.corner(edge.to());

@@ -58,7 +58,7 @@ final class CreditsRequiredScreen extends SatoriScreen {
                 panelHeight - 68,
                 w,
                 () ->
-                        minecraft.setScreen(
+                        RenderCompat.setScreen(minecraft, 
                                 client.hosted != null
                                         ? new FeedbackScreen(client, this)
                                         : new ManageScreen(client)));
@@ -73,13 +73,13 @@ final class CreditsRequiredScreen extends SatoriScreen {
     @Override
     public void refreshButtons() {
         super.refreshButtons();
-        if (credits != null) credits.visible = owner();
+        if (credits != null) GuiCompat.setVisible(credits, owner());
     }
 
     @Override
     public void tick() {
         if (!current() || !client.view.needsCredits()) {
-            minecraft.setScreen(
+            RenderCompat.setScreen(minecraft, 
                     client.view == null && client.hosted != null
                             ? new HostedLobbyScreen(client)
                             : SeatedCamera.active()

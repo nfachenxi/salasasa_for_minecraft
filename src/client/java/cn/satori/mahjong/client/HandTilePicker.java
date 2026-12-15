@@ -24,7 +24,12 @@ final class HandTilePicker {
     private static Matrix4f currentProjection(Minecraft mc) {
         Matrix4f captured = lastProjection;
         if (captured != null) return captured;
-        return mc.gameRenderer.getProjectionMatrix(mc.options.fov().get());
+        //? if >=26.1 {
+        /*float aspect = (float) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
+        return new Matrix4f().perspective((float) Math.toRadians(mc.options.fov().get()), aspect, 0.05f, 128f);
+        *///?} else {
+        return mc.gameRenderer.getProjectionMatrix((float) mc.options.fov().get());
+        //?}
     }
 
     record Point(double x, double y) {}
@@ -55,14 +60,14 @@ final class HandTilePicker {
                 || !table.gameId().equals(client.view.gameId.toString())) return List.of();
         var rotation =
                 TableOrientation.sceneDegrees(client.view.viewerSeat, SeatedCamera.direction());
-        var tiles = TableViewTiles.sample(client, center, mc.gameRenderer.getMainCamera().getPosition(), client.scene.now());
+        var tiles = TableViewTiles.sample(client, center, RenderCompat.camPos(RenderCompat.mainCamera(mc)), client.scene.now());
         return project(center, rotation, tiles, client.view.viewerSeat, width, height);
     }
 
     static Vec3 projectWorldPoint(Vec3 worldPos) {
         Minecraft mc = Minecraft.getInstance();
-        var camera = mc.gameRenderer.getMainCamera();
-        var eye = camera.getPosition();
+        var camera = RenderCompat.mainCamera(mc);
+        var eye = RenderCompat.camPos(camera);
         var viewRotation = camera.rotation().conjugate(new Quaternionf());
         Matrix4f projection = currentProjection(mc);
         Vector3f viewPos = new Vector3f(
@@ -98,8 +103,8 @@ final class HandTilePicker {
     private static Point screenCenter(BlockPos block, float rotation, TableScene.Tile tile, int width, int height) {
         var world = TileGeometry.transform(tile, rotation).transformPosition(new Vector3f());
         var mc = Minecraft.getInstance();
-        var camera = mc.gameRenderer.getMainCamera();
-        var eye = camera.getPosition();
+        var camera = RenderCompat.mainCamera(mc);
+        var eye = RenderCompat.camPos(camera);
         world.add((float) (block.getX() - eye.x), (float) (block.getY() - eye.y), (float) (block.getZ() - eye.z))
                 .rotate(camera.rotation().conjugate(new Quaternionf()));
         var clip = new org.joml.Vector4f(world.x, world.y, world.z, 1).mul(currentProjection(mc));
@@ -111,8 +116,8 @@ final class HandTilePicker {
     static List<Region> project(net.minecraft.core.BlockPos center, float rotation,
                                 List<TableScene.Tile> tiles, int viewer, int width, int height) {
         Minecraft mc = Minecraft.getInstance();
-        var camera = mc.gameRenderer.getMainCamera();
-        var eye = camera.getPosition();
+        var camera = RenderCompat.mainCamera(mc);
+        var eye = RenderCompat.camPos(camera);
         var viewRotation = camera.rotation().conjugate(new Quaternionf());
         Matrix4f projection = currentProjection(mc);
         List<Region> regions = new ArrayList<>();

@@ -3,10 +3,6 @@ package cn.satori.mahjong.client;
 import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.protocol.TableScene;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.sounds.SoundEvent;
-
 /** Dispatches table sounds once, including provisional calls that have a live announcement. */
 final class TableCalls {
     private static final float CALL_VOLUME = 1.0f;
@@ -30,7 +26,6 @@ final class TableCalls {
             name = "tile.discard";
             volume *= .38f;
         }
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
-                SoundEvent.createVariableRangeEvent(SatoriMahjong.id(name)), 1.0f, volume));
+        GuiCompat.playUiSound(SatoriMahjong.id(name), 1.0f, volume);
     }
 }

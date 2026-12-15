@@ -43,12 +43,12 @@ final class LobbyLibrary {
   }
 
   void screen() {
-    client.mc.setScreen(new LobbyLibraryScreen(this));
+    RenderCompat.setScreen(client.mc, new LobbyLibraryScreen(this));
   }
 
   void refresh() {
-    if (client.mc.screen instanceof LobbyLibraryScreen view) view.refresh();
-    else if (client.mc.screen instanceof SalasasaScreen screen && client.page == SalasasaClient.Page.ROOMS) screen.refresh();
+    if (RenderCompat.getScreen(client.mc) instanceof LobbyLibraryScreen view) view.refresh();
+    else if (RenderCompat.getScreen(client.mc) instanceof SalasasaScreen screen && client.page == SalasasaClient.Page.ROOMS) screen.refresh();
   }
 
   void fetch(boolean next) {

@@ -2548,7 +2548,7 @@ final class PlayBoard {
     }
 
     boolean scrollResult(double motion) {
-        if (sichuanLedger != null && sichuanLedger.scroll(motion, client.mc.screen.height)) {
+        if (sichuanLedger != null && sichuanLedger.scroll(motion, RenderCompat.getScreen(client.mc).height)) {
             client.update();
             return true;
         }
@@ -2806,13 +2806,13 @@ final class PlayBoard {
                 Choice item = choices.get(i);
                 int bx = startX + i * (cardW + gap);
                 if (!item.tiles().isEmpty()) {
-                    var cardBtn = new net.minecraft.client.gui.components.Button(
+                    var cardBtn = new CompatButton(
                             bx, cy, cardW, cardH,
                             net.minecraft.network.chat.Component.literal(item.title()),
                             b -> item.press().run(), n -> n.get()) {
                         @Override
-                        protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
-                            boolean hov = isHoveredOrFocused();
+                        protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
+                            boolean hov = isHovered() || isFocused();
                             var style = TableActionButtonStyle.forAction(item.visual());
                             int accent = style == null ? 0xffc468 : style.accent();
                             g.fill(getX() - 1, getY() - 1, getX() + getWidth() + 1, getY() + getHeight() + 1,
@@ -2984,11 +2984,9 @@ final class PlayBoard {
             if (sec > 0 && sec <= 1800) {
                 if (sec <= 3 && sec != lastCountdownSecond) {
                     lastCountdownSecond = sec;
-                    net.minecraft.client.Minecraft.getInstance().getSoundManager().play(
-                            net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-                                    net.minecraft.sounds.SoundEvent.createVariableRangeEvent(
-                                            cn.satori.mahjong.SatoriMahjong.id("ui.countdown")),
-                                    1.0f, 0.85f));
+                    GuiCompat.playUiSound(
+                            cn.satori.mahjong.SatoriMahjong.id("ui.countdown"),
+                            1.0f, 0.85f);
                 }
                 String time = tr("salasasa.ui.time_left") + sec + tr("salasasa.ui.s_suffix");
                 // Match Unity DecisionHudLayout: lower-right above hand, beside decision buttons

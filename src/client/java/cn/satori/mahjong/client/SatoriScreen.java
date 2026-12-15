@@ -53,7 +53,7 @@ abstract class SatoriScreen extends SatoriSeatPage {
                 new TableHelpButton(
                         width - 35,
                         8,
-                        () -> minecraft.setScreen(new MahjongHelpScreen(client, this))));
+                        () -> RenderCompat.setScreen(minecraft, new MahjongHelpScreen(client, this))));
         int actionWidth = Math.min(112, (width - 24) / 2);
         button(
                 tr("feedback.title"),
@@ -61,7 +61,7 @@ abstract class SatoriScreen extends SatoriSeatPage {
                 8 - top,
                 actionWidth,
                 () -> client.hosted == null || client.hosted.configured(),
-                () -> minecraft.setScreen(new FeedbackScreen(client, this)));
+                () -> RenderCompat.setScreen(minecraft, new FeedbackScreen(client, this)));
         button(
                 "seat.leave",
                 12 + actionWidth - left,
@@ -142,11 +142,11 @@ abstract class SatoriScreen extends SatoriSeatPage {
     protected void fittedLabel(
             GuiGraphics graphics, String text, int x, int y, int maxWidth, int color) {
         float scale = Math.min(1f, (float) maxWidth / Math.max(1, font.width(text)));
-        graphics.pose().pushPose();
-        graphics.pose().translate(left + x, top + y, 0);
-        graphics.pose().scale(scale, scale, 1f);
+        GuiCompat.pushPose(graphics);
+        GuiCompat.translate(graphics, left + x, top + y);
+        GuiCompat.scale(graphics, scale, scale);
         graphics.drawString(font, text, 0, 0, color, false);
-        graphics.pose().popPose();
+        GuiCompat.popPose(graphics);
     }
 
     protected String statusMessage() {

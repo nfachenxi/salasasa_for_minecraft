@@ -1,5 +1,6 @@
 package cn.satori.mahjong.client.mixin;
 
+//? if <1.21.9 {
 import cn.satori.mahjong.client.TableTilePass;
 import cn.satori.mahjong.client.TableVisibility;
 
@@ -10,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Runs outside LevelRenderer, after shader composition and before hand depth clearing. */
 @Mixin(GameRenderer.class)
 abstract class TableTilePassMixin {
     @Inject(method = "renderLevel", at = @At("HEAD"))
@@ -36,3 +36,11 @@ abstract class TableTilePassMixin {
         TableTilePass.close();
     }
 }
+//?} else {
+/*import net.minecraft.client.renderer.GameRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(GameRenderer.class)
+abstract class TableTilePassMixin {
+}
+*///?}

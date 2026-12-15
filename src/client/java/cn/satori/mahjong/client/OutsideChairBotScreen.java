@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.HostedPackets;
+import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.ChairBlock;
 import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.TableSeating;
@@ -19,7 +20,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
-final class OutsideChairBotScreen extends Screen {
+final class OutsideChairBotScreen extends CompatScreen {
     private final ResourceKey<Level> dimension;
     private final BlockPos table;
     private final JsonObject request;
@@ -68,15 +69,15 @@ final class OutsideChairBotScreen extends Screen {
     }
 
     static Component hint(Minecraft mc) {
-        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isPassenger()
-                || mc.options.hideGui || !(mc.hitResult instanceof BlockHitResult hit)
+        if (mc.player == null || mc.level == null || RenderCompat.getScreen(mc) != null || mc.player.isPassenger()
+                || RenderCompat.isHudHidden(mc) || !(mc.hitResult instanceof BlockHitResult hit)
                 || hit.getType() != HitResult.Type.BLOCK) return null;
         BlockPos pos = hit.getBlockPos();
         var state = mc.level.getBlockState(pos);
         if (!(state.getBlock() instanceof ChairBlock)) return null;
         BlockPos center = pos.relative(state.getValue(ChairBlock.FACING), 2);
         if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table) || table.isSatoriTable()) return null;
-        int chair = TableSeating.direction(center, pos.getCenter());
+        int chair = TableSeating.direction(center, SatoriMahjong.blockCenter(pos));
         int action = table.chairAction(chair);
         if (action != TableStatus.NONE) {
             String key = switch (action) {

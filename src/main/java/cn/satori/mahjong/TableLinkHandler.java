@@ -8,7 +8,7 @@ public final class TableLinkHandler {
     private TableLinkHandler() {}
 
     public static void handle(ServerPlayer player, TablePackets.Link packet) {
-        player.displayClientMessage(
+        player.sendSystemMessage(
                 Component.translatable("satori.message.managed_table_required"), true);
     }
 }

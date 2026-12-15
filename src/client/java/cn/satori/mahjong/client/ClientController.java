@@ -1,5 +1,6 @@
 package cn.satori.mahjong.client;
 
+import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.TablePackets;
 import cn.satori.mahjong.protocol.*;
@@ -95,8 +96,7 @@ public final class ClientController {
         linkSent = false;
         table = target;
         flushLink();
-        Minecraft.getInstance()
-                .setScreen(user() == null ? new AccountScreen(this) : new TableLobbyScreen(this));
+        RenderCompat.setScreen(Minecraft.getInstance(), user() == null ? new AccountScreen(this) : new TableLobbyScreen(this));
         restoreLogin();
     }
 
@@ -114,13 +114,12 @@ public final class ClientController {
     }
 
     public void openLobby() {
-        Minecraft.getInstance()
-                .setScreen(user() == null ? new AccountScreen(this) : new TableLobbyScreen(this));
+        RenderCompat.setScreen(Minecraft.getInstance(), user() == null ? new AccountScreen(this) : new TableLobbyScreen(this));
     }
 
     public void openAccount() {
         account.focused = this;
-        Minecraft.getInstance().setScreen(new AccountScreen(this));
+        RenderCompat.setScreen(Minecraft.getInstance(), new AccountScreen(this));
         restoreLogin();
     }
 
@@ -140,7 +139,7 @@ public final class ClientController {
         if (busy || account.authenticating) return;
         account.authenticating = true;
         account.restoreAttempted = true;
-        var source = Minecraft.getInstance().screen;
+        var source = RenderCompat.getScreen(Minecraft.getInstance());
         run(
                 account.api.login(email, secret, code),
                 user -> {
@@ -155,12 +154,12 @@ public final class ClientController {
                         message = "config_write_error";
                     }
                     account.nextSessionCheck = System.nanoTime() + 60_000_000_000L;
-                    if (Minecraft.getInstance().screen == source && ownsPage(source))
-                        Minecraft.getInstance()
-                                .setScreen(
-                                        table == null
-                                                ? new AccountScreen(this)
-                                                : new TableLobbyScreen(this));
+                    if (RenderCompat.getScreen(Minecraft.getInstance()) == source && ownsPage(source))
+                        RenderCompat.setScreen(
+                                Minecraft.getInstance(),
+                                table == null
+                                        ? new AccountScreen(this)
+                                        : new TableLobbyScreen(this));
                 },
                 error -> account.authenticating = false);
     }
@@ -225,7 +224,7 @@ public final class ClientController {
 
     private void clearIdentity(String status) {
         account.clear(true, status);
-        Minecraft.getInstance().setScreen(new AccountScreen(account.focused));
+        RenderCompat.setScreen(Minecraft.getInstance(), new AccountScreen(account.focused));
     }
 
     private void accountExpired() {
@@ -251,12 +250,12 @@ public final class ClientController {
                 && System.nanoTime() >= account.nextSessionCheck) validateSession();
         loadPresentation();
         if (hosted != null) hosted.tick();
-        var screen = Minecraft.getInstance().screen;
+        var screen = RenderCompat.getScreen(Minecraft.getInstance());
         if (!(screen instanceof TablePage owned) || owned.controller() != this) return;
         if (view != null
                 && view.needsCredits()
                 && (screen instanceof SeatedTableScreen || screen instanceof GameRoomScreen)) {
-            Minecraft.getInstance().setScreen(new CreditsRequiredScreen(this));
+            RenderCompat.setScreen(Minecraft.getInstance(), new CreditsRequiredScreen(this));
             return;
         }
         if (seated()
@@ -265,7 +264,7 @@ public final class ClientController {
                 && !scene.animating(scene.now())) {
             var result = presentation.settlement();
             if (result != null && !result.get("id").getAsString().equals(dismissedSettlement)) {
-                Minecraft.getInstance().setScreen(new SettlementScreen(this, result));
+                RenderCompat.setScreen(Minecraft.getInstance(), new SettlementScreen(this, result));
                 return;
             }
         }
@@ -273,33 +272,33 @@ public final class ClientController {
                 && (screen instanceof SeatedTableScreen || screen instanceof GameRoomScreen)) {
             if (view.status().equals("finished")) {
                 if (presentation != null && !scene.animating(scene.now()))
-                    Minecraft.getInstance().setScreen(new MatchResultScreen(this));
+                    RenderCompat.setScreen(Minecraft.getInstance(), new MatchResultScreen(this));
             } else if (view.status().equals("playing")
                     && screen instanceof GameRoomScreen
                     && seated()) {
-                Minecraft.getInstance().setScreen(new SeatedTableScreen(this));
+                RenderCompat.setScreen(Minecraft.getInstance(), new SeatedTableScreen(this));
             } else if (!view.status().equals("playing") && screen instanceof SeatedTableScreen) {
-                Minecraft.getInstance()
-                        .setScreen(
-                                hosted != null
-                                        ? new HostedLobbyScreen(this)
-                                        : new GameRoomScreen(this));
+                RenderCompat.setScreen(
+                        Minecraft.getInstance(),
+                        hosted != null
+                                ? new HostedLobbyScreen(this)
+                                : new GameRoomScreen(this));
             }
         }
     }
 
     public void showGame() {
         if (hosted != null && view == null) {
-            Minecraft.getInstance().setScreen(new HostedLobbyScreen(this));
+            RenderCompat.setScreen(Minecraft.getInstance(), new HostedLobbyScreen(this));
             return;
         }
-        Minecraft.getInstance()
-                .setScreen(
-                        view != null && view.status().equals("finished")
-                                ? new MatchResultScreen(this)
-                                : view != null && view.status().equals("playing") && seated()
-                                        ? new SeatedTableScreen(this)
-                                        : new GameRoomScreen(this));
+        RenderCompat.setScreen(
+                Minecraft.getInstance(),
+                view != null && view.status().equals("finished")
+                        ? new MatchResultScreen(this)
+                        : view != null && view.status().equals("playing") && seated()
+                                ? new SeatedTableScreen(this)
+                                : new GameRoomScreen(this));
     }
 
     public void enterGame(UUID id) {
@@ -497,7 +496,7 @@ public final class ClientController {
             return;
         }
         JsonObject draft;
-        creationSource = Minecraft.getInstance().screen;
+        creationSource = RenderCompat.getScreen(Minecraft.getInstance());
         try {
             draft = GameDraft.plan(user().id(), seats, east, UUID.randomUUID());
         } catch (IllegalArgumentException error) {
@@ -574,8 +573,8 @@ public final class ClientController {
                     if (destination != null && destination.equals(table) && destination.editable())
                         link(destination, game.gameId.toString());
                     message = "game_created";
-                    if (Minecraft.getInstance().screen == source && ownsPage(source))
-                        Minecraft.getInstance().setScreen(new GameRoomScreen(this));
+                    if (RenderCompat.getScreen(Minecraft.getInstance()) == source && ownsPage(source))
+                        RenderCompat.setScreen(Minecraft.getInstance(), new GameRoomScreen(this));
                 });
     }
 
@@ -589,7 +588,7 @@ public final class ClientController {
             return;
         }
         TablePackets.Open destination = table;
-        var source = Minecraft.getInstance().screen;
+        var source = RenderCompat.getScreen(Minecraft.getInstance());
         run(
                 account.api.join(gameId),
                 response -> {
@@ -606,8 +605,8 @@ public final class ClientController {
                             && destination.equals(table)
                             && destination.editable()) link(destination, gameId.toString());
                     message = "joined";
-                    if (Minecraft.getInstance().screen == source && ownsPage(source))
-                        Minecraft.getInstance().setScreen(new GameRoomScreen(this));
+                    if (RenderCompat.getScreen(Minecraft.getInstance()) == source && ownsPage(source))
+                        RenderCompat.setScreen(Minecraft.getInstance(), new GameRoomScreen(this));
                 });
     }
 
@@ -727,7 +726,7 @@ public final class ClientController {
                 || mc.level == null
                 || mc.player == null
                 || !mc.level.dimension().equals(dimension)
-                || mc.player.distanceToSqr(pendingLink.pos().getCenter()) > 64
+                || mc.player.distanceToSqr(SatoriMahjong.blockCenter(pendingLink.pos())) > 64
                 || !mc.level.hasChunkAt(pendingLink.pos())) return;
         linkSent = true;
         SatoriClient.sendLink(pendingLink);
@@ -752,8 +751,8 @@ public final class ClientController {
         busy = false;
         message = "game_not_found";
         var mc = Minecraft.getInstance();
-        if (ownsPage(mc.screen))
-            mc.setScreen(hosted != null ? new HostedLobbyScreen(this) : new TableLobbyScreen(this));
+        if (ownsPage(RenderCompat.getScreen(mc)))
+            RenderCompat.setScreen(mc, hosted != null ? new HostedLobbyScreen(this) : new TableLobbyScreen(this));
     }
 
     public void closeGame() {
@@ -812,7 +811,7 @@ public final class ClientController {
                                                     message = "protocol_error";
                                                 }
                                             }
-                                            if (Minecraft.getInstance().screen
+                                            if (RenderCompat.getScreen(Minecraft.getInstance())
                                                     instanceof SatoriScreen screen)
                                                 screen.refreshButtons();
                                         }));

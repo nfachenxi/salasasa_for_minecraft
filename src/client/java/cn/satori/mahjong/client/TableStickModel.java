@@ -9,7 +9,6 @@ import com.mojang.math.Axis;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
-import net.minecraft.client.renderer.*;
 
 import org.joml.Vector3f;
 
@@ -26,7 +25,7 @@ final class TableStickModel {
     void render(
             TableScene.Tile tile,
             PoseStack pose,
-            MultiBufferSource buffers,
+            RenderBuffers buffers,
             Vector3f lamp,
             Vector3f up) {
         pose.pushPose();
@@ -36,12 +35,12 @@ final class TableStickModel {
         stick.render(
                 pose,
                 buffers.getBuffer(TableTileMaterial.furniture("ivory")),
-                LightTexture.FULL_BRIGHT,
+                RenderCompat.FULL_BRIGHT,
                 net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
         dot.render(
                 pose,
                 buffers.getBuffer(TableTileMaterial.furniture("red")),
-                LightTexture.FULL_BRIGHT,
+                RenderCompat.FULL_BRIGHT,
                 net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
         pose.popPose();
     }

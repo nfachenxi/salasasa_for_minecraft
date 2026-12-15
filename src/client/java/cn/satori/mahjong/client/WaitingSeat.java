@@ -9,7 +9,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 /** A physical seat before a room exists. The player's ID is centred independently of its badges. */
-final class WaitingSeat extends Button {
+final class WaitingSeat extends CompatButton {
     static final int HEIGHT = 21;
     static final int EAST_COLOR = SeatLobbyStyle.CURRENT.lettering.east();
     private static final int CROWN_WIDTH = 9;
@@ -65,12 +65,12 @@ final class WaitingSeat extends Button {
     int chair() { return chair; }
     boolean host() { return host; }
 
-    @Override protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+    @Override protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
         var font = Minecraft.getInstance().font;
         int x = getX(), y = getY(), h = getHeight(), baseline = y + (h - (font.lineHeight - 1)) / 2;
         var surface = style.surface;
         var ink = style.lettering;
-        g.fill(x, y, getRight(), getBottom(), active && isHoveredOrFocused() ? surface.hover() : surface.card());
+        g.fill(x, y, getRight(), getBottom(), active && (isHovered() || isFocused()) ? surface.hover() : surface.card());
         if (style != SeatLobbyStyle.CURRENT) g.renderOutline(x, y, getWidth(), h, surface.border());
         if (selected || isFocused()) g.renderOutline(x, y, getWidth(), h, selected ? 0xffe2bd73 : 0xffa7bfc3);
         String wind = relativeLabel(chair, own);

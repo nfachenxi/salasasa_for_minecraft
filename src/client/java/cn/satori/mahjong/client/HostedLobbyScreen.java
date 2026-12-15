@@ -170,20 +170,20 @@ final class HostedLobbyScreen extends SatoriScreen {
                     }
                 });
         updateSeatButtons();
-        accountSettings.visible = client.hosted.canManageAccount();
+        GuiCompat.setVisible(accountSettings, client.hosted.canManageAccount());
     }
 
     @Override
     public void tick() {
         super.tick();
         updateSeatButtons();
-        accountSettings.visible = client.hosted.canManageAccount();
+        GuiCompat.setVisible(accountSettings, client.hosted.canManageAccount());
     }
 
     private void updateSeatButtons() {
         for (int seat = 0; seat < 4; seat++)
-            seatButtons[seat].visible =
-                    client.hosted.table() != null && !kind(seat).equals("human");
+            GuiCompat.setVisible(seatButtons[seat],
+                    client.hosted.table() != null && !kind(seat).equals("human"));
     }
 
     @Override

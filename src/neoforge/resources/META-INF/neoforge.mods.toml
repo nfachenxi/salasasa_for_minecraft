@@ -1,0 +1,33 @@
+modLoader="javafml"
+loaderVersion="[2,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="salasasa_for_minecraft"
+version="${version}"
+displayName="Salasasa for Minecraft"
+logoFile="assets/satori_mahjong/icon.png"
+authors="Salasasa, Satori"
+description='''
+Local four-player mahjong and the Salasasa lobby.
+'''
+
+[[mixins]]
+config="satori-mahjong.mixins.json"
+
+[[mixins]]
+config="salasasa-seating.mixins.json"
+
+[[dependencies.salasasa_for_minecraft]]
+modId="neoforge"
+type="required"
+versionRange="[${neoforge_min},)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.salasasa_for_minecraft]]
+modId="minecraft"
+type="required"
+versionRange="[${minecraft_version}]"
+ordering="NONE"
+side="BOTH"

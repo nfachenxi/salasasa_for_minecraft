@@ -3,9 +3,14 @@ package cn.satori.mahjong.mixin;
 import cn.satori.mahjong.TableSeatEntity;
 import cn.satori.mahjong.TableSeating;
 
+//? if >=1.21.6 {
+/*import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+*///?} else {
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
+//?}
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
@@ -18,6 +23,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * on next login; normal mounts still use vanilla's RootVehicle serialization. */
 @Mixin(ServerPlayer.class)
 abstract class SeatPlayerSaveMixin {
+    //? if >=1.21.6 {
+    /*@Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
+    private void salasasa$saveSeatExit(ValueOutput output, CallbackInfo ci) {
+        var player = (ServerPlayer) (Object) this;
+        if (!(player.getVehicle() instanceof TableSeatEntity seat)) return;
+        Vec3 exit =
+                TableSeating.standingPosition(
+                        player,
+                        TableSeating.chair(seat.center(), seat.direction()),
+                        TableSeating.outward(seat.direction()));
+        if (exit == null) return;
+        output.store("Pos", Vec3.CODEC, exit);
+        output.discard("RootVehicle");
+    }
+
+    @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
+    private void salasasa$recoverLegacyExit(ValueInput input, CallbackInfo ci) {
+        input.child("RootVehicle").ifPresent(root ->
+                root.child("Entity").ifPresent(entity -> {
+                    if (entity.getStringOr("id", "").isEmpty()) {
+                        TableSeating.recoverLegacySeat((ServerPlayer) (Object) this);
+                    }
+                }));
+    }
+    *///?} else {
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void salasasa$saveSeatExit(CompoundTag output, CallbackInfo ci) {
         var player = (ServerPlayer) (Object) this;
@@ -45,4 +75,5 @@ abstract class SeatPlayerSaveMixin {
             }
         }
     }
+    //?}
 }

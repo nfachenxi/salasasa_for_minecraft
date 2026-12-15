@@ -51,7 +51,7 @@ public final class TableLobby {
     private void claim(ServerPlayer player, String userId, String name) {
         refresh();
         if (!roster.claim(player.getUUID(), userId, name)) {
-            player.displayClientMessage(Component.translatable("satori.lobby.duplicate"), true);
+            player.sendSystemMessage(Component.translatable("satori.lobby.duplicate"), true);
             send(player);
             return;
         }
@@ -66,7 +66,7 @@ public final class TableLobby {
                         physical.put(
                                 direction,
                                 new LobbyRoster.Player(
-                                        player.getUUID(), player.getGameProfile().getName())));
+                                        player.getUUID(), SatoriMahjong.profileName(player))));
         roster.update(physical);
         var occupants = new ArrayList<TablePackets.Occupant>();
         for (var seat : roster.seats()) {

@@ -6,9 +6,6 @@ import cn.satori.mahjong.protocol.TileGeometry;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-
 import org.joml.Matrix4f;
 
 /**
@@ -21,7 +18,7 @@ final class ReactionTileAura {
     private ReactionTileAura() {}
 
     static void submit(
-            TableScene.Tile tile, double timeSeconds, PoseStack pose, MultiBufferSource buffers) {
+            TableScene.Tile tile, double timeSeconds, PoseStack pose, RenderBuffers buffers) {
         pose.pushPose();
         float scale = tile.scale();
         float halfW = (TileGeometry.WIDTH * scale) * 0.5f;
@@ -31,7 +28,7 @@ final class ReactionTileAura {
         pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(tile.yaw()));
 
         Matrix4f mat = pose.last().pose();
-        VertexConsumer vc = buffers.getBuffer(RenderType.lightning());
+        VertexConsumer vc = buffers.getBuffer(RenderCompat.lightning());
 
         float pulse = 0.84f + 0.16f * (float) Math.sin(timeSeconds * 3.8);
         PlayPreferences.auraStyle(); // ensure saved preference is loaded

@@ -1,5 +1,6 @@
 package cn.satori.mahjong.client.mixin;
 
+//? if <1.21.9 {
 import cn.satori.mahjong.client.TableVisibility;
 
 import net.minecraft.client.renderer.LevelRenderer;
@@ -11,7 +12,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Use the same prepared frustum as vanilla's current world frame. */
 @Mixin(LevelRenderer.class)
 abstract class TableFrustumMixin {
     @Shadow private Frustum cullingFrustum;
@@ -21,3 +21,11 @@ abstract class TableFrustumMixin {
         TableVisibility.prepared(this.cullingFrustum);
     }
 }
+//?} else {
+/*import net.minecraft.client.renderer.LevelRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(LevelRenderer.class)
+abstract class TableFrustumMixin {
+}
+*///?}

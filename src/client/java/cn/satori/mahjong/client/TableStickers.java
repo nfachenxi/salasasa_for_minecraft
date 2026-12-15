@@ -1,7 +1,6 @@
 package cn.satori.mahjong.client;
 
 import cn.salasasa.platform.TurtleSticker;
-import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.Arrays;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
@@ -44,10 +43,8 @@ final class TableStickers {
         var texture = ResourceLocation.fromNamespaceAndPath("salasasa_for_minecraft",
                 "textures/sticker/turtle/" + sticker + ".png");
         int source = sticker <= 2 ? 150 : 534;
-        RenderSystem.enableBlend();
-        g.setColor(1f, 1f, 1f, Math.clamp(alpha / 255f, 0f, 1f));
-        g.blit(texture, x, y, size, size, 0f, 0f, source, source, source, source);
-        g.setColor(1f, 1f, 1f, 1f);
+        GuiCompat.blitTinted(g, texture, x, y, size, size, 0f, 0f, source, source, source, source,
+                1f, 1f, 1f, Math.clamp(alpha / 255f, 0f, 1f));
     }
 
     void draw(GuiGraphics g, int seat, int viewer, SeatCompass.Slot slot, int width, int height) {

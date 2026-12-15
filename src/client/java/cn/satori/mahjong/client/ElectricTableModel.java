@@ -8,8 +8,8 @@ import com.mojang.math.Axis;
 
 import net.minecraft.client.model.geom.*;
 import net.minecraft.client.model.geom.builders.*;
-import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.*;
 
@@ -97,23 +97,23 @@ final class ElectricTableModel {
     }
 
     static void draw(
-            ModelPart part, String texture, PoseStack pose, MultiBufferSource buffers, int light) {
+            ModelPart part, String texture, PoseStack pose, RenderBuffers buffers, int light) {
         part.render(
                 pose,
                 buffers.getBuffer(
-                        RenderType.entitySolid(
+                        RenderCompat.entitySolid(
                                 SatoriMahjong.id("textures/block/furniture/" + texture + ".png"))),
                 light,
                 OverlayTexture.NO_OVERLAY);
     }
 
-    void submit(PoseStack pose, MultiBufferSource buffers, int light, float opening, boolean lit) {
+    void submit(PoseStack pose, RenderBuffers buffers, int light, float opening, boolean lit) {
         submit(pose, buffers, light, opening, lit, "felt", "leather", "walnut", "brass");
     }
 
     void submit(
             PoseStack pose,
-            MultiBufferSource buffers,
+            RenderBuffers buffers,
             int light,
             float opening,
             boolean lit,
@@ -136,7 +136,7 @@ final class ElectricTableModel {
                             pose,
                             buffers,
                             material.equals("light") && lit
-                                    ? LightTexture.FULL_BRIGHT
+                                    ? RenderCompat.FULL_BRIGHT
                                     : light);
                 });
         for (int side = 0; side < 4; side++) {
@@ -149,8 +149,9 @@ final class ElectricTableModel {
     }
 
     /** Render vanilla block-breaking crack overlay across the table top & rim while mining any table part. */
-    void submitCracks(PoseStack pose, MultiBufferSource buffers, int stage) {
-        var consumer = buffers.getBuffer(net.minecraft.client.resources.model.ModelBakery.DESTROY_TYPES.get(stage));
+    void submitCracks(PoseStack pose, RenderBuffers buffers, int stage) {
+        var consumer = buffers.getBuffer(RenderCompat.crumbling(
+                ResourceLocation.withDefaultNamespace("textures/block/destroy_stage_" + stage + ".png")));
         var mat = pose.last();
         // Top felt + rim surface (y = 1.045f so cracks appear crisply above table surface)
         float y = 1.046f;
@@ -179,9 +180,9 @@ final class ElectricTableModel {
             float x0, float y0, float z0, float x1, float y1, float z1,
             float x2, float y2, float z2, float x3, float y3, float z3,
             float nx, float ny, float nz) {
-        c.addVertex(mat, x0, y0, z0).setColor(255, 255, 255, 255).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
-        c.addVertex(mat, x1, y1, z1).setColor(255, 255, 255, 255).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
-        c.addVertex(mat, x2, y2, z2).setColor(255, 255, 255, 255).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
-        c.addVertex(mat, x3, y3, z3).setColor(255, 255, 255, 255).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        c.addVertex(mat, x0, y0, z0).setColor(255, 255, 255, 255).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        c.addVertex(mat, x1, y1, z1).setColor(255, 255, 255, 255).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        c.addVertex(mat, x2, y2, z2).setColor(255, 255, 255, 255).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        c.addVertex(mat, x3, y3, z3).setColor(255, 255, 255, 255).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
     }
 }

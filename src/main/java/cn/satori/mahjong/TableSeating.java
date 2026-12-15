@@ -104,10 +104,10 @@ public final class TableSeating {
         if (seat < 0
                 || seat > 3
                 || !level.hasChunkAt(center)
-                || player.distanceToSqr(center.getCenter()) > 64
+                || player.distanceToSqr(SatoriMahjong.blockCenter(center)) > 64
                 || !level.mayInteract(player, center)) return false;
         if (!TableBlock.complete(level, center)) {
-            player.displayClientMessage(Component.translatable("satori.table.incomplete"), true);
+            player.sendSystemMessage(Component.translatable("satori.table.incomplete"), true);
             return false;
         }
         var table = (TableBlockEntity) level.getBlockEntity(center);
@@ -119,12 +119,12 @@ public final class TableSeating {
             }
             if (!table.session.allowsSeat(player, seat)) return false;
         } else if (!HostedServer.get(level.getServer()).allowsSeat(player, table, seat)) {
-            player.displayClientMessage(Component.translatable("satori.seat.occupied"), true);
+            player.sendSystemMessage(Component.translatable("satori.seat.occupied"), true);
             return false;
         }
         final int targetSeat = seat;
         if (!furnish(level, center)) {
-            player.displayClientMessage(Component.translatable("satori.seat.space"), true);
+            player.sendSystemMessage(Component.translatable("satori.seat.space"), true);
             return false;
         }
         if (player.getVehicle() instanceof TableSeatEntity existing
@@ -143,7 +143,7 @@ public final class TableSeating {
                                         && entity.direction() == targetSeat
                                         && entity.isVehicle());
         if (!occupied.isEmpty()) {
-            player.displayClientMessage(Component.translatable("satori.seat.occupied"), true);
+            player.sendSystemMessage(Component.translatable("satori.seat.occupied"), true);
             return false;
         }
         if (player.isPassenger()) player.stopRiding();

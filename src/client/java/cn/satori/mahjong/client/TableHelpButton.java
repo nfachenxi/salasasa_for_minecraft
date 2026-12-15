@@ -6,7 +6,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
 /** Circle and question mark share the center of their actual visible pixel bounds. */
-final class TableHelpButton extends Button {
+final class TableHelpButton extends CompatButton {
     private static final String[] QUESTION = {
         "0111110", "1100011", "1100011", "0000011", "0000110", "0001110", "0011100", "0011100",
         "0000000", "0011100", "0011100"
@@ -25,8 +25,8 @@ final class TableHelpButton extends Button {
     }
 
     @Override
-    protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        int ink = isHoveredOrFocused() ? 0xFF75E6D0 : 0xFFF3EBDC;
+    protected void drawButton(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        int ink = (isHovered() || isFocused()) ? 0xFF75E6D0 : 0xFFF3EBDC;
         int cx = getX() + 12, cy = getY() + 12;
         for (int y = -11; y <= 11; y++) {
             for (int x = -11; x <= 11; x++) {

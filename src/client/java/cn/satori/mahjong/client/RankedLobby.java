@@ -28,7 +28,7 @@ final class RankedLobby {
     group = selected;
     open = true;
     elapsed = 0;
-    client.mc.setScreen(new RankedLobbyScreen(this));
+    RenderCompat.setScreen(client.mc, new RankedLobbyScreen(this));
     poll();
   }
 
@@ -187,8 +187,8 @@ final class RankedLobby {
   }
 
   private void refresh() {
-    if (client.mc.screen instanceof RankedLobbyScreen screen) screen.refresh();
-    else if (client.mc.screen instanceof SalasasaScreen screen && client.page == SalasasaClient.Page.ROOMS) screen.refresh();
+    if (RenderCompat.getScreen(client.mc) instanceof RankedLobbyScreen screen) screen.refresh();
+    else if (RenderCompat.getScreen(client.mc) instanceof SalasasaScreen screen && client.page == SalasasaClient.Page.ROOMS) screen.refresh();
   }
 
   boolean receive(String type, JsonObject packet) {
@@ -199,8 +199,8 @@ final class RankedLobby {
                 "match/leave_queue_done",
                 "match/match_found", "party/state", "party/get", "party/cancel", "party/queue", "party/leave")
             .contains(type)) return false;
-    boolean visible = client.mc.screen instanceof RankedLobbyScreen
-        || (client.mc.screen instanceof SalasasaScreen
+    boolean visible = RenderCompat.getScreen(client.mc) instanceof RankedLobbyScreen
+        || (RenderCompat.getScreen(client.mc) instanceof SalasasaScreen
             && client.page == SalasasaClient.Page.ROOMS
             && client.lobbyTab == SalasasaClient.LobbyTab.MATCH);
     String returned = SalasasaClient.str(packet, "match_request_id", "");
@@ -249,7 +249,7 @@ final class RankedLobby {
         && version >= revision
         && committed
         && !client.board.active
-        && !visible) client.mc.setScreen(new RankedLobbyScreen(this));
+        && !visible) RenderCompat.setScreen(client.mc, new RankedLobbyScreen(this));
     else if (!visible && !committed && joined.isEmpty() && pending.isEmpty()) open = false;
     refresh();
     return true;

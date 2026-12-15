@@ -8,8 +8,6 @@ import com.mojang.math.Axis;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
 /** Six individually engraved faces. Opposite faces sum to seven; one is red. */
@@ -18,7 +16,7 @@ final class TableDiceModel {
             ElectricTableModel.bake(
                     CubeListBuilder.create().addBox(-.8f, -.8f, -.8f, 1.6f, 1.6f, 1.6f));
 
-    void submit(TableDice.Die die, PoseStack pose, MultiBufferSource buffers, int light) {
+    void submit(TableDice.Die die, PoseStack pose, RenderBuffers buffers, int light) {
         pose.pushPose();
         pose.translate(die.x(), die.y(), die.z());
         pose.mulPose(Axis.YP.rotationDegrees(die.yaw()));
@@ -40,7 +38,7 @@ final class TableDiceModel {
         pose.popPose();
     }
 
-    private static void face(int value, PoseStack pose, MultiBufferSource buffers, int light) {
+    private static void face(int value, PoseStack pose, RenderBuffers buffers, int light) {
         int[][] pips =
                 switch (value) {
                     case 1 -> new int[][] {{0, 0}};
@@ -55,7 +53,7 @@ final class TableDiceModel {
         var matrix = pose.last();
         var vertices =
                 buffers.getBuffer(
-                        RenderType.entityCutoutNoCull(
+                        RenderCompat.entityCutoutNoCull(
                                 SatoriMahjong.id("textures/block/furniture/ivory.png")));
         for (int[] pip : pips) {
             float x = pip[0] * .024f, z = pip[1] * .024f;

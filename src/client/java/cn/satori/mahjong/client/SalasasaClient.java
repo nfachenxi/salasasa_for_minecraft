@@ -7,8 +7,6 @@ import cn.satori.mahjong.*;
 
 import com.google.gson.*;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 
@@ -58,8 +56,8 @@ final class SalasasaClient {
     final RankedLobby ranked = new RankedLobby(this);
     final RankedParty party = new RankedParty(this);
     private final ClientEnvironmentPreference preference =
-            new ClientEnvironmentPreference(FabricLoader.getInstance().getConfigDir());
-    private final AccountVault vault = new AccountVault(FabricLoader.getInstance().getConfigDir());
+            new ClientEnvironmentPreference(SatoriMahjong.configPath());
+    private final AccountVault vault = new AccountVault(SatoriMahjong.configPath());
     private SalasasaEnvironment preferredEnvironment = preference.load();
     boolean customServerSelected = preferredEnvironment.isCustom();
     String customServerDraft = preferredEnvironment.isCustom() ? preferredEnvironment.displayHost() : "";
@@ -259,18 +257,18 @@ final class SalasasaClient {
 
     void show(Page next) {
         page = next;
-        mc.setScreen(new SalasasaScreen(this));
+        RenderCompat.setScreen(mc, new SalasasaScreen(this));
     }
 
     void openLeaveConfirm() {
         page = Page.GAME;
         var screen = new SalasasaScreen(this);
         screen.openLeaveConfirm();
-        mc.setScreen(screen);
+        RenderCompat.setScreen(mc, screen);
     }
 
     void update() {
-        if (mc.screen instanceof SalasasaScreen screen) screen.refresh();
+        if (RenderCompat.getScreen(mc) instanceof SalasasaScreen screen) screen.refresh();
         else if (tools.visible()) tools.refresh();
     }
 
@@ -324,8 +322,8 @@ final class SalasasaClient {
             return;
         }
         if (type.equals("outsideChairBotMenu")) {
-            if (mc.player != null && !mc.player.isPassenger() && mc.screen == null) {
-                mc.setScreen(new OutsideChairBotScreen(packet.dimension(), packet.pos(), j.getAsJsonObject("body")));
+            if (mc.player != null && !mc.player.isPassenger() && RenderCompat.getScreen(mc) == null) {
+                RenderCompat.setScreen(mc, new OutsideChairBotScreen(packet.dimension(), packet.pos(), j.getAsJsonObject("body")));
             }
             return;
         }
@@ -334,7 +332,7 @@ final class SalasasaClient {
         if (handedOffRoom) {
             if (!type.equals("seat") || !packet.open()) return;
             if (fixedSeatIdentity()) {
-                ClientPlayNetworking.send(new TablePackets.Leave());
+                SatoriClient.sendLeave();
                 return;
             }
             detachTable();
@@ -443,7 +441,7 @@ final class SalasasaClient {
     void endSpectating() {
         if (socket != null) send(SalasasaProtocol.exitSpectator());
         reset();
-        mc.setScreen(null);
+        RenderCompat.setScreen(mc, null);
     }
 
     void authenticate(JsonObject credentials) {
@@ -524,7 +522,7 @@ final class SalasasaClient {
         restoreDeadline = 0;
         if (reconnectingGame) {
             scheduleReconnect();
-            if (mc.screen instanceof SalasasaScreen || tools.visible()) show(Page.GAME);
+            if (RenderCompat.getScreen(mc) instanceof SalasasaScreen || tools.visible()) show(Page.GAME);
             return;
         }
         restoringGame = "";
@@ -615,7 +613,7 @@ final class SalasasaClient {
             command("online");
             command("seatLogin");
         } else if (freeSeat) {
-            ClientPlayNetworking.send(new TablePackets.Leave());
+            SatoriClient.sendLeave();
             handedOffRoom = true;
             online = true;
             mounted = false;
@@ -670,7 +668,7 @@ final class SalasasaClient {
     private void finishRoomJoin(RoomJoin request, String failure) {
         if (request == null || request != pendingRoomJoin) return;
         pendingRoomJoin = null;
-        if (mc.screen instanceof RoomPasswordScreen visible) {
+        if (RenderCompat.getScreen(mc) instanceof RoomPasswordScreen visible) {
             if (visible == request.editor && failure != null) visible.failed(failure);
             else visible.refreshJoin();
         }
@@ -702,11 +700,11 @@ final class SalasasaClient {
     }
 
     private void confirmHandReveal(boolean live, java.util.function.Consumer<Boolean> answer) {
-        if (mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen) return;
-        var parent = mc.screen;
-        mc.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(
+        if (RenderCompat.getScreen(mc) instanceof net.minecraft.client.gui.screens.ConfirmScreen) return;
+        var parent = RenderCompat.getScreen(mc);
+        RenderCompat.setScreen(mc, new net.minecraft.client.gui.screens.ConfirmScreen(
                 accepted -> {
-                    mc.setScreen(parent);
+                    RenderCompat.setScreen(mc, parent);
                     answer.accept(accepted);
                 },
                 net.minecraft.network.chat.Component.translatable(live ? "salasasa.share.match" : "salasasa.share.title"),
@@ -717,8 +715,8 @@ final class SalasasaClient {
         if (pos == null && !handedOffRoom) return;
         if ("room/minecraft_share".equals(str(j, "type", ""))) {
             if (flag(j,"success")) disclosures.add(str(j, "request_id", ""));
-            else if (mc.player != null) mc.player.displayClientMessage(
-                    net.minecraft.network.chat.Component.translatable("salasasa.share.failed"), true);
+            else GuiCompat.overlayMessage(mc,
+                    net.minecraft.network.chat.Component.translatable("salasasa.share.failed"));
             update();
             return;
         }
@@ -794,8 +792,8 @@ final class SalasasaClient {
                 && (type.equals("error_message") || type.equals("room/join_room") || type.equals("room/join_room_done"));
         String notice = j.has("message") ? PlatformText.notice(str(j, "message", "")).getString() : "";
         boolean isAlert = !flag(j, "success") || type.equals("error_message") || type.equals("tips");
-        if (j.has("message") && isAlert && (!joinFailure || mc.screen == pendingRoomJoin.editor
-                || pendingRoomJoin.editor == null && !(mc.screen instanceof RoomPasswordScreen)))
+        if (j.has("message") && isAlert && (!joinFailure || RenderCompat.getScreen(mc) == pendingRoomJoin.editor
+                || pendingRoomJoin.editor == null && !(RenderCompat.getScreen(mc) instanceof RoomPasswordScreen)))
             message = notice;
         if (joinFailure) finishRoomJoin(pendingRoomJoin, notice);
         else if (pendingRoomJoin != null && flag(j,"success") && j.has("room_info")
@@ -978,7 +976,7 @@ final class SalasasaClient {
         tools.tick();
         if (handedOffRoom && pos == null) {
             if (!returnInProgress()) board.tickQuickActions();
-            if (page == Page.GAME && board.active && !board.finished() && mc.screen == null)
+            if (page == Page.GAME && board.active && !board.finished() && RenderCompat.getScreen(mc) == null)
                 show(Page.GAME);
             return;
         }
@@ -994,9 +992,9 @@ final class SalasasaClient {
             dismountedTicks = 0;
             mounted=!spectator;
             // Closing Minecraft's pause menu returns to the seated table screen.
-            if (!spectator && mc.screen == null
+            if (!spectator && RenderCompat.getScreen(mc) == null
                     && (page == Page.SEAT || page == Page.GAME && board.active && !board.finished())) {
-                mc.setScreen(new SalasasaScreen(this));
+                RenderCompat.setScreen(mc, new SalasasaScreen(this));
             }
             if(!spectator && seatStateReceived && !triedSeatAccount && !editingAccount) {
                 triedSeatAccount=true;
@@ -1008,7 +1006,7 @@ final class SalasasaClient {
             return;
         }
         if (mounted || ++dismountedTicks > 10) {
-            if (mc.screen instanceof SalasasaScreen || mc.screen instanceof RoomPasswordScreen || tools.visible()) mc.setScreen(null);
+            if (RenderCompat.getScreen(mc) instanceof SalasasaScreen || RenderCompat.getScreen(mc) instanceof RoomPasswordScreen || tools.visible()) RenderCompat.setScreen(mc, null);
             detachTable();
         }
     }

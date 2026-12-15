@@ -6,7 +6,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-final class RankedLobbyScreen extends Screen {
+final class RankedLobbyScreen extends CompatScreen {
   private final RankedLobby model;
   private int page, left, span;
 
@@ -34,7 +34,7 @@ final class RankedLobbyScreen extends Screen {
     var help = addRenderableWidget(
         Button.builder(
                 Component.translatable("salasasa.ranked.help_btn").withColor(0xffffd479),
-                b -> minecraft.setScreen(new MatchDescribeScreen(this, model.group)))
+                b -> RenderCompat.setScreen(minecraft, new MatchDescribeScreen(this, model.group)))
             .bounds(left + span - 42, 4, 42, 16)
             .build());
     help.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
@@ -192,7 +192,8 @@ final class RankedLobbyScreen extends Screen {
         && mx < left + span
         && my >= height - 64
         && my < height - 49)
-      g.renderTooltip(
+      GuiCompat.tooltip(
+          g,
           font,
           cn.salasasa.platform.PlatformText.notice(model.serverDetail), mx, my);
     super.render(g, mx, my, dt);

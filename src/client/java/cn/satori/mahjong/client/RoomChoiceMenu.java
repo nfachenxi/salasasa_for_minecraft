@@ -7,7 +7,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * An anchored choice list inside the current room or rule screen.
@@ -45,7 +45,7 @@ final class RoomChoiceMenu {
         return screen.widget(button);
     }
 
-    private static final class Anchor extends Button {
+    private static final class Anchor extends CompatButton {
         private final String compactLabel;
         private final boolean upward;
 
@@ -56,8 +56,8 @@ final class RoomChoiceMenu {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
-            g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused()),
+        protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
+            GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())),
                     getX(), getY(), getWidth(), getHeight());
             var font = Minecraft.getInstance().font;
             int textWidth = Math.max(1, getWidth() - 18);
@@ -116,21 +116,21 @@ final class RoomChoiceMenu {
     /** Render the open popup above every other screen widget and label. */
     void render(GuiGraphics g, int mx, int my, float dt) {
         if (!open()) return;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 200);
+        GuiCompat.pushPose(g);
+        GuiCompat.translateZ(g, 200);
         g.fill(boxX - 2, boxY - 2, boxX + boxW + 2, boxY + boxH + 1, 0xf2111d24);
         g.renderOutline(boxX - 2, boxY - 2, boxW + 4, boxH + 3, 0xffd9a75a);
         for (int i = firstVisible; i < firstVisible + visibleRows; i++) {
             var item = items.get(i);
             item.setFocused(i == highlighted);
-            item.render(g, mx, my, dt);
+            GuiCompat.renderWidget(item, g, mx, my, dt);
         }
         if (items.size() > visibleRows) {
             int thumb = Math.max(6, boxH * visibleRows / items.size());
             int y = boxY + (boxH - thumb) * firstVisible / (items.size() - visibleRows);
             g.fill(boxX + boxW, y, boxX + boxW + 1, y + thumb, 0xffd9a75a);
         }
-        g.pose().popPose();
+        GuiCompat.popPose(g);
     }
 
     void focus(SalasasaScreen screen) {
@@ -170,7 +170,7 @@ final class RoomChoiceMenu {
         if (!open()) return false;
         for (Button item : List.copyOf(items.subList(firstVisible, firstVisible + visibleRows))) {
             if (button == 0 && item.isMouseOver(mx, my))
-                return item.mouseClicked(mx, my, button);
+                return GuiCompat.mouseClicked(item, mx, my, button);
         }
         close(screen);
         return true;
@@ -178,11 +178,11 @@ final class RoomChoiceMenu {
 
     boolean key(SalasasaScreen screen, int key, int scanCode, int modifiers) {
         if (!open()) return false;
-        if (key == GLFW.GLFW_KEY_ESCAPE) close(screen);
-        else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_SPACE)
+        if (key == InputConstants.KEY_ESCAPE) close(screen);
+        else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER || key == InputConstants.KEY_SPACE)
             select(screen, entries.get(highlighted));
-        else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_TAB) {
-            int step = key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_TAB && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1;
+        else if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN || key == InputConstants.KEY_TAB) {
+            int step = key == InputConstants.KEY_UP || key == InputConstants.KEY_TAB && (modifiers & 1) != 0 ? -1 : 1;
             highlighted = Math.floorMod(highlighted + step, items.size());
             firstVisible = Math.clamp(firstVisible, Math.max(0, highlighted - visibleRows + 1),
                     Math.min(highlighted, items.size() - visibleRows));

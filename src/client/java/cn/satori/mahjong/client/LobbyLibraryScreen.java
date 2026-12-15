@@ -8,9 +8,9 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
-final class LobbyLibraryScreen extends Screen {
+final class LobbyLibraryScreen extends CompatScreen {
   private final LobbyLibrary library;
   private String lookup = "";
   private int left, top, span, foot, rowsX, rowsWidth;
@@ -60,10 +60,10 @@ final class LobbyLibraryScreen extends Screen {
       var row = rows.get(i);
       var name = description(row);
       var b =
-          addRenderableWidget(new Button(rowsX, y, rowsWidth, 20, Component.literal(name),
+          addRenderableWidget(new CompatButton(rowsX, y, rowsWidth, 20, Component.literal(name),
               ignored -> library.enter(row), supplier -> supplier.get()) {
-            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
-              g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused()), getX(), getY(), getWidth(), getHeight());
+            @Override protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
+              GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
               g.drawString(font, font.plainSubstrByWidth(getMessage().getString(), getWidth() - 12),
                   getX() + 6, getY() + (getHeight() - font.lineHeight) / 2 + 1,
                   active ? 0xfff3f0e8 : 0xffaeb4b7, false);
@@ -263,20 +263,20 @@ final class LobbyLibraryScreen extends Screen {
   @Override
   public boolean keyPressed(int key, int scanCode, int modifiers) {
     if (library.table != null) {
-      if (viewpointsOpen && key == GLFW.GLFW_KEY_ESCAPE) {
+      if (viewpointsOpen && key == InputConstants.KEY_ESCAPE) {
         viewpointsOpen = false;
         refresh();
         return true;
       }
       if (!viewpointsOpen) {
-        if (key == GLFW.GLFW_KEY_SPACE) {
+        if (key == InputConstants.KEY_SPACE) {
           library.togglePlay();
           return true;
         }
-        if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
-            || key == GLFW.GLFW_KEY_A || key == GLFW.GLFW_KEY_D) {
-          int sign = (key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_D) ? 1 : -1;
-          boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+        if (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT
+            || key == InputConstants.KEY_A || key == InputConstants.KEY_D) {
+          int sign = (key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_D) ? 1 : -1;
+          boolean shift = (modifiers & 1) != 0;
           navigate(shift ? sign : 0, shift ? 0 : sign);
           return true;
         }
@@ -350,7 +350,7 @@ final class LobbyLibraryScreen extends Screen {
         key = "settlement." + step;
       }
     }
-    String action = net.minecraft.client.resources.language.I18n.exists("salasasa.library." + key)
+    String action = GuiCompat.hasTranslation("salasasa.library." + key)
         ? label(key).getString() : code;
     if (event.size() > 1 && java.util.Set.of("c", "d", "gd", "bd", "bh", "p", "cl", "cm", "cr", "g", "ag", "jg", "dora").contains(code)) {
       action += " · " + PlayBoard.label(event.get(1).getAsInt());

@@ -6,8 +6,9 @@ import cn.satori.mahjong.protocol.TableCenter;
 import com.google.gson.*;
 import com.mojang.blaze3d.vertex.PoseStack;
 
-import net.minecraft.client.renderer.*;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.network.chat.Component;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -56,10 +57,10 @@ final class TableCenterGlyphs {
             float size,
             int color,
             PoseStack pose,
-            MultiBufferSource buffers) {
+            RenderBuffers buffers) {
         float left = x - width(text, size) / 2;
         var matrix = pose.last();
-        var glyphLayer = RenderType.entityTranslucent(SatoriMahjong.id("textures/gui/center-glyphs.png"));
+        var glyphLayer = RenderCompat.entityTranslucent(SatoriMahjong.id("textures/gui/center-glyphs.png"));
         float cursor = left;
         float half = size * CELL / EM / 2, u = TableCenter.UNIT;
         for (char c : text.toCharArray()) {
@@ -74,17 +75,16 @@ final class TableCenterGlyphs {
                 pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(90f));
                 float scale = size * u / Math.max(1f, font.lineHeight);
                 pose.scale(scale, scale, scale);
-                font.drawInBatch(
-                        s,
+                buffers.drawText(
+                        pose,
+                        Component.literal(s),
                         -font.width(s) / 2f,
                         -font.lineHeight / 2f,
                         color,
                         false,
-                        pose.last().pose(),
-                        buffers,
-                        net.minecraft.client.gui.Font.DisplayMode.NORMAL,
+                        Font.DisplayMode.NORMAL,
                         0,
-                        LightTexture.FULL_BRIGHT);
+                        RenderCompat.FULL_BRIGHT);
                 pose.popPose();
                 cursor += advance;
                 continue;
@@ -101,25 +101,25 @@ final class TableCenterGlyphs {
                     .setColor(color)
                     .setUv(u0, v1)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setLight(RenderCompat.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
             vertices.addVertex(matrix, (center + half) * u, TableCenter.GLYPH_Y, (z + half) * u)
                     .setColor(color)
                     .setUv(u1, v1)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setLight(RenderCompat.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
             vertices.addVertex(matrix, (center + half) * u, TableCenter.GLYPH_Y, (z - half) * u)
                     .setColor(color)
                     .setUv(u1, v0)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setLight(RenderCompat.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
             vertices.addVertex(matrix, (center - half) * u, TableCenter.GLYPH_Y, (z - half) * u)
                     .setColor(color)
                     .setUv(u0, v0)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setLight(RenderCompat.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
             cursor += advance;
         }
