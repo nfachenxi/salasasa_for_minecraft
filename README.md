@@ -1,6 +1,6 @@
 # salasasa_for_minecraft 开发文档
 
-[简体中文](README.md) | [English](README.en.md)
+[简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
 
 ## 项目简介
 
