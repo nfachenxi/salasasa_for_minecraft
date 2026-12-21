@@ -64,6 +64,9 @@ public final class FabricSatoriMod implements ModInitializer {
 
         UseBlockCallback.EVENT.register((player, level, hand, hit) ->
                 SatoriMahjong.onUseBlock(player, level, hand, hit.getBlockPos()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                SatoriMahjong.onPlayerLogout(handler.player));
+        ServerLifecycleEvents.SERVER_STOPPING.register(SatoriMahjong::onServerStopping);
         ServerLifecycleEvents.SERVER_STOPPED.register(SatoriMahjong::onServerStopped);
 
         PayloadTypeRegistry.playC2S().register(HostedPackets.Request.TYPE, HostedPackets.Request.CODEC);

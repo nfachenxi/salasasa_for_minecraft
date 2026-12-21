@@ -27,7 +27,7 @@ abstract class SeatPlayerSaveMixin {
                         player,
                         TableSeating.chair(seat.center(), seat.direction()),
                         TableSeating.outward(seat.direction()));
-        if (exit == null) return;
+        if (exit == null) exit = player.position();
         ListTag pos = new ListTag();
         pos.add(DoubleTag.valueOf(exit.x));
         pos.add(DoubleTag.valueOf(exit.y));

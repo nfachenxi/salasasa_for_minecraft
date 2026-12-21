@@ -1,0 +1,117 @@
+package cn.salasasa.local;
+
+import com.google.gson.JsonObject;
+import java.math.BigInteger;
+import java.util.*;
+
+/** Immutable rule-thread boundary. A null settlement means redeal this hand from its opening scores. */
+public record RoundCheckpoint(
+        String matchId, String preset, JsonObject options, BigInteger seed,
+        int round, int serial, int dealer, int honba, int sticks, int tick,
+        List<Seat> seats, List<Integer> teamRoundDifferences, int previousGold,
+        int withdrawalRevision, Settlement settlement) {
+    public record Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
+                       List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn) {
+        public Seat {
+            history = List.copyOf(history);
+            rounds = List.copyOf(rounds);
+        }
+
+        Seat withOwner(TablePlayer p, boolean withdrawn) {
+            return new Seat(p.id, p.uid, p.name, p.bot, original, score, bank, history, rounds, penalty, withdrawn);
+        }
+    }
+
+    public record Settlement(String outcome, int firstNextDealer, int lastWinner,
+                             List<Integer> winners, List<Integer> tenpai) {
+        public Settlement {
+            winners = List.copyOf(winners);
+            tenpai = List.copyOf(tenpai);
+        }
+    }
+
+    public RoundCheckpoint {
+        options = options.deepCopy();
+        seats = List.copyOf(seats);
+        teamRoundDifferences = List.copyOf(teamRoundDifferences);
+        int count = seats.size();
+        if (seats.stream().map(Seat::id).distinct().count() != count
+                || seats.stream().map(Seat::original).distinct().count() != seats.size()
+                || seats.stream().anyMatch(s -> s.original < 0 || s.original >= count))
+            throw new IllegalArgumentException("无效的存档座次");
+    }
+
+    @Override public JsonObject options() { return options.deepCopy(); }
+
+    static RoundCheckpoint capture(LocalMatch game, boolean settled) {
+        var seats = game.seats.stream().map(p -> new Seat(p.id, p.uid, p.name, p.bot, p.original,
+                p.score, p.bank, p.history, p.rounds, game.riichiFlow.resultPenalty(p),
+                game.withdrawn.contains(p))).toList();
+        var result = settled ? new Settlement(game.outcome, game.firstNextDealer, game.lastWinner,
+                game.roundWinners, game.tenpai) : null;
+        return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
+                game.dealer, game.honba, game.sticks, game.tick, seats, game.teamRoundDifferences,
+                game.wuhanFlow == null ? -1 : game.wuhanFlow.previousGold, game.withdrawalRevision, result);
+    }
+
+    static RoundCheckpoint confirmed(LocalMatch game, List<Integer> winners, int[] unpaid) {
+        var seats = new ArrayList<Seat>();
+        for (int i = 0; i < game.playerCount; i++) {
+            var p = game.seats.get(i);
+            int score = p.score + unpaid[i];
+            var history = new ArrayList<>(p.history);
+            var rounds = new ArrayList<>(p.rounds);
+            history.add(score - p.baseScore);
+            rounds.add(game.round);
+            seats.add(new Seat(p.id, p.uid, p.name, p.bot, p.original, score, p.bank, history, rounds,
+                    game.riichiFlow.resultPenalty(p), game.withdrawn.contains(p)));
+        }
+        var result = new Settlement("win", game.firstNextDealer, winners.getLast(), winners, game.tenpai);
+        return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
+                game.dealer, game.honba, game.sticks, game.tick, seats, game.teamRoundDifferences,
+                -1, game.withdrawalRevision, result);
+    }
+
+    // Changing a bot must never persist points, deposits or clocks from the middle of a hand.
+    RoundCheckpoint withOwners(LocalMatch game) {
+        var updated = new ArrayList<Seat>();
+        for (int i = 0; i < seats.size(); i++) {
+            var player = game.seats.get(i);
+            updated.add(seats.get(i).withOwner(player, game.withdrawn.contains(player)));
+        }
+        return new RoundCheckpoint(matchId, preset, options, seed, round, serial, dealer, honba, sticks,
+                tick, updated, teamRoundDifferences, previousGold, game.withdrawalRevision, settlement);
+    }
+
+    void restoreInto(LocalMatch game) {
+        game.round = round;
+        game.serial = serial;
+        game.dealer = dealer;
+        game.honba = honba;
+        game.sticks = sticks;
+        game.tick = tick;
+        game.teamRoundDifferences.addAll(teamRoundDifferences);
+        if (game.wuhanFlow != null) game.wuhanFlow.previousGold = previousGold;
+        game.withdrawalRevision = withdrawalRevision;
+        for (var seat : seats) {
+            var p = new TablePlayer(seat.id, seat.name, seat.uid, seat.bot, seat.score);
+            p.disconnected = p.bot < 0;
+            p.original = seat.original;
+            p.bank = seat.bank;
+            p.history.addAll(seat.history);
+            p.rounds.addAll(seat.rounds);
+            game.riichiFlow.restorePenalty(p, seat.penalty);
+            if (seat.withdrawn) game.withdrawn.add(p);
+            game.seats.add(p);
+            game.identities.put(p.id, p);
+        }
+        if (settlement != null) {
+            game.phase = LocalMatch.Phase.READY;
+            game.outcome = settlement.outcome;
+            game.firstNextDealer = settlement.firstNextDealer;
+            game.lastWinner = settlement.lastWinner;
+            game.roundWinners.addAll(settlement.winners);
+            game.tenpai.addAll(settlement.tenpai);
+        }
+    }
+}

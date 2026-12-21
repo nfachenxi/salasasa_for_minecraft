@@ -45,6 +45,7 @@ final class LocalTacticalClaims {
     private Move lead;
     private TablePlayer jingdiao;
     private long jingdiaoDeadline;
+    private Long pausedAt;
     private Stage stage;
     private int openingTick;
     private ScheduledFuture<?> callback;
@@ -74,6 +75,7 @@ final class LocalTacticalClaims {
         lead = null;
         jingdiao = null;
         jingdiaoDeadline = 0;
+        pausedAt = null;
         opening.clear();
         forced.clear();
         locked.clear();
@@ -81,7 +83,13 @@ final class LocalTacticalClaims {
         announced.clear();
     }
 
+    void pause(long now) {
+        if (pausedAt == null) pausedAt = now;
+    }
+
     void resumeAfterEmptyTable() {
+        if (pausedAt != null && jingdiao != null) jingdiaoDeadline += game.now() - pausedAt;
+        pausedAt = null;
         if (!waitingForOccupant) return;
         waitingForOccupant = false;
         schedule(0);
@@ -126,12 +134,8 @@ final class LocalTacticalClaims {
                         () -> {
                             callback = null;
                             if (stage == null || game.phase != LocalMatch.Phase.CLAIM) return;
-                            if (game.emptyTablePaused()) {
-                                waitingForOccupant = true;
-                                return;
-                            }
                             if (game.frozen()) {
-                                schedule(100);
+                                waitingForOccupant = true;
                                 return;
                             }
                             try {

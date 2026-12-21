@@ -19,7 +19,8 @@ final class WuhanTableFlow {
     private final Set<Integer> pushLiability = new HashSet<>();
     private final List<Set<Integer>> added = List.of(new HashSet<>(),new HashSet<>(),new HashSet<>(),new HashSet<>());
     private final List<JsonObject> bonusEvents = new ArrayList<>();
-    private int indicator, previousGold = -1;
+    private int indicator;
+    int previousGold = -1;
     private WuhanScoring.Indicator rule;
     private boolean sea;
 

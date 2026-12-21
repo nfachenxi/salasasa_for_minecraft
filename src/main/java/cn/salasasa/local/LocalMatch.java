@@ -38,7 +38,10 @@ final class LocalMatch {
         FINISHED
     }
 
-    final String id = UUID.randomUUID().toString(), rule, channel, preset;
+    final String id, rule, channel, preset;
+    final JsonObject options;
+    private RoundCheckpoint boundary;
+    Consumer<RoundCheckpoint> checkpoints = ignored -> {};
     final List<TablePlayer> seats = new ArrayList<>();
     final Map<UUID, TablePlayer> identities = new HashMap<>();
     final ScheduledThreadPoolExecutor loop;
@@ -127,6 +130,20 @@ final class LocalMatch {
             JsonObject options,
             LongSupplier nanoTime,
             boolean realClock) {
+        this(loop, output, preset, names, bots, options, nanoTime, realClock, null);
+    }
+
+    static LocalMatch restore(ScheduledThreadPoolExecutor loop, Consumer<JsonObject> output,
+                              RoundCheckpoint saved, LongSupplier nanoTime, boolean realClock) {
+        return new LocalMatch(loop, output, saved.preset(), Map.of(), Map.of(), saved.options(),
+                nanoTime, realClock, saved);
+    }
+
+    private LocalMatch(ScheduledThreadPoolExecutor loop, Consumer<JsonObject> output, String preset,
+                       Map<UUID, String> names, Map<UUID, Integer> bots, JsonObject options,
+                       LongSupplier nanoTime, boolean realClock, RoundCheckpoint saved) {
+        this.options = options.deepCopy();
+        this.id = saved == null ? UUID.randomUUID().toString() : saved.matchId();
         this.nanoTime = nanoTime;
         this.realClock = realClock;
         this.loop = loop;
@@ -135,7 +152,8 @@ final class LocalMatch {
         var spec = RuleCatalog.requirePreset(preset);
         if (!spec.hasLocalEngine()) throw new IllegalArgumentException("未知本地规则");
         playerCount = spec.seatCount();
-        if (names.size() != playerCount) throw new IllegalArgumentException("玩家人数与规则不匹配");
+        if ((saved == null ? names.size() : saved.seats().size()) != playerCount)
+            throw new IllegalArgumentException("玩家人数与规则不匹配");
         rule = spec.roomRule();
         gb = rule.equals("guobiao");
         riichi = rule.equals("riichi");
@@ -171,6 +189,12 @@ final class LocalMatch {
                     case "slow" -> 1500;
                     default -> 1000;
                 };
+        if (saved != null) {
+            seed = saved.seed();
+            boundary = saved;
+            saved.restoreInto(this);
+            return;
+        }
         String hex = str(config, "random_seed", "0").strip().replaceFirst("^(0x|0X)", "");
         seed =
                 hex.isEmpty() || hex.equals("0")
@@ -202,11 +226,24 @@ final class LocalMatch {
         JsonObject ids = new JsonObject();
         for (var p : seats) ids.addProperty(p.id.toString(), p.uid);
         output.accept(obj("event", "started", "game", id, "seats", ids));
-        beginRound();
+        // A settled hand needs no wall. On the first return use the normal advancement
+        // (including final standings) exactly once, without replaying payments.
+        if (phase != Phase.READY) beginRound();
+    }
+
+    private void publish(RoundCheckpoint checkpoint) {
+        boundary = checkpoint;
+        checkpoints.accept(checkpoint);
+    }
+
+    private void publishOwners() {
+        if (boundary != null && phase != Phase.FINISHED) publish(boundary.withOwners(this));
     }
 
     void beginRound() {
+        boolean redealing = wall == null && boundary != null && boundary.settlement() == null;
         clearWindow();
+        phase = null;
         settlements.clear();
         zhongyongDiscards.clear();
         sichuanHandsRevealed = false;
@@ -235,11 +272,13 @@ final class LocalMatch {
                         gb && flag(config, "use_flowers", true) || shanghaiFlow != null,
                         flag(config, "red_dora", true),
                         random);
-        for (var p : seats) p.reset(roundTime);
+        for (var p : seats) p.reset(redealing ? p.bank : roundTime);
+        var opening = RoundCheckpoint.capture(this, false);
         if (hongque) {
             output.accept(obj("event", "seating", "players", seats.stream().map(p -> p.id.toString()).toList()));
             openingHoldUntil = realClock ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(3850) : 0L;
             hongqueFlow.begin();
+            if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening);
             return;
         }
         if (wuhanFlow != null) {
@@ -283,6 +322,7 @@ final class LocalMatch {
         else if (zhongyong || hongzhongFlow != null || wuhanFlow != null) handWindow();
         else if (riichi || qingque) draw(turn, "deal_tile");
         else openingFlowers(0);
+        if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening);
     }
 
     JsonObject packet(String name, String key, JsonObject data) {
@@ -524,42 +564,38 @@ final class LocalMatch {
         return p;
     }
 
+    private static final long RECONNECT_NS = TimeUnit.SECONDS.toNanos(60);
+    private final Map<TablePlayer, Long> reconnectAt = new HashMap<>();
+    private final Set<TablePlayer> substitutes = new HashSet<>();
+    private ScheduledFuture<?> reconnectAlarm;
+
     void connection(UUID uuid, boolean online) {
         var p = human(uuid);
         if (phase == Phase.FINISHED) return;
-        boolean wasEmpty = emptyTablePaused();
-        boolean wasOnline = !p.disconnected;
-        boolean voteChanged = wasOnline != online && votePhase.endsWith("voting");
+        boolean changed = p.disconnected == online;
+        if (!changed && !online) return;
+        boolean wasFrozen = frozen();
         p.disconnected = !online;
         if (!online) updateHover(p, -1);
-        if (!online) {
-            // Casual mode allows players to freely leave and rejoin the table without ending the match.
-            if (!casual && seats.stream().allMatch(s -> s.bot >= 0 || s.disconnected)) {
-                end();
-                return;
-            }
+        else if (changed) {
+            p.hosted = false;
+            p.consecutiveTimeouts = 0;
         }
-        if (online) {
-            sendSnapshot(p);
-            if (!voteChanged && !votePhase.equals("idle")) send(p, votePacket());
+        if (online && phase == Phase.READY && wall == null) {
+            updateConnections(wasFrozen);
+            nextRound();
+            return;
         }
-        // A disconnected human without a cast ballot counts as agreeing. If the other voters
-        // are still pending, reconnecting restores this seat's outstanding vote.
-        if (voteChanged && !completeVoteIfUnanimous()) broadcast(votePacket());
-        var ask = asks.get(p);
-        if (ask != null) {
-            if (wasOnline != online) arm(p);
-            if (online) resendPendingAsk(p);
+        if (online) sendSnapshot(p);
+        if (changed) updateConnections(wasFrozen);
+        // A disconnected human without a cast ballot counts as agreeing.
+        if (changed && votePhase.endsWith("voting")) {
+            if (!completeVoteIfUnanimous()) broadcast(votePacket());
+        } else if (online && !votePhase.equals("idle")) send(p, votePacket());
+        if (online && asks.containsKey(p) && !(wasFrozen && !frozen())) {
+            if (changed) arm(p);
+            resendPendingAsk(p);
         }
-        // Ensure any bot with an active pending ask continues playing cleanly after a player leaves or rejoins.
-        for (var entry : asks.entrySet()) {
-            var actor = entry.getKey();
-            if (actor.bot >= 0) {
-                var alarm = alarms.get(actor);
-                if (alarm == null || alarm.isDone()) arm(actor);
-            }
-        }
-        updateEmptyTablePause(wasEmpty);
     }
 
     void vacateSeat(UUID humanId, UUID replacementId) {
@@ -581,7 +617,7 @@ final class LocalMatch {
         if (phase == Phase.FINISHED || botId == null) return;
         var p = identities.get(botId);
         if (p == null || p.bot < 0) return;
-        boolean wasEmpty = emptyTablePaused();
+        boolean wasFrozen = frozen();
         var alarm = alarms.remove(p);
         if (alarm != null) alarm.cancel(false);
         p.bot = -1;
@@ -597,8 +633,9 @@ final class LocalMatch {
                 "empty", true);
         for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update);
         emitWorldView();
-        updateEmptyTablePause(wasEmpty);
-        if (emptyTablePaused()) return;
+        updateConnections(wasFrozen);
+        publishOwners();
+        if (frozen()) return;
         if (phase == Phase.CLAIM && asks.containsKey(p) && !answers.containsKey(p)) {
             var pass = choices(asks.get(p)).contains("force_pass") ? "force_pass" : "pass";
             accept(p, obj("action", pass));
@@ -609,7 +646,7 @@ final class LocalMatch {
         if (phase == Phase.FINISHED || botId == null) return;
         var p = identities.get(oldId);
         if (p == null || p.bot >= 0 || !p.disconnected) return;
-        boolean wasEmpty = emptyTablePaused();
+        boolean wasFrozen = frozen();
         var alarm = alarms.remove(p);
         if (alarm != null) alarm.cancel(false);
         identities.remove(p.id);
@@ -636,12 +673,13 @@ final class LocalMatch {
             arm(p);
         }
         emitWorldView();
-        updateEmptyTablePause(wasEmpty);
+        updateConnections(wasFrozen);
+        publishOwners();
     }
 
     void humanTakeOver(UUID oldId, UUID humanId, String humanName) {
         if (phase == Phase.FINISHED || humanId == null) return;
-        boolean wasEmpty = emptyTablePaused();
+        boolean wasFrozen = frozen();
         var p = oldId != null ? identities.get(oldId) : null;
         if (p == null) {
             for (var s : seats) {
@@ -669,7 +707,8 @@ final class LocalMatch {
         }
         for (var s : seats) if (s != p && s.bot < 0 && !s.disconnected) sendSnapshot(s);
         emitWorldView();
-        updateEmptyTablePause(wasEmpty);
+        updateConnections(wasFrozen);
+        publishOwners();
     }
 
     void clearWindow() {
@@ -680,6 +719,7 @@ final class LocalMatch {
         asks.clear();
         answers.clear();
         deadlines.clear();
+        frozenClocks.clear();
     }
 
     void window(Phase next) {
@@ -735,8 +775,8 @@ final class LocalMatch {
             retry.add("local_hand_layout", p.handLayout());
         }
         long now = nanoTime.getAsLong();
-        long left = frozenClocks.getOrDefault(p, Math.max(0,
-                TimeUnit.NANOSECONDS.toMillis(deadlines.getOrDefault(p, now) - now)));
+        long left = TimeUnit.NANOSECONDS.toMillis(frozenClocks.getOrDefault(p,
+                Math.max(0, deadlines.getOrDefault(p, now) - now)));
         var alarm = alarms.get(p);
         if (p.hosted && alarm != null && !frozen())
             left = Math.min(left, Math.max(0, alarm.getDelay(TimeUnit.MILLISECONDS)));
@@ -746,48 +786,111 @@ final class LocalMatch {
         send(p, askPacket(p, retry));
     }
 
-    boolean emptyTablePaused() {
-        return casual && seats.stream().allMatch(p -> p.bot < 0 && p.disconnected);
+    private static boolean humanSeat(TablePlayer p) {
+        // A removed bot leaves an unowned placeholder, not a human waiting to return.
+        return p.bot < 0 && !p.name.isEmpty();
     }
 
-    private void updateEmptyTablePause(boolean wasEmpty) {
-        boolean empty = emptyTablePaused();
-        if (empty == wasEmpty) return;
-        if (empty) {
-            for (var alarm : alarms.values()) alarm.cancel(false);
-            alarms.clear();
-            deadlines.clear();
-            return;
+    boolean emptyTablePaused() {
+        return seats.stream().noneMatch(p -> humanSeat(p) && !p.disconnected)
+                && (seats.stream().anyMatch(LocalMatch::humanSeat) || seats.stream().noneMatch(p -> p.bot >= 0));
+    }
+
+    private void updateConnections(boolean wasFrozen) {
+        if (reconnectAlarm != null) reconnectAlarm.cancel(false);
+        reconnectAlarm = null;
+        long now = now();
+        if (emptyTablePaused()) {
+            reconnectAt.clear();
+            substitutes.clear();
+        } else {
+            for (var p : seats) {
+                if (!humanSeat(p) || !p.disconnected) {
+                    reconnectAt.remove(p);
+                    substitutes.remove(p);
+                } else if (!substitutes.contains(p)) {
+                    long until = reconnectAt.computeIfAbsent(p, ignored -> now + RECONNECT_NS);
+                    if (until - now <= 0) {
+                        reconnectAt.remove(p);
+                        substitutes.add(p);
+                        notice(p.name + " 未在 60 秒内回座，暂由电脑代打，回座即可接管。");
+                    }
+                }
+            }
+            if (!reconnectAt.isEmpty()) {
+                long delay = reconnectAt.values().stream().mapToLong(t -> t - now).min().orElseThrow();
+                reconnectAlarm = loop.schedule(() -> updateConnections(true), delay, TimeUnit.NANOSECONDS);
+                notice("牌桌暂停，等待玩家回座。距下一位玩家转为电脑代打还有 "
+                        + Math.ceilDiv(delay, TimeUnit.SECONDS.toNanos(1)) + " 秒。");
+            }
         }
-        for (var player : asks.keySet()) if (!alarms.containsKey(player)) arm(player);
+        if (!wasFrozen && frozen()) freezeClocks();
+        if (wasFrozen && !frozen()) {
+            notice("牌局继续。");
+            resumeClocks();
+        }
+    }
+
+    private void notice(String message) {
+        output.accept(obj("event", "connection", "message", message));
+    }
+
+    private void freezeClocks() {
+        long now = now();
+        for (var p : asks.keySet()) {
+            Long deadline = deadlines.get(p);
+            if (deadline != null) frozenClocks.put(p, Math.max(0, deadline - now));
+        }
+        for (var alarm : alarms.values()) alarm.cancel(false);
+        alarms.clear();
+        deadlines.clear();
+        tacticalClaims.pause(now);
+    }
+
+    private void resumeClocks() {
+        if (frozen()) return;
+        for (var p : asks.keySet()) {
+            arm(p);
+            if (p.bot < 0 && !p.disconnected) resendPendingAsk(p);
+        }
+        frozenClocks.clear();
         tacticalClaims.resumeAfterEmptyTable();
         Runnable exchangeStep = pendingExchangeStep;
         pendingExchangeStep = null;
         if (exchangeStep != null) exchangeStep.run();
     }
 
-    boolean frozen() {
-        return emptyTablePaused() || Set.of("paused", "resume_voting", "resume_countdown", "end_countdown")
-                        .contains(votePhase)
-                || votePhase.equals("rejected") && voteKind.equals("resume");
+    private boolean saving;
+
+    void suspendForSave() {
+        saving = true;
+        voteGeneration++;
+        if (reconnectAlarm != null) reconnectAlarm.cancel(false);
+        clearWindow();
     }
 
+    boolean frozen() {
+        return saving || emptyTablePaused() || !reconnectAt.isEmpty()
+                || Set.of("paused", "resume_voting", "resume_countdown", "end_countdown").contains(votePhase)
+                || votePhase.equals("rejected") && voteKind.equals("resume");
+    }
     long now() { return nanoTime.getAsLong(); }
 
     void arm(TablePlayer p) {
         var old = alarms.remove(p);
         if (old != null) old.cancel(false);
         if (frozen()) return;
-        // Casual mode has no time limit and pauses cleanly when a human leaves their seat.
-        if (p.bot < 0 && !p.name.isEmpty() && !p.hosted
-                && (casual || untimed && !p.disconnected)) return;
+        if (untimed && humanSeat(p) && !p.hosted && !p.disconnected) {
+            deadlines.remove(p);
+            return;
+        }
         boolean recheck = asks.get(p) != null && flag(asks.get(p), "is_tactical_recheck", false);
         long ms = p.bot >= 0 ? delay : Math.max(300, (p.bank + stepTime) * 1000L);
         if (recheck) ms = p.bot >= 0 ? Math.min(delay, tacticalClaims.graceSeconds() * 1000L)
                 : tacticalClaims.graceSeconds() * 1000L;
         long now = nanoTime.getAsLong();
-        Long frozenMs = frozenClocks.remove(p);
-        long deadline = frozenMs != null ? now + TimeUnit.MILLISECONDS.toNanos(frozenMs)
+        Long frozenNs = frozenClocks.remove(p);
+        long deadline = frozenNs != null ? now + frozenNs
                 : deadlines.getOrDefault(p, now + TimeUnit.MILLISECONDS.toNanos(ms));
         // The decision's deadline belongs to the window. Offline/hosted play schedules an
         // earlier automatic move without replacing the deadline the returning player owns.
@@ -800,7 +903,9 @@ final class LocalMatch {
             waitNs = Math.max(waitNs, hongqueFlow.nextBotCall() - now);
             waitNs += TimeUnit.MILLISECONDS.toNanos(num(asks.get(p), "bot_claim_order", 0));
         }
-        if (p.disconnected || p.hosted) waitNs = Math.min(waitNs, TimeUnit.MILLISECONDS.toNanos(50));
+        if (substitutes.contains(p)) waitNs = TimeUnit.MILLISECONDS.toNanos(50);
+        else if (p.hosted || p.bot < 0 && p.name.isEmpty())
+            waitNs = Math.min(waitNs, TimeUnit.MILLISECONDS.toNanos(50));
         boolean graceTimedOut =
                 recheck
                         && (p.bot >= 0
@@ -898,6 +1003,7 @@ final class LocalMatch {
         if (type.equals("gamestate/unlimited_end") && unlimited() && phase != Phase.READY) {
             if (flag(msg, "withdrawn", false) ? withdrawn.add(p) : withdrawn.remove(p)) {
                 withdrawalRevision++;
+                publishOwners();
                 broadcast(obj("type", "gamestate/unlimited_update", "gamestate_id", id,
                         "unlimited_info", unlimitedInfo()));
             }
@@ -1660,7 +1766,7 @@ final class LocalMatch {
         int revision = tick;
         loop.schedule(() -> {
             if (phase != Phase.EXCHANGE_ANIMATION || tick != revision) return;
-            if (emptyTablePaused()) pendingExchangeStep = step;
+            if (frozen()) pendingExchangeStep = step;
             else step.run();
         }, milliseconds, TimeUnit.MILLISECONDS);
     }
@@ -2359,6 +2465,27 @@ final class LocalMatch {
         return true;
     }
 
+    private int[] stagedPayments(int i, int from, JsonObject evaluation, boolean first) {
+        if (shanghaiFlow != null)
+            return ShanghaiScoring.payments(i, num(evaluation, "base", 0), from,
+                    shanghaiFlow.partners(i), from >= 0 && seats.get(from).riichi);
+        return ints(Riichi.payments(evaluation, i, from, 0, first ? honba : 0,
+                first ? sticks : 0, config)).stream().mapToInt(v -> v).toArray();
+    }
+
+    // Simultaneous wins are confirmed together but shown one panel at a time.
+    // Project the unpaid panels into the saved copy only, leaving live payments paced by ready.
+    private void checkpointMultipleWins(List<TablePlayer> confirmed, int tile, int from) {
+        if (confirmed.size() < 2 || phase != Phase.READY) return;
+        int[] unpaid = new int[playerCount];
+        for (var winner : confirmed.subList(1, confirmed.size())) {
+            var evaluation = LocalScoring.score(rule, context(winner, tile, false));
+            int[] delta = stagedPayments(seats.indexOf(winner), from, evaluation, false);
+            for (int i = 0; i < playerCount; i++) unpaid[i] += delta[i];
+        }
+        publish(RoundCheckpoint.confirmed(this, confirmed.stream().map(seats::indexOf).toList(), unpaid));
+    }
+
     void win(List<TablePlayer> winners, int tile, int from) {
         if (xueliu) {
             xueliuWin(winners, tile, from);
@@ -2395,6 +2522,7 @@ final class LocalMatch {
             classicalFlow.settle(winner, tile, from, evaluation);
             return;
         }
+        var confirmed = winners;
         if (riichi) winners = riichiFlow.firstStage(winners, tile, from);
         if (shanghaiFlow != null) winners = shanghaiFlow.firstSettlement(winners, tile, from);
         boolean[] won = alreadyWon();
@@ -2463,34 +2591,14 @@ final class LocalMatch {
             boolean first = n == 0 && (!riichi || !riichiFlow.previousStagePaid());
             int fan = num(evaluation, "fan", 0), usedSticks = first ? sticks : 0;
             int[] deltas =
-                    shanghaiFlow != null
-                            ? ShanghaiScoring.payments(i, num(evaluation, "base", 0), from,
-                                    shanghaiFlow.partners(i), from >= 0 && seats.get(from).riichi)
+                    shanghaiFlow != null || riichi
+                            ? stagedPayments(i, from, evaluation, first)
                             : zhongyong
                             ? ZhongyongScoring.payments(i, fan, zhongyongPayer(i, tile, from))
                             : gb
                             ? Guobiao.payments(i, from, fan)
                             : qingque ? qingquePayments(i, from, num(evaluation, "base", 0))
-                            : riichi
-                                    ? ints(
-                                                    Riichi.payments(
-                                                            evaluation,
-                                                            i,
-                                                            from,
-                                                            0,
-                                                            first ? honba : 0,
-                                                            usedSticks,
-                                                            config))
-                                            .stream()
-                                            .mapToInt(v -> v)
-                                            .toArray()
-                                    : SichuanSettlement.payWin(
-                                            i,
-                                            from,
-                                            num(evaluation, "base", 1),
-                                            self,
-                                            exchange,
-                                            won);
+                            : SichuanSettlement.payWin(i, from, num(evaluation, "base", 1), self, exchange, won);
             if (doubles) deltas = SichuanSettlement.excludePartner(deltas, i);
             if (riichi) sticks = 0;
             boolean defer = sichuan;
@@ -2570,9 +2678,13 @@ final class LocalMatch {
             }
             result(data, defer && self ? p : null);
         }
-        if (riichi && riichiFlow.waitForNextWinner()) return;
+        if (riichi && riichiFlow.waitForNextWinner()) {
+            checkpointMultipleWins(confirmed, tile, from);
+            return;
+        }
         if (shanghaiFlow != null && shanghaiFlow.hasPendingWinners()) {
             if (phase != Phase.FINISHED) beginReady();
+            checkpointMultipleWins(confirmed, tile, from);
             return;
         }
         pendingNuki = false;
@@ -2827,7 +2939,10 @@ final class LocalMatch {
             p.rounds.add(round);
         }
         if (phase == Phase.FINISHED) return;
+        // Interim result pages (e.g. a wrong win followed by continued play)
+        // are not round boundaries. Only completed hands reach finishRound.
         beginReady(present);
+        if (phase == Phase.READY) publish(RoundCheckpoint.capture(this, true));
     }
 
     private void settleXueliuWall() {
@@ -3069,8 +3184,8 @@ final class LocalMatch {
         if (phase == Phase.FINISHED) return;
         clearWindow();
         phase = Phase.FINISHED;
-        // Acknowledgements pace result screens; votes and the last disconnect cannot
-        // cancel wins that the arbiter has already confirmed.
+        if (reconnectAlarm != null) reconnectAlarm.cancel(false);
+        // Acknowledgements pace result screens. Closing must settle every confirmed win.
         if (riichi) riichiFlow.settleConfirmedWins();
         if (shanghaiFlow != null) while (shanghaiFlow.presentNextWinner()) { /* Apply confirmed payments. */ }
         if (sichuan) settleDeferred(true);
@@ -3131,6 +3246,7 @@ final class LocalMatch {
                         "game_end",
                         "game_end_info",
                         obj("player_final_data", standings, "master_seed", seed.toString())));
+        publish(null);
         long drain = claimDelivery.drainDelay();
         if (drain == 0) output.accept(obj("event", "ended", "game", id));
         else
@@ -3220,13 +3336,7 @@ final class LocalMatch {
 
     void resumePlay() {
         votePhase("idle", 0, null);
-        for (var seat : asks.keySet()) {
-            arm(seat);
-            // Only unanswered windows are present in asks. Restore the owner's prompt and clock
-            // if an input sent as the pause took effect consumed its previous client-side copy.
-            if (seat.bot < 0 && !seat.disconnected) resendPendingAsk(seat);
-        }
-        frozenClocks.clear();
+        resumeClocks();
     }
 
     void rejectVote() {
@@ -3286,12 +3396,8 @@ final class LocalMatch {
             return false;
         cooldown.keySet().removeIf(key -> key.kind.equals(voteKind));
         if (voteKind.equals("pause")) {
-            long now = nanoTime.getAsLong();
-            for (var e : deadlines.entrySet())
-                frozenClocks.put(
-                        e.getKey(), Math.max(1, TimeUnit.NANOSECONDS.toMillis(e.getValue() - now)));
-            for (var f : alarms.values()) f.cancel(false);
-            pauseDeadline = now + TimeUnit.SECONDS.toNanos(1000);
+            if (!frozen()) freezeClocks();
+            pauseDeadline = now() + TimeUnit.SECONDS.toNanos(1000);
             votePhase("paused", 1000, this::resumePlay);
         } else if (voteKind.equals("resume")) votePhase("resume_countdown", 5, this::resumePlay);
         else votePhase("end_countdown", 5, this::end);

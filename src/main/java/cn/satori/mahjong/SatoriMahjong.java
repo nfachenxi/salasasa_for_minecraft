@@ -113,6 +113,14 @@ public final class SatoriMahjong {
         return InteractionResult.PASS;
     }
 
+    public static void onPlayerLogout(ServerPlayer player) {
+        TableSession.logout(player);
+    }
+
+    public static void onServerStopping(MinecraftServer server) {
+        TableSession.prepareForSave(server);
+    }
+
     public static void onServerStopped(MinecraftServer server) {
         TableSession.stop(server);
     }

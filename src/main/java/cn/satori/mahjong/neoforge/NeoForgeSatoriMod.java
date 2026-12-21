@@ -21,7 +21,9 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -71,6 +73,8 @@ public final class NeoForgeSatoriMod {
         modBus.addListener(NeoForgeSatoriMod::onBuildCreativeTab);
 
         NeoForge.EVENT_BUS.addListener(NeoForgeSatoriMod::onRightClickBlock);
+        NeoForge.EVENT_BUS.addListener(NeoForgeSatoriMod::onPlayerLogout);
+        NeoForge.EVENT_BUS.addListener(NeoForgeSatoriMod::onServerStopping);
         NeoForge.EVENT_BUS.addListener(NeoForgeSatoriMod::onServerStopped);
     }
 
@@ -108,6 +112,14 @@ public final class NeoForgeSatoriMod {
             event.setCancellationResult(res);
             event.setCanceled(true);
         }
+    }
+
+    private static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) SatoriMahjong.onPlayerLogout(player);
+    }
+
+    private static void onServerStopping(ServerStoppingEvent event) {
+        SatoriMahjong.onServerStopping(event.getServer());
     }
 
     private static void onServerStopped(ServerStoppedEvent event) {

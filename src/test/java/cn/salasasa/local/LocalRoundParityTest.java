@@ -243,7 +243,7 @@ class LocalRoundParityTest {
         events.clear();
         g.connection(c.id,true); // Rejoining while the fourth seat is pending revokes the default vote.
         assertEquals("voting",g.votePhase);
-        var updates=events.stream().filter(e->e.getAsJsonObject("packet").has("vote_info")).toList();
+        var updates=events.stream().filter(e->e.has("packet") && e.getAsJsonObject("packet").has("vote_info")).toList();
         assertEquals(4,updates.size());
         var state=updates.getFirst().getAsJsonObject("packet").getAsJsonObject("vote_info");
         assertEquals(2,num(state,"agree",-1));
@@ -265,7 +265,7 @@ class LocalRoundParityTest {
     }
 
     @Test
-    void aRefusalSurvivesLeavingAndTheFinalDisconnectEndsTheMatchOnlyOnce() {
+    void aRefusalSurvivesLeavingAndTheFinalDisconnectOnlyPausesTheMatch() {
         var g=table("beginner",obj("use_flowers",false));
         var a=g.seats.get(0);var b=g.seats.get(1);
         g.action(a.id,cn.salasasa.platform.SalasasaProtocol.vote(g.id,"pause"));
@@ -275,11 +275,12 @@ class LocalRoundParityTest {
         var votes=g.votePacket().getAsJsonObject("vote_info").getAsJsonObject("votes");
         assertEquals("refuse",str(votes,"1",""));
         for(var p:g.seats)if(!p.disconnected)g.connection(p.id,false);
-        assertEquals(LocalMatch.Phase.FINISHED,g.phase);
-        assertEquals(1,events.stream().filter(e->str(e,"event","").equals("ended")).count());
+        assertTrue(g.emptyTablePaused());
+        assertEquals(0,events.stream().filter(e->str(e,"event","").equals("ended")).count());
         events.clear();
         g.connection(b.id,true);
-        assertTrue(events.isEmpty());
+        assertEquals("rejected", g.votePhase);
+        assertTrue(events.stream().anyMatch(e -> e.has("packet") && e.getAsJsonObject("packet").has("game_info")));
     }
 
     @Test
@@ -443,8 +444,12 @@ class LocalRoundParityTest {
             winner.missing=3;winner.drawn=true;game.turn=0;
             game.win(List.of(winner),19,-1);
             assertEquals(0,winner.score);
-            if(disconnect)for(var p:game.seats)game.connection(p.id,false);
-            else game.end();
+            if (disconnect) {
+                for (var p : game.seats) game.connection(p.id, false);
+                assertTrue(game.emptyTablePaused());
+                assertEquals(0, winner.score);
+            }
+            game.end();
             int paid=winner.score;
             assertTrue(paid>0);
             assertEquals(0,game.seats.stream().mapToInt(p->p.score).sum());

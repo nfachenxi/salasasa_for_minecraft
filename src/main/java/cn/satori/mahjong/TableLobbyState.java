@@ -7,6 +7,7 @@ final class TableLobbyState {
     private boolean created;
 
     boolean created() { return created; }
+    void restore(boolean saved) { created = saved; }
     boolean canTransferHost(UUID actor, UUID owner, UUID target, Collection<UUID> riders,
                             long expectedRevision, long currentRevision) {
         return expectedRevision == currentRevision && actor.equals(owner) && !actor.equals(target)

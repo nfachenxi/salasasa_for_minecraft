@@ -145,7 +145,11 @@ class LocalHostAccessTest {
             host.action(actor, cut);
             until(q, e -> str(e, "event", "").equals("rejected"));
             for (UUID p : players.keySet()) host.disconnect(p);
-            until(q, e -> str(e, "event", "").equals("ended"));
+            host.resume(actor);
+            var back = until(q, e -> str(e, "player", "").equals(actor.toString())
+                    && e.has("packet") && e.getAsJsonObject("packet").has("game_info"));
+            assertEquals(id, str(back.getAsJsonObject("packet").getAsJsonObject("game_info"), "gamestate_id", ""));
+            assertEquals(id, host.prepareForSave().matchId());
         }
     }
 

@@ -1,6 +1,7 @@
 package cn.satori.mahjong;
 
 import cn.salasasa.local.LocalRulesHost;
+import cn.salasasa.local.RoundCheckpoint;
 import cn.salasasa.platform.LobbyRules;
 import cn.salasasa.platform.RuleCatalog;
 import cn.satori.mahjong.protocol.TableOrientation;
@@ -20,7 +21,11 @@ public final class TableSession implements AutoCloseable {
     private static final Set<String> PRESETS = RuleCatalog.presetIds();
     private final TableBlockEntity table;
     private final Set<UUID> ready = new HashSet<>();
-    private record Bot(UUID id, int kind) {
+    private final Set<UUID> vacant = new HashSet<>();
+    private final Set<ServerPlayer> departing = new HashSet<>();
+    private boolean stopping;
+    private boolean restoring;
+    record Bot(UUID id, int kind) {
         String name() {
             return switch (kind) {
                 case 0 -> "摸切罗伯特";
@@ -71,6 +76,8 @@ public final class TableSession implements AutoCloseable {
                     found.put(seat.direction(), p);
             }
         }
+        departing.retainAll(found.values());
+        found.values().removeAll(departing);
         return found;
     }
 
@@ -83,11 +90,47 @@ public final class TableSession implements AutoCloseable {
     }
 
     public boolean isOpenMatchSeat(int chair) {
-        return engine != null && matchSeats.containsValue(chair)
+        return engine != null && vacant.stream().anyMatch(id -> Objects.equals(matchSeats.get(id), chair))
                 && !bots.containsKey(chair) && !seated().containsKey(chair);
     }
 
+    private boolean pending() {
+        return engine == null && !table.pendingMatchSnapshot().isEmpty();
+    }
+
+    private boolean restoreIfNeeded(ServerPlayer player, int chair) {
+        if (!pending()) return true;
+        TableSnapshot snapshot;
+        try {
+            snapshot = TableSnapshot.decode(table.pendingMatchSnapshot());
+        } catch (RuntimeException invalid) {
+            error(player, "残局存档无法读取，已保留原存档。");
+            return false;
+        }
+        if (!snapshot.owns(player.getUUID(), chair)) {
+            error(player, snapshot.matchSeats().containsKey(player.getUUID())
+                    ? "请右键自己原来的座位" : "此桌有未完成的牌局，座位已为原玩家保留。");
+            return false;
+        }
+        matchSeats.putAll(snapshot.matchSeats());
+        originalMatchSeats.addAll(snapshot.originalMatchSeats());
+        bots.putAll(snapshot.bots());
+        for (var s : snapshot.round().seats()) if (s.bot() < 0 && s.name().isEmpty()) vacant.add(s.id());
+        host = snapshot.host();
+        preset = snapshot.round().preset();
+        options = snapshot.options();
+        physicalChairs = snapshot.physicalChairs();
+        sceneChairOffset = snapshot.sceneChairOffset();
+        lobby.restore(snapshot.lobbyCreated());
+        retainChunk();
+        restoring = true;
+        engine = createHost(((ServerLevel) table.getLevel()).getServer(), ++generation);
+        engine.restore(snapshot.round());
+        return true;
+    }
+
     public boolean allowsSeat(ServerPlayer p, int seat) {
+        if (stopping || !restoreIfNeeded(p, seat)) return false;
         if (launching && !Objects.equals(matchSeats.get(p.getUUID()), seat)) return false;
         var occupant = seated().get(seat);
         if (engine == null && lobby.created() && occupant == null && !bots.containsKey(seat)
@@ -96,24 +139,12 @@ public final class TableSession implements AutoCloseable {
             return false;
         }
         if (engine != null && !Objects.equals(matchSeats.get(p.getUUID()), seat)) {
-            if (!bots.containsKey(seat) && occupant == null) {
-                if (matchSeats.containsKey(p.getUUID())) {
-                    error(p, "请右键自己原来的座位");
-                    return false;
-                }
-                UUID oldId = null;
-                for (var entry : matchSeats.entrySet()) {
-                    if (entry.getValue() == seat) {
-                        oldId = entry.getKey();
-                        break;
-                    }
-                }
-                if (oldId != null) {
-                    replaceMatchSeat(oldId, p.getUUID(), seat);
-                    engine.humanTakeOver(oldId, p.getUUID(), SatoriMahjong.profileName(p));
-                    return true;
-                }
+            if (matchSeats.containsKey(p.getUUID())) {
+                error(p, "请右键自己原来的座位");
+                return false;
             }
+            if (isOpenMatchSeat(seat)) return true;
+            error(p, "此座位已为原玩家保留。");
             return false;
         }
         if (bots.containsKey(seat)) {
@@ -124,6 +155,15 @@ public final class TableSession implements AutoCloseable {
     }
 
     public void open(ServerPlayer p) {
+        if (stopping || !(p.getVehicle() instanceof TableSeatEntity mount)
+                || !mount.center().equals(table.getBlockPos()) || !restoreIfNeeded(p, mount.direction())) return;
+        if (engine != null && !matchSeats.containsKey(p.getUUID())) {
+            UUID old = vacant.stream().filter(id -> Objects.equals(matchSeats.get(id), mount.direction()))
+                    .findFirst().orElse(null);
+            if (old == null) return;
+            replaceMatchSeat(old, p.getUUID(), mount.direction());
+            engine.humanTakeOver(old, p.getUUID(), SatoriMahjong.profileName(p));
+        }
         refresh();
         send(p, "seat", state(p), true);
         if (engine != null && matchSeats.containsKey(p.getUUID())) engine.resume(p.getUUID());
@@ -209,7 +249,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     boolean localPlaying() {
-        return engine != null || launching;
+        return engine != null || launching || pending();
     }
 
     boolean requestHandReveal(ServerPlayer requester, int chair) {
@@ -387,7 +427,7 @@ public final class TableSession implements AutoCloseable {
             } else if (id == null && !launching) {
                 if (bots.containsKey(chair)) {
                     action = TableStatus.REMOVE;
-                } else if (total < capacity && (engine == null || matchSeats.containsValue(chair))) {
+                } else if (total < capacity && (engine == null || isOpenMatchSeat(chair))) {
                     action = TableStatus.EMPTY;
                 }
             }
@@ -398,6 +438,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     public void refresh() {
+        if (stopping || pending()) return;
         removals.entrySet().removeIf(e -> e.getValue().until <= System.nanoTime());
         if (revealRequests.entrySet().removeIf(e -> e.getValue().until <= System.nanoTime())) updateLabel();
         syncNearbyWorldView();
@@ -405,9 +446,7 @@ public final class TableSession implements AutoCloseable {
         var ids = new TreeMap<Integer, UUID>();
         live.forEach((seat, p) -> ids.put(seat, p.getUUID()));
         if (engine != null) syncBots();
-        if (last.equals(ids) && (ids.isEmpty() || (host != null && ids.containsValue(host)))) {
-            // A world save can retain a visual marker, but active sessions never survive a server
-            // restart.
+        if (last.equals(ids) && (engine != null || ids.isEmpty() || (host != null && ids.containsValue(host)))) {
             if (engine == null
                     && !launching
                     && !table.gameId().isEmpty()) marker("");
@@ -424,7 +463,7 @@ public final class TableSession implements AutoCloseable {
         last = ids;
         rosterRevision++;
         ready.clear();
-        if (!ids.containsValue(host)) host = arrival.stream().findFirst().orElse(null);
+        if (engine == null && !ids.containsValue(host)) host = arrival.stream().findFirst().orElse(null);
         if (ids.isEmpty()
                 && engine == null
                 && !launching) {
@@ -604,6 +643,37 @@ public final class TableSession implements AutoCloseable {
         broadcast();
     }
 
+    private LocalRulesHost createHost(MinecraftServer server, int epoch) {
+        return new LocalRulesHost(e -> server.execute(() -> {
+            if (generation == epoch && !stopping) event(server, e);
+        }), round -> server.execute(() -> {
+            if (generation == epoch && !stopping) persist(round);
+        }));
+    }
+
+    private void persist(RoundCheckpoint round) {
+        if (round == null) {
+            table.clearMatch();
+            return;
+        }
+        // An ownership change may be queued behind this boundary. The rules mailbox
+        // republishes the boundary with the updated owners once it processes that change.
+        for (var s : round.seats()) {
+            Integer chair = matchSeats.get(s.id());
+            if (chair == null || !Objects.equals(bots.get(chair), s.bot() < 0 ? null : new Bot(s.id(), s.bot())))
+                return;
+        }
+        if (stopping) {
+            // A final seating callback may still be queued on the server thread.
+            var order = new JsonArray();
+            round.seats().forEach(s -> order.add(s.id().toString()));
+            alignPhysicalSeats(order);
+        }
+        table.checkpoint(new TableSnapshot(round, host, matchSeats, originalMatchSeats, bots,
+                physicalChairs, sceneChairOffset, lobby.created(), options));
+        restoring = false;
+    }
+
     private void start(Map<Integer, ServerPlayer> live) throws Exception {
         if (!canStart(live)) return;
         var names = new LinkedHashMap<UUID, String>();
@@ -639,14 +709,7 @@ public final class TableSession implements AutoCloseable {
                         () -> {
                             LocalRulesHost prepared = null;
                             try {
-                                prepared =
-                                        LocalRulesHost.open(
-                                                e ->
-                                                        server.execute(
-                                                                () -> {
-                                                                    if (generation == epoch)
-                                                                        event(server, e);
-                                                                }));
+                                prepared = createHost(server, epoch);
                                 var worker = prepared;
                                 if (!server.isRunning()) {
                                     worker.close();
@@ -834,8 +897,16 @@ public final class TableSession implements AutoCloseable {
                     send(p, "game", packet, false);
                 }
             }
+            case "connection" -> {
+                var message = Component.literal(e.get("message").getAsString());
+                for (var p : seated().values()) p.sendSystemMessage(message);
+            }
             case "ended", "failed" -> {
                 for (var p : seated().values()) send(p, "notice", e, false);
+                if (restoring && "failed".equals(e.get("event").getAsString())) {
+                    unload();
+                    return;
+                }
                 close();
                 refresh();
             }
@@ -889,7 +960,7 @@ public final class TableSession implements AutoCloseable {
 
     private boolean canEditOutsideChair(ServerPlayer p, int chair) {
         if (p == null || p.isPassenger() || p.level() != table.getLevel() || chair < 0 || chair >= 4
-                || launching) return false;
+                || launching || pending() || stopping) return false;
         var center = table.getBlockPos();
         var chairPos = TableSeating.chair(center, chair);
         return p.distanceToSqr(SatoriMahjong.blockCenter(chairPos)) <= 36 && p.level().mayInteract(p, center)
@@ -927,7 +998,10 @@ public final class TableSession implements AutoCloseable {
         var removed = bots.remove(chair);
         if (removed == null) return;
         rosterRevision++;
-        if (engine != null) engine.kickBot(removed.id());
+        if (engine != null) {
+            vacant.add(removed.id());
+            engine.kickBot(removed.id());
+        }
         syncBots();
         broadcast();
         if (actor != null) {
@@ -942,6 +1016,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     private void replaceMatchSeat(UUID oldId, UUID newId, int chair) {
+        vacant.remove(oldId);
         matchSeats.remove(oldId);
         matchSeats.put(newId, chair);
         int index = originalMatchSeats.indexOf(oldId);
@@ -962,28 +1037,57 @@ public final class TableSession implements AutoCloseable {
         broadcast();
     }
 
-    public static void stop(MinecraftServer server) {
-        for (var t : List.copyOf(RUNNING))
-            if (t.table.getLevel() instanceof ServerLevel l && l.getServer() == server) t.close();
+    public static void logout(ServerPlayer player) {
+        // Both loaders can report logout before vanilla detaches the passenger.
+        if (player.getVehicle() instanceof TableSeatEntity seat
+                && player.level().getBlockEntity(seat.center()) instanceof TableBlockEntity table) {
+            table.session.departing.add(player);
+            table.session.refresh();
+        }
+        for (var session : List.copyOf(RUNNING)) {
+            if (session.table.getLevel() == player.level() && session.last.containsValue(player.getUUID())) {
+                session.departing.add(player);
+                session.refresh();
+            }
+        }
     }
 
-    @Override
-    public void close() {
+    public static void prepareForSave(MinecraftServer server) {
+        for (var session : List.copyOf(RUNNING)) {
+            if (!(session.table.getLevel() instanceof ServerLevel level) || level.getServer() != server) continue;
+            session.stopping = true;
+            session.generation++;
+            if (session.engine != null) session.persist(session.engine.prepareForSave());
+        }
+    }
+
+    public static void stop(MinecraftServer server) {
+        for (var session : List.copyOf(RUNNING)) {
+            if (!(session.table.getLevel() instanceof ServerLevel level) || level.getServer() != server) continue;
+            RUNNING.remove(session);
+            session.unload();
+        }
+    }
+
+    /** Chunk unload and server shutdown release runtime resources only. */
+    void unload() {
         generation++;
         launching = false;
+        restoring = false;
         var old = engine;
         engine = null;
+        if (old != null) old.close();
         releaseChunk();
-        clearNearbyWorldView();
+        nearbyViewVersions.clear();
+        lastWorldView = null;
         removals.clear();
-        table.updateChairs(0, new String[]{"", "", "", ""});
         revealRequests.clear();
         nextRevealRequest = 0;
         lobby.clear();
-        table.label("");
-        table.setBotSeats(0);
         ready.clear();
         bots.clear();
+        vacant.clear();
+        departing.clear();
         matchSeats.clear();
         originalMatchSeats.clear();
         sceneChairOffset = 0;
@@ -991,7 +1095,13 @@ public final class TableSession implements AutoCloseable {
         last = Map.of();
         arrival.clear();
         host = null;
-        if (!table.gameId().isEmpty()) marker("");
-        if (old != null) old.close();
+    }
+
+    /** Explicit destruction or normal match completion invalidates the saved match too. */
+    @Override
+    public void close() {
+        clearNearbyWorldView();
+        unload();
+        table.clearMatch();
     }
 }

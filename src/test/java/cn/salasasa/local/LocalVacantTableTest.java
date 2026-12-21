@@ -99,10 +99,17 @@ class LocalVacantTableTest {
     }
 
     @Test
-    void competitiveDepartureStillEndsTheMatch() {
+    void competitiveDepartureFreezesEvenWhenBotsArePresent() throws Exception {
         var game = start("beginner", "competitive");
         game.connection(HUMAN, false);
-        assertEquals(LocalMatch.Phase.FINISHED, game.phase);
+        int tick = game.tick;
+        clock.advance(clock.now + MINUTES.toNanos(20));
+        assertTrue(game.emptyTablePaused());
+        assertEquals(tick, game.tick);
+        assertNotEquals(LocalMatch.Phase.FINISHED, game.phase);
+        game.connection(HUMAN, true);
+        assertFalse(game.frozen());
+        clock.until(() -> game.asks.containsKey(game.identities.get(HUMAN)), SECONDS.toNanos(30));
     }
 
     @Test

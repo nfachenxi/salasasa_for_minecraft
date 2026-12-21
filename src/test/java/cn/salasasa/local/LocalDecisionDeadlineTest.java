@@ -40,7 +40,8 @@ class LocalDecisionDeadlineTest {
 
     long reported(TablePlayer receiver) {
         String key = game.phase == LocalMatch.Phase.CLAIM ? "ask_other_action_info" : "ask_hand_action_info";
-        var latest = events.stream().filter(e -> e.has("packet") && e.getAsJsonObject("packet").has(key)).toList();
+        var latest = events.stream().filter(e -> e.has("packet") && e.getAsJsonObject("packet").has(key)
+                && receiver.id.toString().equals(str(e, "player", ""))).toList();
         assertEquals(1, latest.size());
         var event = latest.getFirst();
         assertEquals(receiver.id.toString(), str(event, "player", ""));
@@ -61,8 +62,13 @@ class LocalDecisionDeadlineTest {
         assertSame(original, game.alarms.get(p));
         assertEquals(NANOSECONDS.toMillis(due - clock.now), reported(p));
         game.connection(p.id, false);
-        assertEquals(50, game.alarms.get(p).getDelay(MILLISECONDS));
-        clock.advance(clock.now + MILLISECONDS.toNanos(23));
+        assertTrue(game.frozen());
+        assertTrue(game.alarms.isEmpty());
+        long pause = SECONDS.toNanos(60) - 1;
+        clock.advance(clock.now + pause);
+        assertSame(ask, game.asks.get(p));
+        assertTrue(game.frozen());
+        due += pause;
         events.clear();
         game.connection(p.id, true);
         assertEquals(due, game.deadlines.get(p));
@@ -76,13 +82,16 @@ class LocalDecisionDeadlineTest {
     }
 
     @ParameterizedTest @ValueSource(ints = {20, 95})
-    void unattendedHumanActsAtTheEarlierOfTheDeadlineAndTheTakeoverDelay(int left) throws Exception {
+    void unattendedHumanActsFiftyMillisecondsAfterGraceEvenWithLittleBankLeft(int left) throws Exception {
         var p = start("hand");
         var ask = game.asks.get(p);
         long due = game.deadlines.get(p);
         clock.advance(due - MILLISECONDS.toNanos(left));
         game.connection(p.id, false);
-        long takeover = clock.now + MILLISECONDS.toNanos(Math.min(left, 50));
+        clock.advance(clock.now + SECONDS.toNanos(60));
+        assertFalse(game.frozen());
+        assertEquals(50, game.alarms.get(p).getDelay(MILLISECONDS));
+        long takeover = clock.now + MILLISECONDS.toNanos(50);
         clock.advance(takeover - 1);
         assertSame(ask, game.asks.get(p));
         clock.advance(takeover);
@@ -90,6 +99,73 @@ class LocalDecisionDeadlineTest {
         game.connection(p.id, true);
         assertNotSame(ask, game.asks.get(p));
         assertFalse(p.hosted);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"casual", "competitive"})
+    void physicalTableWithNoTurnTimerStillSubstitutesAfterSixtySeconds(String mode) throws Exception {
+        var names = new LinkedHashMap<UUID, String>();
+        for (int i = 0; i < 4; i++) names.put(new UUID(0, i + 1), "Player" + i);
+        game = new LocalMatch(clock, events::add, "beginner", names, Map.of(),
+                obj("local_mode", mode, "step_timer", 0, "round_timer", 0,
+                        "random_seed", "2", "use_flowers", false), () -> clock.now);
+        game.start();
+        var p = game.seats.getFirst();
+        var pending = game.asks.get(p);
+        assertNotNull(pending);
+        assertTrue(game.alarms.isEmpty());
+        game.connection(p.id, false);
+        clock.advance(clock.now + SECONDS.toNanos(60) - 1);
+        assertTrue(game.frozen());
+        assertTrue(game.alarms.isEmpty());
+        clock.advance(clock.now + 1);
+        assertEquals(50, game.alarms.get(p).getDelay(MILLISECONDS));
+        clock.advance(clock.now + MILLISECONDS.toNanos(50));
+        assertNotSame(pending, game.asks.get(p));
+        assertEquals(1, p.oldRiver.size());
+        game.connection(p.id, true);
+        assertFalse(p.disconnected);
+        assertFalse(game.alarms.containsKey(p));
+    }
+
+    @Test void staggeredDisconnectsHaveIndependentGraceAndReturningCancelsTheAutomaticMove() throws Exception {
+        var actor = start("hand");
+        var other = game.seats.get(1);
+        var pending = game.asks.get(actor);
+        game.connection(actor.id, false);
+        clock.advance(clock.now + SECONDS.toNanos(40));
+        game.connection(other.id, false);
+        clock.advance(clock.now + SECONDS.toNanos(20));
+        assertTrue(game.frozen());
+        assertTrue(game.alarms.isEmpty());
+        clock.advance(clock.now + SECONDS.toNanos(40));
+        assertFalse(game.frozen());
+        assertEquals(50, game.alarms.get(actor).getDelay(MILLISECONDS));
+        clock.advance(clock.now + MILLISECONDS.toNanos(49));
+        events.clear();
+        game.connection(actor.id, true);
+        assertTrue(reported(actor) > 50);
+        clock.advance(clock.now + SECONDS.toNanos(1));
+        assertSame(pending, game.asks.get(actor));
+        game.accept(actor, game.automatic(actor));
+        assertNotSame(pending, game.asks.get(actor));
+    }
+
+    @Test void graceBecomesIndefiniteUntilSomeoneReturns() throws Exception {
+        var actor = start("hand");
+        var pending = game.asks.get(actor);
+        game.connection(actor.id, false);
+        clock.advance(clock.now + SECONDS.toNanos(59));
+        for (var p : game.seats) game.connection(p.id, false);
+        clock.advance(clock.now + HOURS.toNanos(2));
+        assertTrue(game.emptyTablePaused());
+        assertEquals("idle", game.votePhase);
+        assertSame(pending, game.asks.get(actor));
+        game.connection(game.seats.get(1).id, true);
+        clock.advance(clock.now + SECONDS.toNanos(59));
+        assertTrue(game.frozen());
+        for (var p : game.seats) game.connection(p.id, true);
+        assertFalse(game.frozen());
+        assertSame(pending, game.asks.get(actor));
     }
 
     void ballot(String operation) {

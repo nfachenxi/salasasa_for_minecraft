@@ -9,26 +9,37 @@ import net.minecraft.world.level.storage.*;
 
 import java.util.UUID;
 
-/** World metadata for a local table. Match state stays in the server session. */
+/** World metadata for a local table. Only the server persists round boundaries. */
 public final class TableBlockEntity extends BlockEntity {
     public final TableSession session = new TableSession(this);
-    private String gameId = "";
-    private String roomLabel = "";
-    private String builder = "";
-    private String feltColor = "";
-    /** Packed 4 seats x 4 bits: 0=none, 1=摸打(kind 0), 2=牌效(kind 2), 3=高性能(kind 3). */
-    private int botSeats;
-    private int chairActions;
-    private final String[] seatLabels = {"", "", "", ""};
+    private final TableSaveData data = new TableSaveData();
 
-    public int chairAction(int chair) { return TableStatus.get(chairActions, chair); }
-    public String seatLabel(int chair) { return seatLabels[chair]; }
+    String pendingMatchSnapshot() { return data.pendingMatchSnapshot; }
+
+    void checkpoint(TableSnapshot snapshot) {
+        data.pendingMatchSnapshot = snapshot.encode();
+        data.gameId = "salasasa:local";
+        setChanged();
+    }
+
+    void clearMatch() {
+        data.clearMatch();
+        sync();
+    }
+
+    private void sync() {
+        setChanged();
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+    }
+
+    public int chairAction(int chair) { return TableStatus.get(data.chairActions, chair); }
+    public String seatLabel(int chair) { return data.seatLabels[chair]; }
 
     void updateChairs(int actions, String[] labels) {
-        if (actions == chairActions && java.util.Arrays.equals(labels, seatLabels)) return;
-        chairActions = actions;
-        System.arraycopy(labels, 0, seatLabels, 0, 4);
-        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        if (actions == data.chairActions && java.util.Arrays.equals(labels, data.seatLabels)) return;
+        data.chairActions = actions;
+        System.arraycopy(labels, 0, data.seatLabels, 0, 4);
+        sync();
     }
 
     public TableBlockEntity(BlockPos pos, BlockState state) {
@@ -36,95 +47,79 @@ public final class TableBlockEntity extends BlockEntity {
     }
 
     public String gameId() {
-        return gameId;
+        return data.gameId;
     }
 
-    public String roomLabel() { return roomLabel; }
+    public String roomLabel() { return data.roomLabel; }
 
     public String feltColor() {
-        return feltColor;
+        return data.feltColor;
     }
 
     public void setFeltColor(String color) {
         String next = color == null ? "" : color;
-        if (feltColor.equals(next)) return;
-        feltColor = next;
-        setChanged();
-        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        if (data.feltColor.equals(next)) return;
+        data.feltColor = next;
+        sync();
     }
 
     public int botSeats() {
-        return botSeats;
+        return data.botSeats;
     }
 
     public int botTier(int chair) {
-        return (botSeats >>> (chair * 4)) & 0xF;
+        return (data.botSeats >>> (chair * 4)) & 0xF;
     }
 
     void setBotSeats(int packed) {
-        if (botSeats == packed) return;
-        botSeats = packed;
-        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        if (data.botSeats == packed) return;
+        data.botSeats = packed;
+        sync();
     }
 
     void label(String text) {
-        if (roomLabel.equals(text)) return;
-        roomLabel = text;
-        if (level != null) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),3);
+        if (data.roomLabel.equals(text)) return;
+        data.roomLabel = text;
+        sync();
     }
 
     @Override
     public void setRemoved() {
         if (level instanceof net.minecraft.server.level.ServerLevel)
-            session.close();
+            session.unload();
         super.setRemoved();
     }
 
     public void setBuilder(UUID id) {
-        builder = id.toString();
+        data.builder = id.toString();
         setChanged();
     }
 
     public boolean canEdit(UUID id) {
-        return builder.equals(id.toString());
+        return data.builder.equals(id.toString());
     }
 
     public void link(String id) {
-        gameId = id;
-        setChanged();
-        if (level != null)
-            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        data.gameId = id;
+        sync();
     }
 
     @Override
     protected void saveAdditional(CompoundTag output, HolderLookup.Provider registries) {
         super.saveAdditional(output, registries);
-        output.putString("game_id", gameId);
-        output.putString("builder", builder);
-        if (!feltColor.isEmpty()) output.putString("felt_color", feltColor);
+        data.save(output);
     }
 
     @Override
     protected void loadAdditional(CompoundTag input, HolderLookup.Provider registries) {
         super.loadAdditional(input, registries);
-        roomLabel = input.contains("room_label") ? input.getString("room_label") : "";
-        gameId = input.contains("game_id") ? input.getString("game_id") : "";
-        builder = input.contains("builder") ? input.getString("builder") : "";
-        feltColor = input.contains("felt_color") ? input.getString("felt_color") : "";
-        botSeats = input.getInt("bot_seats");
-        chairActions = input.getInt("chair_actions");
-        for (int i = 0; i < 4; i++) seatLabels[i] = input.getString("seat_status_" + i);
+        data.load(input);
     }
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
-        tag.putString("room_label",roomLabel);
-        tag.putString("game_id", gameId);
-        tag.putString("felt_color", feltColor);
-        tag.putInt("bot_seats", botSeats);
-        tag.putInt("chair_actions", chairActions);
-        for (int i = 0; i < 4; i++) if (!seatLabels[i].isEmpty()) tag.putString("seat_status_" + i, seatLabels[i]);
+        data.writeVisible(tag);
         return tag;
     }
 

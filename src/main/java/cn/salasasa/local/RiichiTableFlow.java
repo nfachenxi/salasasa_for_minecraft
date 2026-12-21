@@ -214,6 +214,10 @@ final class RiichiTableFlow {
         game.finishRound("cuohe");
     }
 
+    void restorePenalty(TablePlayer p, int penalty) {
+        if (penalty != 0) endPenalties.put(p, penalty);
+    }
+
     int resultPenalty(TablePlayer p) {
         return endPenalties.getOrDefault(p, 0);
     }

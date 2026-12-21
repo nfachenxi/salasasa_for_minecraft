@@ -72,6 +72,8 @@ class RiichiTableFlowTest {
     @Test
     void actualRonWindowsStageMultipleWinsAndOnlyFirstCollectsDepositsAndHonba() {
         LocalMatch g = table("majsoul", new JsonObject());
+        var checkpoints = new ArrayList<RoundCheckpoint>();
+        g.checkpoints = checkpoints::add;
         var first = g.seats.get(1);
         var second = g.seats.get(2);
         waiting(first);
@@ -92,12 +94,18 @@ class RiichiTableFlowTest {
         assertEquals(2, r.getAsJsonObject("simultaneous_hu_hands").size());
         assertEquals(29300, first.score);
         assertEquals(25000, second.score);
+        var confirmed = checkpoints.getLast();
+        assertEquals(List.of(1, 2), confirmed.settlement().winners());
+        assertEquals(0, confirmed.sticks());
+        assertEquals(List.of(20700, 29300, 27000, 25000),
+                confirmed.seats().stream().map(RoundCheckpoint.Seat::score).toList());
         int firstTick = g.tick;
         ready(g);
         assertEquals(2, results(g).size());
         assertEquals(LocalMatch.Phase.READY, g.phase);
         assertEquals(0, num(results(g).getLast(), "riichi_sticks_collected", -1));
         assertEquals(27000, second.score);
+        assertEquals(confirmed.seats(), checkpoints.getLast().seats());
         assertEquals(20700, g.seats.get(0).score);
         assertThrows(
                 IllegalArgumentException.class,
@@ -128,8 +136,12 @@ class RiichiTableFlowTest {
             action(g,second,"hu_second");action(g,first,"hu_first");
             int oldTick=g.tick;
             assertEquals(List.of(1),g.roundWinners);
-            if(disconnect)for(var seat:g.seats)g.connection(seat.id,false);
-            else g.end();
+            if (disconnect) {
+                for (var seat : g.seats) g.connection(seat.id, false);
+                assertTrue(g.emptyTablePaused());
+                assertEquals(List.of(1), g.roundWinners);
+            }
+            g.end();
             assertEquals(LocalMatch.Phase.FINISHED,g.phase);
             assertEquals(List.of(1,2),g.roundWinners);
             assertEquals(List.of(20700,29300,27000,25000),g.seats.stream().map(p->p.score).toList());

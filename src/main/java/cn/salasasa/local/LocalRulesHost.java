@@ -14,9 +14,16 @@ public final class LocalRulesHost implements AutoCloseable {
     private final ScheduledThreadPoolExecutor executor;
     private final Consumer<JsonObject> receiver;
     private LocalMatch match;
+    private volatile RoundCheckpoint latest;
+    private final Consumer<RoundCheckpoint> checkpoints;
 
     private LocalRulesHost(Consumer<JsonObject> receiver) {
+        this(receiver, ignored -> {});
+    }
+
+    public LocalRulesHost(Consumer<JsonObject> receiver, Consumer<RoundCheckpoint> checkpoints) {
         this.receiver = Objects.requireNonNull(receiver);
+        this.checkpoints = Objects.requireNonNull(checkpoints);
         executor =
                 new ScheduledThreadPoolExecutor(
                         1, Thread.ofPlatform().daemon().name("Salasasa local rules").factory());
@@ -68,8 +75,40 @@ public final class LocalRulesHost implements AutoCloseable {
                 () -> {
                     if (match != null) throw new IllegalStateException("One match per host");
                     match = new LocalMatch(executor, receiver, preset, seats, kinds, config);
-                    match.start();
+                    startMatch();
                 });
+    }
+
+    private void startMatch() {
+        match.checkpoints = checkpoint -> {
+            latest = checkpoint;
+            checkpoints.accept(checkpoint);
+        };
+        match.start();
+    }
+
+    public void restore(RoundCheckpoint checkpoint) {
+        latest = checkpoint;
+        run(null, () -> {
+            if (match != null) throw new IllegalStateException("One match per host");
+            match = LocalMatch.restore(executor, receiver, checkpoint, System::nanoTime, true);
+            startMatch();
+        });
+    }
+
+    /** Drain already submitted actions before world save, even if server callbacks are still queued. */
+    public RoundCheckpoint prepareForSave() {
+        try {
+            return executor.submit(() -> {
+                if (match != null) match.suspendForSave();
+                return latest;
+            }).get(2, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | RejectedExecutionException ignored) {
+            // A stalled mailbox must not prevent the world from saving the last complete boundary.
+        }
+        return latest;
     }
 
     public void hints(JsonObject request) {
