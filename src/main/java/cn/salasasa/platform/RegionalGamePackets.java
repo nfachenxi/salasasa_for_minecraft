@@ -1,6 +1,9 @@
 package cn.salasasa.platform;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.Comparator;
+import java.util.List;
 
 /** Translates feature-specific platform packets into the common presentation envelope. */
 public final class RegionalGamePackets {
@@ -19,6 +22,40 @@ public final class RegionalGamePackets {
             case "classical", "zhongyong", "hongzhong", "nanchang", "beijing", "shanghai", "wuhan" -> true;
             default -> false;
         };
+    }
+
+    /** A returning client can receive standings without having seen a deal or an action. */
+    public static JsonObject coldStandings(JsonObject packet) {
+        if (packet.has("game_info") || !packet.has("type")) return packet;
+        String type = packet.get("type").getAsString();
+        if (!type.endsWith("/game_end")) return packet;
+        var end = HongqueWire.object(packet, "game_end_info");
+        var data = end == null ? null : HongqueWire.object(end, "player_final_data");
+        if (data == null || data.size() < 3 || data.size() > 4) return packet;
+        var players = new JsonArray();
+        for (int seat = 0; seat < data.size(); seat++) {
+            var row = HongqueWire.object(data, Integer.toString(seat));
+            if (row == null) return packet;
+            var player = row.deepCopy();
+            player.addProperty("player_index", seat);
+            players.add(player);
+        }
+        var info = new JsonObject();
+        info.addProperty("gamestate_id", packet.has("gamestate_id") && packet.get("gamestate_id").isJsonPrimitive()
+                ? packet.get("gamestate_id").getAsString() : "");
+        info.add("players_info", players);
+        if (type.startsWith("gamestate/") && type.lastIndexOf('/') > "gamestate/".length())
+            info.addProperty("room_rule", type.substring("gamestate/".length(), type.lastIndexOf('/')));
+        if (data.size() == 3) info.addProperty("sub_rule", "riichi/sanma");
+        var frame = packet.deepCopy();
+        frame.add("game_info", info);
+        return frame;
+    }
+
+    public static List<JsonObject> standings(JsonObject data) {
+        return data.entrySet().stream().map(entry -> entry.getValue().getAsJsonObject())
+                .sorted(Comparator.comparingInt(row -> row.has("rank") && row.get("rank").isJsonPrimitive()
+                        ? row.get("rank").getAsInt() : 9)).toList();
     }
 
     public static JsonObject forPresentation(JsonObject packet) {

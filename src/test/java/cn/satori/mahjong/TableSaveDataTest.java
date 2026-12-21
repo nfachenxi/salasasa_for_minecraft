@@ -10,7 +10,7 @@ import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 class TableSaveDataTest {
-    @Test void persistentTagHasPrivateBoundaryAndDismantlingClearsOnlyMatchFields() {
+    private TableSnapshot savedTable() {
         var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
         var seats = new ArrayList<RoundCheckpoint.Seat>();
         var chairs = new HashMap<UUID, Integer>();
@@ -21,8 +21,34 @@ class TableSaveDataTest {
         }
         var round = new RoundCheckpoint("match", "beginner", new JsonObject(), BigInteger.TEN,
                 2, 3, 0, 1, 0, 12, seats, List.of(), -1, 0, null);
-        var snapshot = new TableSnapshot(round, ids.getFirst(), chairs, ids,
+        return new TableSnapshot(round, ids.getFirst(), chairs, ids,
                 Map.of(0, new TableSession.Bot(ids.getLast(), 2)), List.of(), 3, true, new JsonObject());
+    }
+
+    @Test void ownershipPreflightIsRepeatableAndFailedMountNeverOpensTheSession() {
+        var saved = savedTable();
+        var data = new TableSaveData();
+        data.pendingMatchSnapshot = saved.encode();
+        UUID owner = saved.originalMatchSeats().getFirst();
+        assertThrows(IllegalArgumentException.class,
+                () -> TableSnapshot.forSeat(data.pendingMatchSnapshot, UUID.randomUUID(), 3));
+        assertThrows(IllegalArgumentException.class,
+                () -> TableSnapshot.forSeat(data.pendingMatchSnapshot, owner, 2));
+        assertEquals(saved, TableSnapshot.forSeat(data.pendingMatchSnapshot, owner, 3));
+
+        var mounted = new HashSet<UUID>();
+        assertFalse(TableSeating.mountAndOpen(() -> false,
+                () -> fail("拒绝骑乘后不得启动引擎或申请区块保活"), () -> mounted.remove(owner)));
+        assertThrows(IllegalStateException.class, () -> TableSeating.mountAndOpen(
+                () -> mounted.add(owner), () -> { throw new IllegalStateException("无法打开牌桌"); },
+                () -> mounted.remove(owner)));
+        assertTrue(mounted.isEmpty());
+        assertEquals(saved, TableSnapshot.forSeat(data.pendingMatchSnapshot, owner, 3));
+    }
+
+    @Test void persistentTagHasPrivateBoundaryAndDismantlingClearsOnlyMatchFields() {
+        var snapshot = savedTable();
+        var ids = snapshot.originalMatchSeats();
         var data = new TableSaveData();
         data.pendingMatchSnapshot = snapshot.encode();
         data.gameId = "salasasa:local";

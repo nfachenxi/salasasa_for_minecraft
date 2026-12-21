@@ -98,11 +98,15 @@ public final class LocalRulesHost implements AutoCloseable {
 
     /** Drain already submitted actions before world save, even if server callbacks are still queued. */
     public RoundCheckpoint prepareForSave() {
+        return prepareForSave(System.nanoTime() + TimeUnit.SECONDS.toNanos(2));
+    }
+
+    public RoundCheckpoint prepareForSave(long deadline) {
         try {
             return executor.submit(() -> {
                 if (match != null) match.suspendForSave();
                 return latest;
-            }).get(2, TimeUnit.SECONDS);
+            }).get(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException | TimeoutException | RejectedExecutionException ignored) {

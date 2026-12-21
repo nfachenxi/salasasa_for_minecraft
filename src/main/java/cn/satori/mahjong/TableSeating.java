@@ -9,6 +9,8 @@ import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.*;
 
+import java.util.function.BooleanSupplier;
+
 public final class TableSeating {
     private TableSeating() {}
 
@@ -124,8 +126,7 @@ public final class TableSeating {
         if (player.getVehicle() instanceof TableSeatEntity existing
                 && existing.center().equals(center)
                 && existing.direction() == targetSeat) {
-            open(player, center);
-            return true;
+            return table.session.open(player);
         }
         BlockPos pos = chair(center, targetSeat);
         var occupied =
@@ -143,17 +144,28 @@ public final class TableSeating {
         if (player.isPassenger()) player.stopRiding();
         TableSeatEntity entity = new TableSeatEntity(SatoriMahjong.seatEntityType(), level);
         entity.configure(center, targetSeat);
-        level.addFreshEntity(entity);
-        if (!player.startRiding(entity)) {
-            entity.discard();
-            return false;
-        }
-        entity.faceTable(player);
-        open(player, center);
-        return true;
+        return mountAndOpen(
+                () -> level.addFreshEntity(entity) && player.startRiding(entity),
+                () -> {
+                    entity.faceTable(player);
+                    return table.session.open(player);
+                },
+                () -> {
+                    try {
+                        if (player.getVehicle() == entity) player.stopRiding();
+                    } finally {
+                        entity.discard();
+                    }
+                });
     }
 
-    private static void open(ServerPlayer player, BlockPos center) {
-        if (player.level().getBlockEntity(center) instanceof TableBlockEntity table) table.session.open(player);
+    static boolean mountAndOpen(BooleanSupplier mount, BooleanSupplier open, Runnable rollback) {
+        boolean opened = false;
+        try {
+            opened = mount.getAsBoolean() && open.getAsBoolean();
+            return opened;
+        } finally {
+            if (!opened) rollback.run();
+        }
     }
 }

@@ -226,8 +226,7 @@ final class LocalMatch {
         JsonObject ids = new JsonObject();
         for (var p : seats) ids.addProperty(p.id.toString(), p.uid);
         output.accept(obj("event", "started", "game", id, "seats", ids));
-        // A settled hand needs no wall. On the first return use the normal advancement
-        // (including final standings) exactly once, without replaying payments.
+        // Settled hands need no wall. The first return advances or opens final confirmation.
         if (phase != Phase.READY) beginRound();
     }
 
@@ -441,7 +440,22 @@ final class LocalMatch {
         }, 15, TimeUnit.SECONDS);
     }
 
+    private JsonObject finalReadySnapshot(TablePlayer viewer) {
+        var rows = new JsonArray();
+        for (int i = 0; i < playerCount; i++) rows.add(seats.get(i).view(i, false));
+        var info = obj("gamestate_id", id, "room_rule", rule, "room_type", "custom",
+                "sub_rule", str(config, "sub_rule", ""), "current_round", round, "hand_serial", serial,
+                "max_round", maxRound, "dealer_index", dealer, "view_player_index", seats.indexOf(viewer),
+                "action_tick", tick, "players_info", rows, "riichi_sticks", sticks, "honba", honba,
+                "tile_count", 0, "step_time", stepTime, "round_time", roundTime);
+        var packet = packet("game_start", "game_info", info);
+        packet.addProperty("restore_hand", true);
+        packet.add("settlement_sync", settlementSync());
+        return packet;
+    }
+
     JsonObject snapshot(TablePlayer p) {
+        if (phase == Phase.READY && wall == null) return finalReadySnapshot(p);
         if (hongque) return hongqueFlow.snapshot(p, false);
         var rows = new JsonArray();
         for (int i = 0; i < playerCount; i++) {
@@ -581,7 +595,7 @@ final class LocalMatch {
             p.hosted = false;
             p.consecutiveTimeouts = 0;
         }
-        if (online && phase == Phase.READY && wall == null) {
+        if (online && phase == Phase.READY && wall == null && resultId.isEmpty()) {
             updateConnections(wasFrozen);
             nextRound();
             return;
@@ -666,15 +680,13 @@ final class LocalMatch {
                 "bot_kind", botKind,
                 "empty", false);
         for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update);
-        if (phase == Phase.READY && asks.containsKey(p)) {
-            accept(p, obj("action", "ready"));
-        } else if (asks.containsKey(p)) {
-            deadlines.remove(p);
-            arm(p);
-        }
+        deadlines.remove(p);
+        frozenClocks.remove(p);
         emitWorldView();
         updateConnections(wasFrozen);
         publishOwners();
+        // A thaw already schedules every outstanding ask in resumeClocks, including READY.
+        if (!wasFrozen && !frozen() && asks.containsKey(p)) arm(p);
     }
 
     void humanTakeOver(UUID oldId, UUID humanId, String humanName) {
@@ -742,14 +754,14 @@ final class LocalMatch {
                         "action_tick",
                         tick,
                         "remain_tiles",
-                        wuhanFlow == null ? wall.remaining() : wuhanFlow.playable(),
+                        wall == null ? 0 : wuhanFlow == null ? wall.remaining() : wuhanFlow.playable(),
                         "remaining_time",
                         p.bank,
                         "step_remaining",
                         stepTime);
         for (var e : extra.entrySet()) ask.add(e.getKey(), e.getValue());
         asks.put(p, ask);
-        if (!hongque) send(p, askPacket(p, ask));
+        if (!hongque && wall != null) send(p, askPacket(p, ask));
         arm(p);
     }
 
@@ -764,7 +776,7 @@ final class LocalMatch {
     private void resendPendingAsk(TablePlayer p) {
         var ask = asks.get(p);
         if (ask == null) return;
-        if (hongque) {
+        if (hongque && wall != null) {
             send(p, hongqueFlow.update(p, List.of()));
             return;
         }
@@ -3118,7 +3130,7 @@ final class LocalMatch {
                             initial.stream().mapToInt(p -> p.score).toArray(),
                             config);
             if (flag(next, "end", false)) {
-                end();
+                finishOrConfirm();
                 return;
             }
             if (!flag(next, "renchan", false)) Collections.rotate(seats, -1);
@@ -3128,7 +3140,7 @@ final class LocalMatch {
             boolean repeat = indicatorFlow.nanchangStandard ? lastWinner <= 0 : indicatorFlow.beijing && lastWinner == 0;
             if (!repeat) {
                 if (round >= 4 * maxRound) {
-                    end();
+                    finishOrConfirm();
                     return;
                 }
                 round++;
@@ -3137,7 +3149,7 @@ final class LocalMatch {
             }
         } else if (hongzhongFlow != null || shanghaiFlow != null) {
             if (round >= 4 * maxRound) {
-                end();
+                finishOrConfirm();
                 return;
             }
             round++;
@@ -3146,7 +3158,7 @@ final class LocalMatch {
         } else if (classicalFlow != null || zhongyong || wuhanFlow != null) {
             if (zhongyong || wuhanFlow != null || lastWinner != dealer) {
                 if (round >= 4 * maxRound) {
-                    end();
+                    finishOrConfirm();
                     return;
                 }
                 round++;
@@ -3154,7 +3166,7 @@ final class LocalMatch {
             }
         } else {
             if (unlimited() ? !withdrawn.isEmpty() : round >= 4 * maxRound) {
-                end();
+                finishOrConfirm();
                 return;
             }
             round++;
@@ -3178,6 +3190,18 @@ final class LocalMatch {
         }
         serial++;
         beginRound();
+    }
+
+    private void finishOrConfirm() {
+        if (wall != null || !resultId.isEmpty()) {
+            end();
+            return;
+        }
+        // Restarted on the last settled hand. Keep the checkpoint until everyone
+        // confirms (or their offline substitute does), without scoring the hand again.
+        beginReady(() -> {
+            for (var p : seats) if (humanSeat(p) && !p.disconnected) sendSnapshot(p);
+        });
     }
 
     void end() {

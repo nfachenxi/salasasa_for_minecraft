@@ -4,9 +4,14 @@ import static cn.salasasa.local.Wire.obj;
 import static java.util.concurrent.TimeUnit.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import cn.salasasa.platform.RegionalGamePackets;
+import cn.salasasa.platform.SalasasaProtocol;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import java.util.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class RoundCheckpointTest {
     final LocalTestClock clock = new LocalTestClock();
@@ -106,6 +111,84 @@ class RoundCheckpointTest {
         assertEquals(2, again.serial);
         assertEquals(paid, again.seats.stream().map(s -> s.score).toList());
         for (var s : again.seats) assertEquals(List.of(1), s.rounds);
+    }
+
+    @Test void finalReadySurvivesTheFirstReturnAndProvidesStandaloneStandingsToBothPlayers() throws Exception {
+        var game = create("beginner");
+        game.round = 4 * game.maxRound;
+        game.adjust(new int[]{-12, 30, -8, -10});
+        game.finishRound("win");
+        game.suspendForSave();
+        var checkpoint = gson.fromJson(gson.toJson(saved), RoundCheckpoint.class);
+        var events = new ArrayList<JsonObject>();
+        var restored = LocalMatch.restore(clock, events::add, checkpoint, () -> clock.now, false);
+        restored.checkpoints = c -> saved = c;
+        restored.start();
+        var humans = restored.seats.stream().filter(p -> p.bot < 0).toList();
+        restored.connection(humans.getFirst().id, true);
+        clock.advance(clock.now + SECONDS.toNanos(59));
+        assertEquals(LocalMatch.Phase.READY, restored.phase);
+        assertEquals(checkpoint, saved);
+        assertTrue(restored.frozen());
+        assertEquals(2, restored.asks.size());
+        assertTrue(events.stream().noneMatch(e -> e.has("packet") && e.getAsJsonObject("packet").has("game_end_info")));
+        restored.connection(humans.getLast().id, true);
+        for (var human : humans) {
+            var snapshot = events.stream().filter(e -> e.has("player")
+                            && e.get("player").getAsString().equals(human.id.toString()))
+                    .map(e -> e.getAsJsonObject("packet")).filter(j -> j.has("game_info")).findFirst().orElseThrow();
+            var info = snapshot.getAsJsonObject("game_info");
+            var sync = snapshot.getAsJsonObject("settlement_sync");
+            assertEquals("waiting_ready", sync.get("phase").getAsString());
+            assertEquals(30, info.getAsJsonArray("players_info").get(1).getAsJsonObject().get("score").getAsInt());
+            assertNotNull(saved);
+            restored.action(human.id, SalasasaProtocol.action(restored.channel, restored.id, "ready",
+                    0, 0, null, null, info.get("action_tick").getAsInt(), sync.get("result_id").getAsString()));
+        }
+        assertEquals(LocalMatch.Phase.FINISHED, restored.phase);
+        assertNull(saved);
+        var recipients = new HashSet<UUID>();
+        for (var event : events) {
+            if (!event.has("packet")) continue;
+            var packet = event.getAsJsonObject("packet");
+            if (!packet.has("game_end_info")) continue;
+            assertTrue(recipients.add(UUID.fromString(event.get("player").getAsString())));
+            assertFalse(packet.has("game_info"));
+            var cold = RegionalGamePackets.coldStandings(packet);
+            assertEquals(restored.id, cold.getAsJsonObject("game_info").get("gamestate_id").getAsString());
+            assertEquals(4, cold.getAsJsonObject("game_info").getAsJsonArray("players_info").size());
+            var ranks = RegionalGamePackets.standings(cold.getAsJsonObject("game_end_info")
+                    .getAsJsonObject("player_final_data"));
+            assertEquals(List.of(30, -8, -10, -12), ranks.stream().map(r -> r.get("score").getAsInt()).toList());
+        }
+        assertEquals(Set.of(humans.getFirst().id, humans.getLast().id), recipients);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void fillingTheLastReadySeatCannotAdvanceDuringDisconnectFreeze(boolean allOffline) throws Exception {
+        var game = create("beginner");
+        var humans = game.seats.stream().filter(p -> p.bot < 0).toList();
+        var vacancy = game.identities.get(new UUID(0, 3));
+        game.kickBot(vacancy.id);
+        game.finishRound("win");
+        for (var human : humans) game.accept(human, obj("action", "ready"));
+        assertEquals(Set.of(vacancy), game.asks.keySet());
+        game.connection(humans.getFirst().id, false);
+        if (allOffline) game.connection(humans.getLast().id, false);
+        var bot = UUID.randomUUID();
+        game.addBotAtSeat(vacancy.id, bot, "替补", 0);
+        clock.advance(clock.now + SECONDS.toNanos(allOffline ? 600 : 59));
+        assertTrue(game.frozen());
+        assertTrue(game.alarms.isEmpty());
+        assertSame(vacancy, game.identities.get(bot));
+        assertEquals(Set.of(vacancy), game.asks.keySet());
+        assertEquals(LocalMatch.Phase.READY, game.phase);
+        assertNotNull(saved.settlement());
+        assertEquals(1, game.serial);
+        for (var human : humans) game.connection(human.id, true);
+        assertFalse(game.frozen());
+        clock.until(() -> game.serial == 2, SECONDS.toNanos(2));
+        assertNull(saved.settlement());
     }
 
     @Test void removingAndReplacingBotRepublishesOwnershipWithoutSavingInterimPoints() {

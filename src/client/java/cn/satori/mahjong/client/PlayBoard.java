@@ -8,6 +8,7 @@ import cn.salasasa.platform.ProjectedWall;
 import cn.salasasa.platform.BoardPerspective;
 import cn.salasasa.platform.HongqueTiles;
 import cn.salasasa.platform.HongqueWire;
+import cn.salasasa.platform.RegionalGamePackets;
 import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.SalasasaProtocol;
 import cn.salasasa.platform.TableActionCatalog;
@@ -340,7 +341,8 @@ final class PlayBoard {
         };
     }
 
-    void accept(JsonObject packet) {
+    void accept(JsonObject incoming) {
+        JsonObject packet = active ? incoming : RegionalGamePackets.coldStandings(incoming);
         String type = text(packet, "type");
         var hongque = HongqueWire.object(packet, "hongque_state");
         if (hongque != null) {
@@ -746,12 +748,7 @@ final class PlayBoard {
                         packet.getAsJsonObject("game_end_info")
                                 .getAsJsonObject("player_final_data");
                 if (data != null) {
-                    var rows =
-                            data.entrySet().stream()
-                                    .map(e -> e.getValue().getAsJsonObject())
-                                    .sorted(Comparator.comparingInt(o -> number(o, "rank", 9)))
-                                    .toList();
-                    var end = packet.getAsJsonObject("game_end_info");
+                    var rows = RegionalGamePackets.standings(data);
                     for (var row : rows) {
                         int original = number(row, "original_player_index", -1);
                         String name = text(row, "username");
@@ -2183,6 +2180,11 @@ final class PlayBoard {
     }
 
     private List<Choice> choices() {
+        // A restored final settlement has scores and a confirmation, but no live hand or result animation.
+        if (waitingForReady && roundResult == null && sichuanLedger == null && seats[viewer].hand.isEmpty())
+            return options.contains("ready")
+                    ? List.of(new Choice(tr("salasasa.ui.confirm"), () -> respond("ready", 0, 0, null)))
+                    : List.of();
         if (channel.equals("hongque")) return hongqueChoices();
         List<Choice> out = new ArrayList<>();
         Seat s = seats[viewer];
