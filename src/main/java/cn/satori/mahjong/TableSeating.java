@@ -9,7 +9,6 @@ import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.*;
 
-/** Physical seating. Public lobby claims never authenticate a cloud game seat. */
 public final class TableSeating {
     private TableSeating() {}
 
@@ -110,18 +109,13 @@ public final class TableSeating {
             player.sendSystemMessage(Component.translatable("satori.table.incomplete"), true);
             return false;
         }
-        var table = (TableBlockEntity) level.getBlockEntity(center);
-        if (!table.isSatoriTable()) {
-            // Only allow sitting on an empty chair (or own seat); clicking a bot chair never redirects to another seat.
-            if (table.session.hasBotAtChair(seat)) {
-                TableSession.tryToggleChairBot(table, player, seat);
-                return false;
-            }
-            if (!table.session.allowsSeat(player, seat)) return false;
-        } else if (!HostedServer.get(level.getServer()).allowsSeat(player, table, seat)) {
-            player.sendSystemMessage(Component.translatable("satori.seat.occupied"), true);
+        if (!(level.getBlockEntity(center) instanceof TableBlockEntity table)) return false;
+        // Only allow sitting on an empty chair (or own seat); clicking a bot chair never redirects to another seat.
+        if (table.session.hasBotAtChair(seat)) {
+            TableSession.tryToggleChairBot(table, player, seat);
             return false;
         }
+        if (!table.session.allowsSeat(player, seat)) return false;
         final int targetSeat = seat;
         if (!furnish(level, center)) {
             player.sendSystemMessage(Component.translatable("satori.seat.space"), true);
@@ -160,11 +154,6 @@ public final class TableSeating {
     }
 
     private static void open(ServerPlayer player, BlockPos center) {
-        var table = (TableBlockEntity) player.level().getBlockEntity(center);
-        if (table.isSatoriTable()) {
-            HostedServer.get(player.level().getServer()).openTable(player, table);
-        } else {
-            table.session.open(player);
-        }
+        if (player.level().getBlockEntity(center) instanceof TableBlockEntity table) table.session.open(player);
     }
 }

@@ -34,7 +34,7 @@ final class RoomRulePicker {
         var familyIds = new ArrayList<>(BUILTIN_FAMILIES);
         for (var spec : RuleCatalog.all()) {
             if (BUILTIN_FAMILIES.contains(spec.roomRule())) continue;
-            if (!(screen.c.online ? RuleCatalog.supportsOnlinePreset(spec) : spec.hasLocalEngine())) continue;
+            if (!spec.hasLocalEngine()) continue;
             int existing = familyIds.indexOf(spec.roomRule());
             if (existing < 0) {
                 familyIds.add(spec.roomRule());

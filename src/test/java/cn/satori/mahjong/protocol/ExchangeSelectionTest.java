@@ -26,7 +26,7 @@ class ExchangeSelectionTest {
     void threePhysicalSelectionsResolveToTheExactServerActionAndClearForNextDecision()
             throws Exception {
         var raw = fixture("sichuan-exchange");
-        var view = new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        var view = new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
         for (var action : view.actions()) {
             var selection = new ExchangeSelection();
             selection.synchronize(view);
@@ -37,7 +37,7 @@ class ExchangeSelectionTest {
                                     .toList());
             Collections.reverse(available);
             var selectedSlots = new LinkedHashSet<String>();
-            for (int face : CloudPresentation.actionTiles(action)) {
+            for (int face : ExchangeSelection.actionTiles(action)) {
                 var tile =
                         available.stream().filter(t -> t.face() == face).findFirst().orElseThrow();
                 assertTrue(selection.canToggle(view, tile.key(), face));
@@ -65,7 +65,7 @@ class ExchangeSelectionTest {
             assertEquals(3, selection.size());
             var changed = raw.deepCopy();
             changed.getAsJsonObject("decision").addProperty("decision_id", "next-decision");
-            selection.synchronize(new CloudView(changed, view.gameId, 0));
+            selection.synchronize(new BoardFixture(changed, view.gameId, 0));
             assertEquals(0, selection.size());
             assertTrue(selection.action(view).isEmpty());
         }

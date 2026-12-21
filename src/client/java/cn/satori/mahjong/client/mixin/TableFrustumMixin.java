@@ -1,6 +1,5 @@
 package cn.satori.mahjong.client.mixin;
 
-//? if <1.21.9 {
 import cn.satori.mahjong.client.TableVisibility;
 
 import net.minecraft.client.renderer.LevelRenderer;
@@ -21,11 +20,3 @@ abstract class TableFrustumMixin {
         TableVisibility.prepared(this.cullingFrustum);
     }
 }
-//?} else {
-/*import net.minecraft.client.renderer.LevelRenderer;
-import org.spongepowered.asm.mixin.Mixin;
-
-@Mixin(LevelRenderer.class)
-abstract class TableFrustumMixin {
-}
-*///?}

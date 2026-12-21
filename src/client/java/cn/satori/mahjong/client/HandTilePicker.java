@@ -24,12 +24,7 @@ final class HandTilePicker {
     private static Matrix4f currentProjection(Minecraft mc) {
         Matrix4f captured = lastProjection;
         if (captured != null) return captured;
-        //? if >=26.1 {
-        /*float aspect = (float) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
-        return new Matrix4f().perspective((float) Math.toRadians(mc.options.fov().get()), aspect, 0.05f, 128f);
-        *///?} else {
         return mc.gameRenderer.getProjectionMatrix((float) mc.options.fov().get());
-        //?}
     }
 
     record Point(double x, double y) {}
@@ -49,19 +44,6 @@ final class HandTilePicker {
                         < -.001) return false;
             return outline.size() >= 3;
         }
-    }
-
-    static List<Region> project(ClientController client, int width, int height) {
-        Minecraft mc = Minecraft.getInstance();
-        if (!client.seated() || client.view == null || mc.level == null) return List.of();
-        var center = SeatedCamera.center();
-        if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table)
-                || !TableBlock.complete(mc.level, center)
-                || !table.gameId().equals(client.view.gameId.toString())) return List.of();
-        var rotation =
-                TableOrientation.sceneDegrees(client.view.viewerSeat, SeatedCamera.direction());
-        var tiles = TableViewTiles.sample(client, center, RenderCompat.camPos(RenderCompat.mainCamera(mc)), client.scene.now());
-        return project(center, rotation, tiles, client.view.viewerSeat, width, height);
     }
 
     static Vec3 projectWorldPoint(Vec3 worldPos) {

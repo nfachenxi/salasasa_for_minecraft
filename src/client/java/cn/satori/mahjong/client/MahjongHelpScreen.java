@@ -19,9 +19,8 @@ import java.util.List;
 import java.util.Locale;
 
 /** Read-only rulebook: the seat, camera, authoritative stream and animations stay active. */
-final class MahjongHelpScreen extends CompatScreen implements TablePage {
+final class MahjongHelpScreen extends CompatScreen {
     private static final int TEXT = 0xFFF3EBDC, MUTED = 0xFFB6C8C2, ACCENT = 0xFF77E0C8;
-    private final ClientController client;
     private final Screen parent;
     private final List<Button> tabs = new ArrayList<>();
     private Page page = Page.BASICS;
@@ -31,19 +30,10 @@ final class MahjongHelpScreen extends CompatScreen implements TablePage {
     private String query = "";
     private int left, top, panelWidth, panelHeight;
 
-    MahjongHelpScreen(ClientController client, Screen parent) {
+    MahjongHelpScreen(Screen parent, String ruleMode) {
         super(Component.translatable("satori.help.title"));
-        this.client = client;
         this.parent = parent;
-        ruleMode =
-                client.hosted != null && client.hosted.table() != null
-                        ? client.hosted.table().get("rule_mode").getAsString()
-                        : client.view != null ? client.view.ruleMode() : "riichi";
-    }
-
-    @Override
-    public ClientController controller() {
-        return client;
+        this.ruleMode = ruleMode;
     }
 
     private static Component tr(String key) {
@@ -145,7 +135,7 @@ final class MahjongHelpScreen extends CompatScreen implements TablePage {
 
     @Override
     public void tick() {
-        if (!client.seated()) RenderCompat.setScreen(minecraft, null);
+        if (SalasasaClient.INSTANCE.pos == null) RenderCompat.setScreen(minecraft, null);
     }
 
     @Override
@@ -169,7 +159,7 @@ final class MahjongHelpScreen extends CompatScreen implements TablePage {
 
     @Override
     public void onClose() {
-        RenderCompat.setScreen(minecraft, client.seated() ? parent : null);
+        RenderCompat.setScreen(minecraft, SalasasaClient.INSTANCE.pos == null ? null : parent);
     }
 
     @Override

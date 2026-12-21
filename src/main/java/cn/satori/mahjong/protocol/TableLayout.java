@@ -18,7 +18,58 @@ public final class TableLayout {
 
     private TableLayout() {}
 
-    public static List<Tile> layout(CloudView view) {
+    /** A seat-specific board snapshot for layout and animation. */
+    public interface View {
+        UUID gameId();
+        long version();
+        int viewerSeat();
+        String ruleMode();
+        String status();
+        JsonObject publicData();
+        List<Integer> hand(int seat);
+        OptionalInt winningTile(int seat);
+        boolean tableObserver();
+        boolean revealed(int seat);
+        boolean hasDrawn(int seat);
+        int drawnFace(int seat);
+        int voidSuit(int seat);
+        int decisionSeat();
+        String reactionDiscard();
+        TableWall wall();
+    }
+
+    public static int handOrder(int id) {
+        return switch (id) {
+            case 34 -> 4 * 2 + 1;
+            case 35 -> 13 * 2 + 1;
+            case 36 -> 22 * 2 + 1;
+            default -> id * 2;
+        };
+    }
+
+    public static String tileName(int id) {
+        if (id >= 0 && id < 27) return (id % 9 + 1) + new String[] {"m", "p", "s"}[id / 9];
+        return switch (id) {
+            case 27 -> "E";
+            case 28 -> "S";
+            case 29 -> "W";
+            case 30 -> "N";
+            case 31 -> "P";
+            case 32 -> "F";
+            case 33 -> "C";
+            case 34 -> "5mr";
+            case 35 -> "5pr";
+            case 36 -> "5sr";
+            default -> "?";
+        };
+    }
+
+    static int tileId(String name) {
+        for (int id = 0; id <= 37; id++) if (tileName(id).equals(name)) return id;
+        throw new IllegalArgumentException("invalid_action_tile");
+    }
+
+    public static List<Tile> layout(View view) {
         List<Tile> tiles = new ArrayList<>();
         JsonObject p = view.publicData();
         for (int seat = 0; seat < 4; seat++) {
@@ -26,7 +77,7 @@ public final class TableLayout {
             var winning = view.winningTile(seat);
             if (winning.isPresent()) {
                 int hiddenOrFace =
-                        view.tableObserver() || seat == view.viewerSeat || view.revealed(seat)
+                        view.tableObserver() || seat == view.viewerSeat() || view.revealed(seat)
                                 ? winning.getAsInt()
                                 : 37;
                 if (!hand.remove((Integer) hiddenOrFace))
@@ -37,7 +88,7 @@ public final class TableLayout {
             if (drawn && !hand.remove((Integer) drawnFace))
                 throw new IllegalArgumentException("drawn_tile_missing_from_hand");
             int voidSuit = view.voidSuit(seat);
-            hand.sort(Comparator.comparingInt(CloudView::handOrder));
+            hand.sort(Comparator.comparingInt(TableLayout::handOrder));
             float scale = 1;
             Map<Integer, Integer> occurrences = new HashMap<>();
             List<HandFace> handDisplay = new ArrayList<>();
@@ -170,9 +221,9 @@ public final class TableLayout {
             }
         }
         if (!Set.of("waiting_players", "ready", "cancelled").contains(view.status())) {
-            for (int i : view.wall.remaining) {
-                Tile wall = view.wall.tile(i);
-                for (var indicator : view.wall.indicators)
+            for (int i : view.wall().remaining) {
+                Tile wall = view.wall().tile(i);
+                for (var indicator : view.wall().indicators)
                     if (i == indicator.slot())
                         wall =
                                 wall.pose(
@@ -281,4 +332,3 @@ public final class TableLayout {
         };
     }
 }
-

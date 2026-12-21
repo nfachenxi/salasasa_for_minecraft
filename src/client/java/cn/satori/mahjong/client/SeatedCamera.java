@@ -10,13 +10,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Client-only camera entity. Never spawned, saved or sent to the server. */
 public final class SeatedCamera {
-    private static SatoriSeatPage pausedPage;
-
-    static void pause(SatoriSeatPage page) {
-        pausedPage = page;
-        RenderCompat.setScreen(Minecraft.getInstance(), new net.minecraft.client.gui.screens.PauseScreen(true));
-    }
-
     private static Marker camera;
     private static TableSeatEntity seat;
     private static BlockPos focus;
@@ -85,18 +78,10 @@ public final class SeatedCamera {
 
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        boolean wasSeated = active();
         var next = mc.player != null && mc.player.getVehicle() instanceof TableSeatEntity chair ? chair : null;
         if (mc.player == null || mc.level == null || next == null) {
             departing = null;
             reset();
-            if (mc.player != null
-                    && mc.level != null
-                    && (RenderCompat.getScreen(mc) instanceof SeatedTableScreen
-                            || RenderCompat.getScreen(mc) instanceof CameraSettingsScreen
-                            || wasSeated
-                                    && RenderCompat.getScreen(mc) instanceof TablePage page
-                                    && page.controller().hosted != null)) RenderCompat.setScreen(mc, null);
             return;
         }
         // The server owns dismounting; do not re-enter while its passenger update is in flight.
@@ -114,11 +99,7 @@ public final class SeatedCamera {
             oldPerspective = mc.options.getCameraType();
             transition(650_000_000L);
             // Player dimensions keep Camera's eye-height interpolation continuous at entry.
-            //? if >=26.2 {
-            /*camera = new Marker(EntityTypes.PLAYER, mc.level);
-            *///?} else {
             camera = new Marker(EntityType.PLAYER, mc.level);
-            //?}
             camera.setPos(from.x, from.y - camera.getEyeHeight(), from.z);
             camera.setYRot(fromYaw);
             camera.setXRot(fromPitch);
@@ -128,11 +109,6 @@ public final class SeatedCamera {
             mc.options.fov().set((int) TableCameraFraming.FOV);
             RenderCompat.setHudHidden(mc, true);
             mc.setCameraEntity(camera);
-        }
-        if (pausedPage != null && (RenderCompat.getScreen(mc) == null || RenderCompat.getScreen(mc) instanceof TablePage)) {
-            var page = pausedPage;
-            pausedPage = null;
-            if (RenderCompat.getScreen(mc) == null && page.controller().seated()) RenderCompat.setScreen(mc, page);
         }
         if (mc.getCameraEntity() != camera) mc.setCameraEntity(camera);
         if (mc.options.getCameraType() != CameraType.FIRST_PERSON)
@@ -160,7 +136,6 @@ public final class SeatedCamera {
     }
 
     public static void reset() {
-        pausedPage = null;
         if (camera == null) return;
         Minecraft mc = Minecraft.getInstance();
         var previous = camera;

@@ -116,33 +116,6 @@ final class WorldLocalBoards {
     private static final long INSERT_NS = 480_000_000L;
     private record Key(ResourceKey<Level> dimension, BlockPos pos) {}
 
-    record Ghost(int chair, String name, long started, boolean discard, int river, int count) {}
-    private static final Map<Key, List<Ghost>> GHOSTS = new HashMap<>();
-    static List<Ghost> ghosts(TableBlockEntity table) {
-        return GHOSTS.getOrDefault(new Key(table.getLevel().dimension(), table.getBlockPos()), List.of());
-    }
-
-    static void roster(ResourceKey<Level> dimension, BlockPos pos, JsonObject packet) {
-        var key = new Key(dimension, pos.immutable());
-        var old = GHOSTS.getOrDefault(key, List.of());
-        var players = new ArrayList<Ghost>();
-        for (var value : packet.getAsJsonArray("ghosts")) {
-            var row = value.getAsJsonObject();
-            int chair = PlayBoard.number(row, "chair", -1);
-            if (chair < 0 || chair > 3) continue;
-            String name = PlayBoard.text(row, "name");
-            int river = PlayBoard.number(row, "river", 0);
-            int count = PlayBoard.number(row, "count", 0);
-            Ghost prior = old.stream().filter(g -> g.chair == chair && g.name.equals(name)).findFirst().orElse(null);
-            boolean cut = prior != null && river > prior.river;
-            boolean draw = prior != null && count == prior.count + 1;
-            players.add(new Ghost(chair, name, cut || draw ? System.nanoTime() : prior == null ? 0 : prior.started,
-                    cut || !draw && prior != null && prior.discard, river, count));
-        }
-        if (players.isEmpty()) GHOSTS.remove(key);
-        else GHOSTS.put(key, List.copyOf(players));
-    }
-
     private static final Map<Key, Snapshot> TABLES = new HashMap<>();
     private record Calls(TableAnnouncements timeline, float rotation) {}
     record NearbyCall(BlockPos pos, float rotation, TableAnnouncements.Call call) {}
@@ -168,7 +141,6 @@ final class WorldLocalBoards {
     static void clear(ResourceKey<Level> dimension, BlockPos pos) {
         var key = new Key(dimension, pos.immutable());
         TABLES.remove(key);
-        GHOSTS.remove(key);
         CALLS.remove(key);
     }
 
@@ -230,7 +202,6 @@ final class WorldLocalBoards {
 
     static void clearAll() {
         TABLES.clear();
-        GHOSTS.clear();
         CALLS.clear();
     }
 

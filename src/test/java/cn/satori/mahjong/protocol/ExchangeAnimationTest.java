@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class ExchangeAnimationTest {
-    private static CloudView view(JsonObject raw) {
-        return new CloudView(
+    private static BoardFixture view(JsonObject raw) {
+        return new BoardFixture(
                 raw,
                 UUID.fromString(raw.get("game_id").getAsString()),
                 raw.get("viewer_seat").getAsInt());

@@ -70,7 +70,7 @@ class TableCenterTest {
         String original = raw.toString();
         var center =
                 TableCenter.from(
-                        new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 1));
+                        new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 1));
         assertEquals(1, center.viewer());
         assertEquals(1, center.roundWind());
         assertEquals(3, center.round());
@@ -102,7 +102,7 @@ class TableCenterTest {
                 int actor = seat;
                 var tiles =
                         TableLayout.layout(
-                                        new CloudView(
+                                        new BoardFixture(
                                                 raw,
                                                 UUID.fromString(raw.get("game_id").getAsString()),
                                                 seat))

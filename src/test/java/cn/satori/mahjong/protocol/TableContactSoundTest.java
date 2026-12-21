@@ -30,7 +30,7 @@ class TableContactSoundTest {
                 .getAsJsonArray("drawn_seats")
                 .set(0, new JsonPrimitive(true));
         raw.getAsJsonObject("private").addProperty("last_tsumo_tile", 34);
-        var view = new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        var view = new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
         var target = TableScene.layout(view);
         var drawn =
                 target.stream().filter(t -> t.key().endsWith("-drawn")).findFirst().orElseThrow();
@@ -64,11 +64,11 @@ class TableContactSoundTest {
         var raw = ProtocolTest.projection(0);
         var game = UUID.fromString(raw.get("game_id").getAsString());
         var scene = new TableScene();
-        scene.update(new CloudView(raw, game, 0), false, 1_000_000_000L);
+        scene.update(new BoardFixture(raw, game, 0), false, 1_000_000_000L);
         assertTrue(scene.sounds(0, 1_000_000_000L).isEmpty());
         raw.addProperty("view_version", 2);
         scene.update(
-                new CloudView(raw, game, 0),
+                new BoardFixture(raw, game, 0),
                 JsonParser.parseString(
                                 "[{\"type\":\"tsumo\",\"actor\":1},{\"type\":\"dahai\",\"actor\":1}]")
                         .getAsJsonArray(),
@@ -84,10 +84,10 @@ class TableContactSoundTest {
         assertEquals("tile.discard", discard.getFirst().name());
         assertTrue(scene.sounds(discard.getFirst().id(), 3_000_000_000L).isEmpty());
         raw.addProperty("view_version", 3);
-        scene.append(new CloudView(raw, game, 0), new JsonArray(), 3_050_000_000L);
+        scene.append(new BoardFixture(raw, game, 0), new JsonArray(), 3_050_000_000L);
         assertEquals(discard, scene.sounds(draw.getFirst().id(), 3_050_000_000L));
         raw.addProperty("view_version", 4);
-        scene.update(new CloudView(raw, game, 0), false, 3_100_000_000L);
+        scene.update(new BoardFixture(raw, game, 0), false, 3_100_000_000L);
         assertTrue(scene.sounds(0, 3_100_000_000L).isEmpty());
     }
 

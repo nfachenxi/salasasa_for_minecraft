@@ -1,26 +1,54 @@
 package cn.satori.mahjong.protocol;
 
+import com.google.gson.*;
 import java.util.*;
 
-/** UI selection only: every permitted combination comes from the Rust decision. */
+/** Maps selections of physical tiles to a legal exchange for the current decision. */
 public final class ExchangeSelection {
+    public interface Choices {
+        String decisionId();
+        List<Action> actions();
+        Map<String, String> handSlots();
+    }
+
+    public record Action(
+            String decisionId, String actionId, String type, String tile, JsonObject display) {
+        public Action consumeSlots(Collection<String> slots) {
+            var next = display.deepCopy();
+            var selected = new JsonArray();
+            slots.forEach(selected::add);
+            next.add("consume_slot_ids", selected);
+            return new Action(decisionId, actionId, type, tile, next);
+        }
+    }
+
+    public static List<Integer> actionTiles(Action action) {
+        List<Integer> result = new ArrayList<>();
+        var event = action.display().getAsJsonObject("event");
+        if (event == null) return List.of();
+        if (event.has("consumed") && !action.type().equals("kakan"))
+            event.getAsJsonArray("consumed").forEach(v -> result.add(TableLayout.tileId(v.getAsString())));
+        else if (event.has("pai")) result.add(TableLayout.tileId(event.get("pai").getAsString()));
+        return List.copyOf(result);
+    }
+
     private String decisionId = "";
     private final LinkedHashMap<String, Integer> selected = new LinkedHashMap<>();
 
-    public void synchronize(CloudView view) {
-        String id = view.decision() == null ? "" : view.decision().get("decision_id").getAsString();
+    public void synchronize(Choices view) {
+        String id = view.decisionId();
         if (!id.equals(decisionId)) {
             selected.clear();
             decisionId = id;
         }
     }
 
-    public boolean active(CloudView view) {
+    public boolean active(Choices view) {
         return view.actions().stream().anyMatch(a -> a.type().equals("exchange_three"));
     }
 
-    private static List<Integer> tiles(CloudView.Action action) {
-        return CloudPresentation.actionTiles(action).stream().sorted().toList();
+    private static List<Integer> tiles(Action action) {
+        return actionTiles(action).stream().sorted().toList();
     }
 
     private static boolean contains(List<Integer> available, Collection<Integer> picked) {
@@ -29,7 +57,7 @@ public final class ExchangeSelection {
         return true;
     }
 
-    public boolean canToggle(CloudView view, String key, int face) {
+    public boolean canToggle(Choices view, String key, int face) {
         if (selected.containsKey(key)) return true;
         var next = new ArrayList<>(selected.values());
         next.add(face);
@@ -38,12 +66,12 @@ public final class ExchangeSelection {
                 .anyMatch(a -> contains(tiles(a), next));
     }
 
-    public void toggle(CloudView view, String key, int face) {
+    public void toggle(Choices view, String key, int face) {
         if (selected.containsKey(key)) selected.remove(key);
         else if (canToggle(view, key, face)) selected.put(key, face);
     }
 
-    public Optional<CloudView.Action> action(CloudView view) {
+    public Optional<Action> action(Choices view) {
         if (selected.size() != 3) return Optional.empty();
         var picked = selected.values().stream().sorted().toList();
         return view.actions().stream()

@@ -14,14 +14,14 @@ class TableCallsTest {
         var raw = ProtocolTest.projection(0);
         var game = UUID.fromString(raw.get("game_id").getAsString());
         var scene = new TableScene();
-        scene.update(new CloudView(raw, game, 0), false, 1_000_000_000L);
+        scene.update(new BoardFixture(raw, game, 0), false, 1_000_000_000L);
         assertNull(scene.call(1_000_000_000L));
         raw.addProperty("view_version", 2);
         var events =
                 JsonParser.parseString(
                                 "[{\"type\":\"pon\",\"actor\":1,\"target\":0},{\"type\":\"pon\",\"actor\":2,\"target\":1},{\"type\":\"reach_accepted\",\"actor\":2}]")
                         .getAsJsonArray();
-        scene.update(new CloudView(raw, game, 0), events, 2_000_000_000L);
+        scene.update(new BoardFixture(raw, game, 0), events, 2_000_000_000L);
         var first = scene.call(2_050_000_000L);
         var second = scene.call(2_800_000_000L);
         assertEquals("pon", first.voice());
@@ -59,7 +59,7 @@ class TableCallsTest {
     }
 
     @Test
-    void decisionSourceAndAiSeatsComeOnlyFromTheCloudProjection() {
+    void decisionSourceAndAiSeatsComeOnlyFromTheBoardSnapshot() {
         var raw = ProtocolTest.projection(0);
         raw.getAsJsonObject("display").addProperty("decision_seat", 3);
         raw.getAsJsonObject("public").addProperty("tsumo_actor", 0);
@@ -68,10 +68,10 @@ class TableCallsTest {
                         "seats",
                         JsonParser.parseString(
                                 "[{\"seat\":0,\"kind\":\"human\"},{\"seat\":1,\"kind\":\"ai\"},{\"seat\":2,\"kind\":\"human\"},{\"seat\":3,\"kind\":\"ai\"}]"));
-        var view = new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        var view = new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
         assertEquals(3, view.decisionSeat());
         assertEquals(java.util.List.of(1, 3), view.aiSeats());
         raw.getAsJsonObject("display").add("decision_seat", JsonNull.INSTANCE);
-        assertEquals(-1, new CloudView(raw, view.gameId, 0).decisionSeat());
+        assertEquals(-1, new BoardFixture(raw, view.gameId, 0).decisionSeat());
     }
 }

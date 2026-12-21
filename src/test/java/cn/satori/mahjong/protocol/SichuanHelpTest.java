@@ -18,7 +18,7 @@ class SichuanHelpTest {
             for (var entry : examples.entrySet()) {
                 var raw = entry.getValue().getAsJsonObject();
                 var view =
-                        new CloudView(
+                        new BoardFixture(
                                 raw,
                                 java.util.UUID.fromString(raw.get("game_id").getAsString()),
                                 0);

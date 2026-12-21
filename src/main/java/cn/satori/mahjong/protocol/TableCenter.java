@@ -94,7 +94,7 @@ public record TableCenter(
                 displaySeats);
     }
 
-    public static TableCenter from(CloudView view) {
+    public static TableCenter from(TableLayout.View view) {
         var p = view.publicData();
         int dealer = p.get("oya").getAsInt();
         int active = view.decisionSeat();
@@ -123,7 +123,7 @@ public record TableCenter(
                                             .get(seat)
                                             .getAsBoolean()));
         return new TableCenter(
-                view.viewerSeat,
+                view.viewerSeat(),
                 view.ruleMode(),
                 view.ruleMode().equals("sichuan")
                         ? p.getAsJsonObject("sichuan").get("opening_phase").getAsString()

@@ -1,7 +1,6 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.HostedPackets;
-import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.TablePackets;
 import cn.satori.mahjong.TableSeatEntity;
 import cn.satori.mahjong.client.platform.SatoriClientPlatform;
@@ -13,14 +12,8 @@ import net.minecraft.resources.ResourceLocation;
 
 public final class SatoriClient {
     public static final ResourceLocation[] EXTRA_MODEL_IDS = {
-            ResourceLocation.fromNamespaceAndPath("satori_mahjong", "gui/table"),
-            ResourceLocation.fromNamespaceAndPath("satori_mahjong", "gui/satori_table")
+            ResourceLocation.fromNamespaceAndPath("satori_mahjong", "gui/table")
     };
-
-    public static final ClientTables TABLES =
-            new ClientTables(
-                    new cn.satori.mahjong.protocol.AccountConfig(
-                            SatoriMahjong.configPath().resolve("satori-mahjong-account.json")));
 
     private SatoriClient() {}
 
@@ -32,15 +25,7 @@ public final class SatoriClient {
         return SatoriPlatform.loaderOrDefault();
     }
 
-    public static void sendPresence(TablePackets.Presence packet) {
-        SatoriClientPlatform.get().sendToServer(packet);
-    }
-
     public static void sendHosted(HostedPackets.Request packet) {
-        SatoriClientPlatform.get().sendToServer(packet);
-    }
-
-    public static void sendLink(TablePackets.Link packet) {
         SatoriClientPlatform.get().sendToServer(packet);
     }
 
@@ -55,7 +40,6 @@ public final class SatoriClient {
     public static void handleHostedState(HostedPackets.State packet) {
         var json = JsonParser.parseString(packet.json()).getAsJsonObject();
         if (json.has("salasasa")) SalasasaClient.INSTANCE.accept(packet, json);
-        else TABLES.hosted(packet);
     }
 
     public static void onStartClientTick(Minecraft client) {
@@ -65,7 +49,6 @@ public final class SatoriClient {
                 && client.player.getVehicle() instanceof TableSeatEntity seat
                 && seat.center().equals(session.pos)
                 && session.board.active
-                && !session.spectator
                 && client.options.keyShift.isDown()) {
             client.options.keyShift.setDown(false);
             session.openLeaveConfirm();
@@ -74,7 +57,6 @@ public final class SatoriClient {
 
     public static void onEndClientTick(Minecraft client) {
         SalasasaClient.INSTANCE.tick();
-        TABLES.tick();
         SeatedCamera.tick();
     }
 
@@ -85,16 +67,15 @@ public final class SatoriClient {
 
     public static void onDisconnect() {
         SalasasaClient.INSTANCE.reset();
-        TABLES.disconnect();
     }
 
     public static void onClientStopping() {
-        TABLES.disconnect();
+        SalasasaClient.INSTANCE.reset();
     }
 
     public static int executeSalasasaCommand() {
         var session = SalasasaClient.INSTANCE;
-        if (session.pos != null || session.handedOffRoom) session.show(session.page);
+        if (session.pos != null) session.show(session.page);
         return 1;
     }
 }

@@ -33,8 +33,8 @@ final class TableStickers {
     }
 
     void send(SalasasaClient client, int number) {
-        if (!client.board.active || client.board.finished() || client.spectator
-                || client.library.table != null || cooldownSeconds() > 0) return;
+        if (!client.board.active || client.board.finished()
+                || cooldownSeconds() > 0) return;
         sent = System.nanoTime();
         client.action(TurtleSticker.request(client.board.id, number));
     }

@@ -10,10 +10,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
-/**
- * Server/client envelopes. Seat/account state is private; table_view is scoped to one recipient by
- * Rust.
- */
+/** Local table messages scoped to a dimension, a block and one player. */
 public final class HostedPackets {
     private HostedPackets() {}
 
@@ -25,22 +22,20 @@ public final class HostedPackets {
         @Override public Type<ClientSupport> type() { return TYPE; }
     }
 
-    public record Request(ResourceKey<Level> dimension, BlockPos pos, boolean control, String json)
+    public record Request(ResourceKey<Level> dimension, BlockPos pos, String json)
             implements CustomPacketPayload {
-        public static final Type<Request> TYPE = new Type<>(SatoriMahjong.id("hosted_request_v7"));
+        public static final Type<Request> TYPE = new Type<>(SatoriMahjong.id("local_request_v1"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Request> CODEC =
                 StreamCodec.of(
                         (b, p) -> {
                             b.writeResourceKey(p.dimension);
                             b.writeBlockPos(p.pos);
-                            b.writeBoolean(p.control);
                             b.writeUtf(p.json, 8192);
                         },
                         b ->
                                 new Request(
                                         b.readResourceKey(Registries.DIMENSION),
                                         b.readBlockPos(),
-                                        b.readBoolean(),
                                         b.readUtf(8192)));
 
         @Override
@@ -55,15 +50,14 @@ public final class HostedPackets {
     }
 
     public record State(
-            ResourceKey<Level> dimension, BlockPos pos, boolean control, boolean open, String json)
+            ResourceKey<Level> dimension, BlockPos pos, boolean open, String json)
             implements CustomPacketPayload {
-        public static final Type<State> TYPE = new Type<>(SatoriMahjong.id("hosted_state_v7"));
+        public static final Type<State> TYPE = new Type<>(SatoriMahjong.id("local_state_v1"));
         public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC =
                 StreamCodec.of(
                         (b, p) -> {
                             b.writeResourceKey(p.dimension);
                             b.writeBlockPos(p.pos);
-                            b.writeBoolean(p.control);
                             b.writeBoolean(p.open);
                             b.writeUtf(p.json, 65536);
                         },
@@ -71,7 +65,6 @@ public final class HostedPackets {
                                 new State(
                                         b.readResourceKey(Registries.DIMENSION),
                                         b.readBlockPos(),
-                                        b.readBoolean(),
                                         b.readBoolean(),
                                         b.readUtf(65536)));
 

@@ -218,10 +218,10 @@ class TableAnimationTest {
         assertSame(after, scene.sample(3_000_000_000L));
     }
 
-    private static CloudView view(long version) {
+    private static BoardFixture view(long version) {
         JsonObject raw = ProtocolTest.projection(0);
         raw.addProperty("view_version", version);
-        return new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        return new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
     }
 
     private static JsonArray events(String json) {
@@ -231,7 +231,7 @@ class TableAnimationTest {
     @Test
     void liftOpensBeforeWallsRiseAndClosesBeforeActionsUnlock() {
         TableScene scene = new TableScene();
-        CloudView view = view(1);
+        BoardFixture view = view(1);
         long now = 10_000_000_000L;
         scene.update(view, events("[{\"type\":\"start_kyoku\"}]"), now);
         assertEquals(0, scene.shutter(now));

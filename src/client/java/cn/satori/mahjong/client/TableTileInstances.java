@@ -1,4 +1,3 @@
-//? if <1.21.9 {
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.SatoriMahjong;
@@ -514,4 +513,3 @@ final class TableTileInstances implements AutoCloseable {
         MemoryUtil.memFree(matBuf);
     }
 }
-//?}

@@ -1,8 +1,6 @@
 package cn.satori.mahjong;
 
-//? if <26.3 {
 import com.mojang.serialization.MapCodec;
-//?}
 
 import net.minecraft.core.*;
 import net.minecraft.server.level.ServerLevel;
@@ -23,12 +21,10 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
     }
 
-    //? if <26.3 {
     @Override
     protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
         return simpleCodec(ChairBlock::new);
     }
-    //?}
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> b) {
@@ -50,14 +46,6 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
                 });
     }
 
-    //? if >=1.21.5 {
-    /*@Override
-    protected void affectNeighborsAfterRemoval(
-            BlockState state, ServerLevel serverLevel, BlockPos pos, boolean moving) {
-        super.affectNeighborsAfterRemoval(state, serverLevel, pos, moving);
-        TableAssembly.removed(serverLevel, pos.relative(state.getValue(FACING), 2), false);
-    }
-    *///?} else {
     @Override
     protected void onRemove(
             BlockState state,
@@ -70,43 +58,14 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
             TableAssembly.removed(serverLevel, pos.relative(state.getValue(FACING), 2), false);
         }
     }
-    //?}
 
     @Override
     protected float getDestroyProgress(
             BlockState state, Player player, BlockGetter level, BlockPos pos) {
         if (player.isCreative()) return super.getDestroyProgress(state, player, level, pos);
-        BlockPos center = pos.relative(state.getValue(FACING), 2);
-        if (TableBlock.isOnlineProtected(level, center)) return 0.0f;
         // Fixed 10.0 seconds (200 ticks) for both bare hands and any tool, no Shift required.
         return 1.0f / 200.0f;
     }
-
-    //? if >=1.21.2 {
-    /*@Override
-    protected void onExplosionHit(
-            BlockState state,
-            ServerLevel level,
-            BlockPos pos,
-            Explosion explosion,
-            java.util.function.BiConsumer<net.minecraft.world.item.ItemStack, BlockPos> dropConsumer) {
-        BlockPos center = pos.relative(state.getValue(FACING), 2);
-        if (TableBlock.isOnlineProtected(level, center)) return;
-        super.onExplosionHit(state, level, pos, explosion, dropConsumer);
-    }
-    *///?} else {
-    @Override
-    protected void onExplosionHit(
-            BlockState state,
-            Level level,
-            BlockPos pos,
-            Explosion explosion,
-            java.util.function.BiConsumer<net.minecraft.world.item.ItemStack, BlockPos> dropConsumer) {
-        BlockPos center = pos.relative(state.getValue(FACING), 2);
-        if (TableBlock.isOnlineProtected(level, center)) return;
-        super.onExplosionHit(state, level, pos, explosion, dropConsumer);
-    }
-    //?}
 
     @Override
     public BlockState playerWillDestroy(
@@ -125,7 +84,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
             if (level.getBlockEntity(center) instanceof TableBlockEntity table) {
                 if (player.isShiftKeyDown() && table.session.openChairBotMenu(serverPlayer, chair))
                     return InteractionResult.SUCCESS;
-                if (!table.isSatoriTable() && table.session.requestHandReveal(serverPlayer, chair))
+                if (table.session.requestHandReveal(serverPlayer, chair))
                     return InteractionResult.SUCCESS;
                 if (TableSession.tryToggleChairBot(table, serverPlayer, chair)) return InteractionResult.SUCCESS;
             }

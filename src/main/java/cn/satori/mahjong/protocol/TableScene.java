@@ -200,11 +200,11 @@ public final class TableScene {
     private String settledReaction, pulsingReaction;
     private long reactionSince;
 
-    public static List<Tile> layout(CloudView view) {
+    public static List<Tile> layout(TableLayout.View view) {
         return TableLayout.layout(view);
     }
 
-    public void update(CloudView view, boolean animate, long now) {
+    public void update(TableLayout.View view, boolean animate, long now) {
         JsonArray events = new JsonArray();
         if (animate) {
             var event = new com.google.gson.JsonObject();
@@ -214,18 +214,18 @@ public final class TableScene {
         update(view, events, now);
     }
 
-    public void update(CloudView view, JsonArray events, long now) {
+    public void update(TableLayout.View view, JsonArray events, long now) {
         update(view, events, now, true);
     }
 
     /** Append a continuous frame; metadata-only updates preserve queued tile motion. */
-    public void append(CloudView view, JsonArray events, long now) {
+    public void append(TableLayout.View view, JsonArray events, long now) {
         update(view, events, now, false);
     }
 
-    private void update(CloudView view, JsonArray events, long now, boolean snapshot) {
-        updateProjected(view.gameId, view.version, layout(view), TableCenter.from(view),
-                view.reactionDiscard(), view.wall, events, now, snapshot);
+    private void update(TableLayout.View view, JsonArray events, long now, boolean snapshot) {
+        updateProjected(view.gameId(), view.version(), layout(view), TableCenter.from(view),
+                view.reactionDiscard(), view.wall(), events, now, snapshot);
     }
 
     /** Accept a per-seat projection from a different authoritative rules service. */

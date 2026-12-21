@@ -29,8 +29,8 @@ class TableWallTest {
             var after = update.getAsJsonObject("view");
             var id = UUID.fromString(after.get("game_id").getAsString());
             var scene = new TableScene();
-            scene.update(new CloudView(before, id, 0), false, 0);
-            var target = new CloudView(after, id, 0);
+            scene.update(new BoardFixture(before, id, 0), false, 0);
+            var target = new BoardFixture(after, id, 0);
             assertDoesNotThrow(
                     () -> scene.update(target, update.getAsJsonArray("events"), 0), entry.getKey());
             for (long time = 0; time <= 5_000_000_000L; time += 100_000_000L) {
@@ -57,7 +57,7 @@ class TableWallTest {
     void dealerExtraOpeningTileLeavesTheWallAndJoinsTheStandingHand() throws IOException {
         var update = opening();
         var raw = update.getAsJsonObject("view");
-        var view = new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        var view = new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
         var target = new ArrayList<>(TableScene.layout(view));
         var existingDraw = target.stream().filter(tile -> tile.key().endsWith("-drawn")).findFirst().orElseThrow();
         var standing = TableLayout.handTile("hand-dealer-opening-extra", existingDraw.seat(), existingDraw.face(),
@@ -112,7 +112,7 @@ class TableWallTest {
     void openingConsumesOnlyTheRustDealSlotsAndAllTilesConverge() throws IOException {
         var update = opening();
         var raw = update.getAsJsonObject("view");
-        var view = new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        var view = new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
         var scene = new TableScene();
         scene.update(view, update.getAsJsonArray("events"), 0);
         assertEquals(136, scene.sample(2_000_000_000L).size());

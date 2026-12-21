@@ -107,19 +107,12 @@ class MatchLedgerTest {
     }
 
     @Test
-    void routesSeatAndSpectatorOperations() {
-        assertEquals(
-                "room/add_smart_bot",
-                SalasasaProtocol.addBot("42", 3, 2).get("type").getAsString());
-        assertEquals(3, SalasasaProtocol.kick("42", 3, 0).get("seat_index").getAsInt());
+    void routesLocalVotesAndRejectsInvalidCommands() {
         assertEquals(
                 "gamestate/vote_resume",
                 SalasasaProtocol.vote("42", "resume").get("type").getAsString());
         assertEquals("agree", SalasasaProtocol.vote("42", "agree").get("vote").getAsString());
         assertThrows(
                 IllegalArgumentException.class, () -> SalasasaProtocol.vote("42", "admin_pause"));
-        assertEquals(
-                "request",
-                SalasasaProtocol.profile(301, "request").get("data_request_id").getAsString());
     }
 }

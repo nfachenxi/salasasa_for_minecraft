@@ -33,7 +33,7 @@ class DrawnHandTest {
 
     private static List<TableScene.Tile> tiles(JsonObject raw) {
         return TableScene.layout(
-                new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0));
+                new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0));
     }
 
     private static List<TableScene.Tile> hand(List<TableScene.Tile> all, int seat) {

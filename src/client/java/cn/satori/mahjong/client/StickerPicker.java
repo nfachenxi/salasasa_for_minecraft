@@ -19,7 +19,7 @@ final class StickerPicker {
 
     void populate(SalasasaScreen screen) {
         var c = screen.c;
-        if (!c.board.active || c.board.finished() || c.spectator || c.library.table != null) {
+        if (!c.board.active || c.board.finished()) {
             open = false;
             return;
         }

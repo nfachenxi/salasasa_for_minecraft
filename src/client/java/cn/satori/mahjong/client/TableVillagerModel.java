@@ -36,21 +36,12 @@ final class TableVillagerModel {
     };
     private static final ResourceLocation PIGLIN_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/piglin/zombified_piglin.png");
-    //? if >=26.1 {
-    /*private static final ResourceLocation WITCH_TEX =
-            ResourceLocation.withDefaultNamespace("textures/entity/witch/witch.png");
-    private static final ResourceLocation ENDERMAN_TEX =
-            ResourceLocation.withDefaultNamespace("textures/entity/enderman/enderman.png");
-    private static final ResourceLocation TRADER_TEX =
-            ResourceLocation.withDefaultNamespace("textures/entity/wandering_trader/wandering_trader.png");
-    *///?} else {
     private static final ResourceLocation WITCH_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/witch.png");
     private static final ResourceLocation ENDERMAN_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/enderman/enderman.png");
     private static final ResourceLocation TRADER_TEX =
             ResourceLocation.withDefaultNamespace("textures/entity/wandering_trader.png");
-    //?}
 
     // Villager / Trader (64x64)
     private final ModelPart vHead, vBody, vArms, vLeftLeg, vRightLeg;

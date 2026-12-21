@@ -8,7 +8,6 @@ import cn.salasasa.platform.ProjectedWall;
 import cn.salasasa.platform.BoardPerspective;
 import cn.salasasa.platform.HongqueTiles;
 import cn.salasasa.platform.HongqueWire;
-import cn.salasasa.platform.RecordedTable;
 import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.SalasasaProtocol;
 import cn.salasasa.platform.TableActionCatalog;
@@ -91,11 +90,10 @@ final class PlayBoard {
     private final HandDragPreview handDrag = new HandDragPreview();
     private final boolean[] mutedStickers = new boolean[4];
     private int seatMenuOpen = -1;
-    private long lastCountdownSecond = -1;
     private int lastDecisionSoundTick = -1;
     private String lastDealtKey = "";
     private boolean openingControlsHidden;
-    private boolean autoSort = true, autoFlower = true, autoWin, autoPass, autoCut, timeoutHosted;
+    private boolean autoSort = true, autoFlower = true, autoWin, autoPass, autoCut;
     private int discardSelection = -1;
     private boolean handAsk, hasFlowers, quickControlsCollapsed = true;
     private int actionRows;
@@ -244,7 +242,6 @@ final class PlayBoard {
     }
 
     void clear() {
-        clearRecordCues();
         stickers.clear();
         hongqueVersion = hongqueEvent = hongqueResultRound = -1;
         clearRound();
@@ -267,7 +264,6 @@ final class PlayBoard {
         lastDiscardSeat = -1;
         readySeats.clear();
         waitingForReady = false;
-        lastCountdownSecond = -1;
         lastDecisionSoundTick = -1;
         presentation.tenhouState(false, -1, List.of(), List.of());
         ended = false;
@@ -383,18 +379,18 @@ final class PlayBoard {
             JsonObject j = packet.getAsJsonObject("game_info");
             if (j.has("players_info") && j.has("gamestate_id")) {
                 boolean exchanged = number(j, "sbr_exchange_direction", 0) > 0;
-                boolean opening = type.endsWith("/game_start") && !client.spectator && !exchanged
+                boolean opening = type.endsWith("/game_start") && !exchanged
                         && !bool(packet, "restore_hand");
                 boolean same = active && id.equals(text(j, "gamestate_id"));
                 int view = BoardPerspective.resolve(packet,
-                        client.online && !client.spectator && client.library.table == null ? client.userId : 0,
+                        0,
                         same ? seats[viewer].original : -1, same ? viewer : 0);
                 int regionalHand = cn.salasasa.platform.RegionalGamePackets.roundIdentity(j);
                 String dealKey = text(j, "gamestate_id") + "#" + (j.has("hand_serial")
                         ? text(j, "hand_serial")
                         : regionalHand >= 0 ? Integer.toString(regionalHand)
                         : number(j, "current_round", 0) + "/" + number(j, "honba", 0));
-                boolean sameRound = same && dealKey.equals(displayedHand) && client.library.table == null;
+                boolean sameRound = same && dealKey.equals(displayedHand);
                 boolean openingHands = opening && !sameRound && j.getAsJsonArray("players_info").asList().stream()
                         .map(JsonElement::getAsJsonObject)
                         .allMatch(player -> HongqueWire.array(player, "discard_tiles").isEmpty()
@@ -595,7 +591,7 @@ final class PlayBoard {
                     status = tr("salasasa.game.opening_flowers", seats[actor].displayName());
                     waitingForAskSince = 0;
                 }
-                if (actor == viewer && !client.spectator && ask.has("local_hand_tiles")) {
+                if (actor == viewer && ask.has("local_hand_tiles")) {
                     Seat own = seats[viewer];
                     var hand = ints(ask, "local_hand_tiles");
                     boolean draw = ask.has("local_draw_slot") ? bool(ask, "local_draw_slot") : own.draw;
@@ -651,7 +647,6 @@ final class PlayBoard {
             choosingRiichi = false;
             choosingChi = false;
             tenhouSelected.clear();
-            lastCountdownSecond = -1;
             syncTenhouHighlights();
         }
         if (packet.has("show_result_info") || packet.has("settlement_sync") || type.endsWith("/game_end"))
@@ -660,7 +655,7 @@ final class PlayBoard {
             var detail = packet.getAsJsonObject("show_result_info");
             boolean settlementStep = !text(detail, "liuju_step").isEmpty()
                     || text(detail, "hu_class").equals("liuju");
-            if (client.library.table == null && settlementStep
+            if (settlementStep
                     && (!sichuanResults.isEmpty() || sichuanRevealUntil > scene.now()
                             || roundResult != null && roundResult.isStaged())) {
                 sichuanResults.addLast(detail.deepCopy());
@@ -757,7 +752,6 @@ final class PlayBoard {
                                     .sorted(Comparator.comparingInt(o -> number(o, "rank", 9)))
                                     .toList();
                     var end = packet.getAsJsonObject("game_end_info");
-                    boolean ranked = text(end, "room_type").equals("match");
                     for (var row : rows) {
                         int original = number(row, "original_player_index", -1);
                         String name = text(row, "username");
@@ -770,8 +764,7 @@ final class PlayBoard {
                         String placing = tr("salasasa.hud.rank", number(row, "rank", 0),
                                 PlatformText.playerName(number(row, "user_id", -1), text(row, "username")),
                                 number(row, "score", 0));
-                        String rating = cn.salasasa.platform.RankedSettlement.ratingText(row, ranked);
-                        return rating.isEmpty() ? placing : placing + "  " + rating;
+                        return placing;
                     }).toList();
                 }
             }
@@ -797,9 +790,6 @@ final class PlayBoard {
                 presentation.indicators(dora, playerCount == 3);
                 cue(events, "dora", -1, -1);
             }
-        }
-        if (packet.has("timeout_auto_moqie") && !client.spectator && client.online) {
-            timeoutHosted = bool(packet, "timeout_auto_moqie");
         }
         if (packet.has("refresh_player_tag_list_info") && packet.get("refresh_player_tag_list_info").isJsonObject()) {
             JsonObject tags = packet.getAsJsonObject("refresh_player_tag_list_info");
@@ -895,7 +885,7 @@ final class PlayBoard {
             target = last == null ? 0 : HongqueTiles.id(last.get("tile"));
             for (var event : pendingEvents) hongqueEvent = Math.max(hongqueEvent, number(event, "id", -1));
             JsonArray cues = new JsonArray();
-            if (text(state, "sync_mode").equals("round_start") && !client.spectator)
+            if (text(state, "sync_mode").equals("round_start"))
                 cue(cues, "start_kyoku", dealer, -1);
             updateScene(projectedCenter(), cues, scene.now(), cues.isEmpty());
         } else {
@@ -920,7 +910,7 @@ final class PlayBoard {
         String phase = text(state, "phase");
         var legal = new ArrayList<String>();
         boolean activeWindow = phase.equals("claim") || phase.equals("turn");
-        if (activeWindow && !client.spectator) for (String action : strings(state, "legal_actions")) {
+        if (activeWindow) for (String action : strings(state, "legal_actions")) {
             legal.add(switch (action) {
                 case "discard" -> "cut";
                 case "supplement" -> "nuki";
@@ -1127,7 +1117,7 @@ final class PlayBoard {
 
     private void updateScene(TableCenter center, JsonArray events, long now, boolean snapshot) {
         TableWall wallFrame = wall.frame(wallSize(), channel.equals("hongque"));
-        if (client.library.table == null) scene.catchUpLive(now);
+        scene.catchUpLive(now);
         scene.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
                 ++version, layout(wallFrame), center, reactionDiscardKey(), wallFrame, events, now, snapshot);
     }
@@ -1155,38 +1145,16 @@ final class PlayBoard {
     }
 
     private void playDecisionSound() {
-        if (client.spectator || client.library.table != null || lastDecisionSoundTick == tick) return;
+        if (lastDecisionSoundTick == tick) return;
         if (options.stream().anyMatch(action -> !Set.of("cut", "pass", "force_pass", "ready").contains(action))) {
             lastDecisionSoundTick = tick;
             TableCalls.play("ui.decision", .7f);
         }
     }
 
-    private TableScene recordCues = new TableScene();
-    private long recordCueVersion;
-
-    void clearRecordCues() {
-        recordCues = new TableScene();
-        recordCueVersion = 0;
-    }
-
-    TableScene soundScene() { return client.library.table == null ? scene : recordCues; }
+    TableScene soundScene() { return scene; }
 
     List<TableAnnouncements.Call> visibleCalls(long now) { return soundScene().announcements(now); }
-
-    void playRecordCues(List<RecordedTable.ActionCue> moves) {
-        if (moves.isEmpty()) return;
-        JsonArray events = new JsonArray();
-        for (var move : moves) {
-            var playback = cue(events, "voice", move.seat(), -1);
-            markCall(playback, actionVisual(move.action()));
-            if (!move.sound().isEmpty()) playback.addProperty("voice", move.sound());
-        }
-        long now = recordCues.now();
-        recordCues.sample(now);
-        recordCues.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
-                ++recordCueVersion, List.of(), null, null, null, events, now, false);
-    }
 
     int currentTurn() { return turn; }
 
@@ -1374,7 +1342,7 @@ final class PlayBoard {
         if (!active || !id.equals(text(j, "gamestate_id")) || round != number(j, "current_round", 0)) {
             autoSort = !j.has("washizu_layouts") || j.get("washizu_layouts").isJsonNull();
             autoFlower = true;
-            autoWin = autoPass = autoCut = timeoutHosted = false;
+            autoWin = autoPass = autoCut = false;
         }
         String roomRule = text(j, "room_rule");
         hasFlowers = roomRule.equals("shanghai") || (roomRule.isEmpty() || roomRule.equals("guobiao"))
@@ -1488,7 +1456,7 @@ final class PlayBoard {
         if (j.has("unlimited_info")) updateUnlimited(j.getAsJsonObject("unlimited_info"));
         restoreWall(number(j, "replacement_draws", completedReplacements()));
         firstActionAfterSnapshot = !j.has("replacement_draws");
-        if (turn == viewer && separateDraw(seats[viewer]) && !client.spectator && client.library.table == null)
+        if (turn == viewer && separateDraw(seats[viewer]))
             waitingForAskSince = System.nanoTime();
     }
 
@@ -1570,7 +1538,6 @@ final class PlayBoard {
         choosingRiichi = false;
         choosingChi = false;
         tenhouSelected.clear();
-        lastCountdownSecond = -1;
         syncTenhouHighlights();
         for (String act : actions) {
             switch (act) {
@@ -1587,7 +1554,7 @@ final class PlayBoard {
                 }
                 case "deal_tile", "deal_buhua_tile", "deal_gang_tile", "deal_nuki_tile" -> {
                     int tile = number(j, "deal_tile", 0);
-                    if (tile <= 0 && who == viewer && !client.spectator && client.library.table == null) {
+                    if (tile <= 0 && who == viewer) {
                         pendingHandSync = true;
                         requestHandSync();
                         break;
@@ -1605,7 +1572,7 @@ final class PlayBoard {
                     } else remaining = Math.max(0, remaining - 1);
                     turn = who;
                     if (who == viewer && separateDraw(s) && !bool(j, "opening_buhua")
-                            && !client.spectator && client.library.table == null)
+                           )
                         waitingForAskSince = System.nanoTime();
                 }
                 case "buhua", "nuki" -> {
@@ -1701,7 +1668,7 @@ final class PlayBoard {
         endingUnlimited = bool(state, "finishing");
         withdrew = false;
         var players = state.getAsJsonArray("withdrawn_players");
-        int ownUserId = client.online ? client.userId : seats[viewer].uid;
+        int ownUserId = seats[viewer].uid;
         if (players != null) for (var player : players) {
             if (number(player.getAsJsonObject(), "user_id", -1) == ownUserId) withdrew = true;
         }
@@ -1752,7 +1719,7 @@ final class PlayBoard {
             int position = 0;
             for (int index : displayOrder(s)) {
                 boolean drawn = separateDraw(s) && index == s.hand.size() - 1 && position == s.hand.size() - 1;
-                boolean revealed = s.revealed || client.library.table != null && client.library.openHands;
+                boolean revealed = s.revealed;
                 Tile handTile = TableLayout.handTile(
                                 handKey(seat, index),
                                 seat,
@@ -1761,7 +1728,7 @@ final class PlayBoard {
                                 1,
                                 drawn,
                                 revealed);
-                if (seat == viewer && !revealed && !client.spectator && client.library.table == null) {
+                if (seat == viewer && !revealed) {
                     handTile = HandViewMode.current().apply(handTile);
                     if ((choosingRiichi && canCut(index))
                             || (isTenhouClaimActive() && tenhouSelected.contains(index))) {
@@ -1870,7 +1837,6 @@ final class PlayBoard {
         choosingRiichi = false;
         choosingChi = false;
         tenhouSelected.clear();
-        lastCountdownSecond = -1;
         syncTenhouHighlights();
         ask.remove("forbidden_cut_tiles");
         client.action(j);
@@ -1881,17 +1847,14 @@ final class PlayBoard {
         long now = System.nanoTime();
         if (now - handSyncAfter < 0 || client.pos == null) return;
         handSyncAfter = now + 2_000_000_000L;
-        if (client.online) client.send(SalasasaProtocol.reconnect(true));
-        else {
             var request = new JsonObject();
             request.addProperty("type", "salasasa/resync_hand");
             request.addProperty("gamestate_id", id);
             client.action(request);
-        }
     }
 
     void tickQuickActions() {
-        if (!active || ended || client.spectator || client.library.table != null || !result.isEmpty()) return;
+        if (!active || ended || !result.isEmpty()) return;
         boolean hidden = openingDealPending();
         if (openingControlsHidden != hidden) {
             openingControlsHidden = hidden;
@@ -1911,7 +1874,7 @@ final class PlayBoard {
         String action = cn.salasasa.platform.QuickActionPolicy.choose(options, handAsk,
                 "deal_gang_tile".equals(text(ask, "deal_tile_type")), autoWin,
                 hasFlowers && autoFlower, autoPass,
-                autoCut || timeoutHosted || own.stick,
+                autoCut || own.stick,
                 own.draw && draw >= 0 && canCut(draw));
         if (action.isEmpty() || System.nanoTime() - autoAfter < (action.equals("cut") ? 500_000_000L : 300_000_000L))
             return;
@@ -1934,7 +1897,7 @@ final class PlayBoard {
         });
         fold.setHeight(h);
         fold.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
-                LobbyLibrary.label(expanded ? "collapse_tools" : "expand_tools")));
+                net.minecraft.network.chat.Component.translatable(expanded ? "salasasa.library.collapse_tools" : "salasasa.library.expand_tools")));
         int y = row + step;
         // Order matches Unity AutoAction.Sidebar: 理 - 补 (GB with flowers only) - 和 - 鸣 - 切, directly below fold button
         quickButton(screen, "sort", y, barWidth, h, expanded, autoSort, () -> {
@@ -1950,15 +1913,8 @@ final class PlayBoard {
         y += step;
         quickButton(screen, "pass", y, barWidth, h, expanded, autoPass, () -> autoPass = !autoPass);
         y += step;
-        var cut = quickButton(screen, "cut", y, barWidth, h, expanded, autoCut || timeoutHosted || seats[viewer].stick, () -> {
-            if (timeoutHosted) {
-                timeoutHosted = false;
-                autoCut = false;
-                var cancel = new JsonObject();
-                cancel.addProperty("type", "cancel_timeout_auto_moqie");
-                cancel.addProperty("gamestate_id", id);
-                client.action(cancel);
-            } else autoCut = !autoCut;
+        var cut = quickButton(screen, "cut", y, barWidth, h, expanded, autoCut || seats[viewer].stick, () -> {
+            autoCut = !autoCut;
         });
         if (seats[viewer].stick) {
             cut.active = false;
@@ -2081,7 +2037,7 @@ final class PlayBoard {
 
     private boolean isTenhouClaimActive() {
         if (PlayPreferences.claimStyle() != PlayPreferences.ClaimStyle.TENHOU) return false;
-        if (handAsk || options.isEmpty() || pausedAt != 0 || client.spectator || ended) return false;
+        if (handAsk || options.isEmpty() || pausedAt != 0 || ended) return false;
         for (String opt : options) {
             if (opt.equals("peng") || opt.equals("chi") || opt.equals("chi_left")
                     || opt.equals("chi_mid") || opt.equals("chi_right")
@@ -2207,7 +2163,7 @@ final class PlayBoard {
     }
 
     boolean handleMouseShortcut(boolean rightClick) {
-        if (!active || ended || client.spectator || pausedAt != 0 || options.isEmpty()) return false;
+        if (!active || ended || pausedAt != 0 || options.isEmpty()) return false;
         PlayPreferences.MouseShortcut trigger = rightClick
                 ? PlayPreferences.MouseShortcut.RIGHT_CLICK
                 : PlayPreferences.MouseShortcut.DOUBLE_CLICK;
@@ -2350,7 +2306,7 @@ final class PlayBoard {
     private boolean canCut(int index) {
         Seat seat = seats[viewer];
         int tile = seat.hand.get(index);
-        if (tile <= 0 || pendingHandSync || client.spectator || openingDealPending()
+        if (tile <= 0 || pendingHandSync || openingDealPending()
                 || ended
                 || seat.stick && (!seat.draw || index != seat.hand.size() - 1)) return false;
         if (choosingRiichi) {
@@ -2383,7 +2339,7 @@ final class PlayBoard {
     }
 
     private boolean canArmDiscard(int tile) {
-        return PlayPreferences.confirmDiscard() && tile > 0 && active && !ended && !client.spectator
+        return PlayPreferences.confirmDiscard() && tile > 0 && active && !ended
                 && pausedAt == 0 && result.isEmpty() && !openingDealPending()
                 && !options.contains(SichuanBoard.EXCHANGE) && !isTenhouClaimActive();
     }
@@ -2405,7 +2361,7 @@ final class PlayBoard {
         if (pausedAt != 0) return;
         Seat seat = seats[viewer];
         if (options.contains(SichuanBoard.EXCHANGE)) {
-            if (!client.spectator && !ended) {
+            if (!ended) {
                 sichuan.toggle(seat.hand, index);
                 client.update();
             }
@@ -2420,7 +2376,7 @@ final class PlayBoard {
         if (canCut(index)) {
             if (channel.equals("hongque")) {
                 var packet = HongqueWire.action(id, tick, "discard", HongqueTiles.code(tile), null, null);
-                if (!client.online) packet.addProperty("local_hand_index", index);
+                packet.addProperty("local_hand_index", index);
                 submit(packet);
                 return;
             }
@@ -2428,7 +2384,7 @@ final class PlayBoard {
             JsonObject packet = choosingRiichi
                             ? SalasasaProtocol.declareRiichi(id, tile, slot, draw, tick)
                             : SalasasaProtocol.cut(channel, id, tile, slot, draw, tick);
-            if (!client.online) packet.addProperty("local_hand_index", index);
+            packet.addProperty("local_hand_index", index);
             submit(packet);
         }
     }
@@ -2440,7 +2396,7 @@ final class PlayBoard {
     }
 
     boolean canChooseHand(int index) {
-        if (index < 0 || index >= seats[viewer].hand.size() || client.spectator || ended || pausedAt != 0) return false;
+        if (index < 0 || index >= seats[viewer].hand.size() || ended || pausedAt != 0) return false;
         if (options.contains(SichuanBoard.EXCHANGE)) return sichuan.selectable(seats[viewer].hand, index);
         if (isTenhouClaimActive() && isTenhouCandidateHandTile(index)) return true;
         return canCut(index);
@@ -2476,10 +2432,7 @@ final class PlayBoard {
     }
 
     boolean canPeekMeld(int seat) {
-        if (seat != viewer) return false;
-        if (client.library.table == null) return !client.spectator;
-        return client.library.mode == LobbyLibrary.Mode.RECORD && client.userId > 0
-                && seats[seat].uid == client.userId;
+        return seat == viewer;
     }
 
     void hover(int x, int y, int width, int height) {
@@ -2501,8 +2454,7 @@ final class PlayBoard {
         }
         int w = Math.min(35, (width - 12) / Math.max(1, hand.hand.size()));
         int left = (width - w * hand.hand.size()) / 2;
-        if (!client.spectator
-                && y >= height - 24
+        if (y >= height - 24
                 && y < height - 5
                 && x >= left
                 && x < left + w * hand.hand.size()) {
@@ -2517,7 +2469,7 @@ final class PlayBoard {
         Tile hit = pointedTile(x, y, width, height, -1);
         if (hit != null && hit.canPeek() && canPeekMeld(hit.seat()))
             presentation.hovering(hit.key(), hit.concealedMeldFace());
-        else if (hit != null && !hit.faceDownMeld() && (presentation.pointer() || !client.spectator && hit.seat() == viewer && hit.key().startsWith("hand-"))) {
+        else if (hit != null && !hit.faceDownMeld() && (presentation.pointer() || hit.seat() == viewer && hit.key().startsWith("hand-"))) {
             presentation.hovering(hit.key(), hit.face());
             if (hit.seat() == viewer && hit.key().startsWith("hand-")) {
                 String key = hit.key();
@@ -2530,7 +2482,7 @@ final class PlayBoard {
     }
 
     private void syncLocalHover() {
-        if (client.online || client.spectator || !active || ended) return;
+        if (!active || ended) return;
         if (hoveredHandIndex == lastSentHoverIndex) return;
         lastSentHoverIndex = hoveredHandIndex;
         var msg = new JsonObject();
@@ -2557,15 +2509,6 @@ final class PlayBoard {
 
     private void sendHandOrder(List<Integer> order, boolean automatic) {
         var own = seats[viewer];
-        if (client.online) {
-            own.handOrder = automatic ? List.of() : List.copyOf(order);
-            autoSort = automatic;
-            JsonArray events = new JsonArray();
-            cue(events, "settle", viewer, -1);
-            updateScene(projectedCenter(), events, scene.now(), false);
-            client.update();
-            return;
-        }
         if (own.handRevision < 0) return;
         var arr = new JsonArray();
         for (int index : order) arr.add(index);
@@ -2587,12 +2530,12 @@ final class PlayBoard {
         var order = ints(layout, "order");
         if (!order.isEmpty() && (order.size() != seat.hand.size() || new HashSet<>(order).size() != order.size()
                 || order.stream().anyMatch(i -> i < 0 || i >= seat.hand.size()))) {
-            if (actor == viewer && !client.spectator) requestHandSync();
+            if (actor == viewer) requestHandSync();
             return false;
         }
         seat.handRevision = revision;
         seat.handOrder = List.copyOf(order);
-        if (actor == viewer && !client.spectator) {
+        if (actor == viewer) {
             handDrag.clear();
             autoSort = order.isEmpty();
             lastSentHoverIndex = -1;
@@ -2611,7 +2554,7 @@ final class PlayBoard {
     }
 
     private void sendHandDrag(int index, int slot, float offset, float depth) {
-        if (client.online || seats[viewer].handRevision < 0) return;
+        if (seats[viewer].handRevision < 0) return;
         var packet = new JsonObject();
         packet.addProperty("type", "gamestate/local_drag_tile");
         packet.addProperty("gamestate_id", id);
@@ -2631,7 +2574,7 @@ final class PlayBoard {
     }
 
     boolean beginHandPress(double x, double y, int width, int height) {
-        if (!active || client.spectator || client.pos == null || ended) return false;
+        if (!active || client.pos == null || ended) return false;
         Tile hit = pointedTile(x, y, width, height, -1);
         if (hit != null && hit.seat() == viewer && hit.key().startsWith("hand-")) {
             String key = hit.key();
@@ -2651,7 +2594,7 @@ final class PlayBoard {
     }
 
     boolean dragHand(double x, double y, int width, int height) {
-        if (dragStartIndex < 0 || !active || client.spectator || ended || pausedAt != 0
+        if (dragStartIndex < 0 || !active || ended || pausedAt != 0
                 || options.contains(SichuanBoard.EXCHANGE) || isTenhouClaimActive()) return false;
         Seat own = seats[viewer];
         if (dragStartIndex >= own.hand.size()) {
@@ -2728,7 +2671,7 @@ final class PlayBoard {
 
     void widgets(SalasasaScreen screen) {
         actionRows = 0;
-        if (!active || client.spectator) return;
+        if (!active ) return;
         openingControlsHidden = openingDealPending();
         if (openingControlsHidden) {
             quickWidgets(screen);
@@ -2748,10 +2691,7 @@ final class PlayBoard {
                     80,
                     () -> {
                         clear();
-                        client.show(
-                                client.online
-                                        ? SalasasaClient.Page.ROOMS
-                                        : SalasasaClient.Page.SEAT);
+                        client.show(SalasasaClient.Page.SEAT);
                     });
             return;
         }
@@ -2871,7 +2811,7 @@ final class PlayBoard {
     }
 
     private boolean maySeeWaits() {
-        return active && !ended && !client.spectator && (fanTips || countTips)
+        return active && !ended && (fanTips || countTips)
                 && result.isEmpty() && !seats[viewer].won;
     }
 
@@ -2978,28 +2918,6 @@ final class PlayBoard {
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
         calls.tick(soundScene(), true);
-        if (client.online && actionDeadline > 0 && !options.isEmpty()) {
-            long sec = Math.max(0, (actionDeadline - actionClockNow() + 999999999L) / 1000000000L);
-            // Casual mode uses 0 or a 24h sentinel timer (no time limit), so don't display countdown.
-            if (sec > 0 && sec <= 1800) {
-                if (sec <= 3 && sec != lastCountdownSecond) {
-                    lastCountdownSecond = sec;
-                    GuiCompat.playUiSound(
-                            cn.satori.mahjong.SatoriMahjong.id("ui.countdown"),
-                            1.0f, 0.85f);
-                }
-                String time = tr("salasasa.ui.time_left") + sec + tr("salasasa.ui.s_suffix");
-                // Match Unity DecisionHudLayout: lower-right above hand, beside decision buttons
-                int tw = font.width(time) + 12;
-                int tx = Math.min(width - tw - 8, Math.round(width * 0.85f) - tw / 2);
-                int ty = height - 46 - Math.max(0, actionRows - 1) * 21;
-                int bg = sec <= 5 ? 0xd84a1c1c : 0xd01b2421;
-                int border = sec <= 5 ? 0xffff6b6b : 0xffc89b54;
-                g.fill(tx - 1, ty - 1, tx + tw + 1, ty + 16, border);
-                g.fill(tx, ty, tx + tw, ty + 15, bg);
-                g.drawCenteredString(font, time, tx + tw / 2, ty + 4, sec <= 5 ? 0xffff9090 : 0xffffe29c);
-            }
-        }
         var visibleCenter = scene.center(scene.now());
         TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);
@@ -3165,7 +3083,7 @@ final class PlayBoard {
     }
 
     void renderSeats(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
-        boolean allowHover = !client.spectator && roundResult == null && finalRanks.isEmpty();
+        boolean allowHover = roundResult == null && finalRanks.isEmpty();
         for (int i = 0; i < playerCount; i++) {
             var seat = seats[i];
             String disp = seat.emptySeat ? tr("salasasa.ui.empty_seat") : seat.displayName();
@@ -3234,12 +3152,10 @@ final class PlayBoard {
     SeatCompass.Slot scoreSlot(int seat, int width, int height) {
         int cardWidth = Math.min(100, Math.max(58, width / 6));
         int relative = Math.floorMod(displaySeat(seat) - viewer, 4);
-        boolean replay = client.library.table != null;
         int barW = quickControlsCollapsed ? 15 : quickExpandedWidth(width);
         return switch (relative) {
             // Self: tucked directly under quick-action sidebar (min 5-item floor, expands downward if >5 items)
             case 0 -> {
-                if (replay) yield new SeatCompass.Slot(width - cardWidth - 4, height - 50, cardWidth);
                 int effectiveItems = Math.max(5, quickItemCount());
                 int quickBottom = toolsY(width, height) + (1 + effectiveItems) * 17;
                 int selfY = Math.min(height - 62, quickBottom + 4);

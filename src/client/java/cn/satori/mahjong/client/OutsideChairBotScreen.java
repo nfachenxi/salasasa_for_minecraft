@@ -42,7 +42,7 @@ final class OutsideChairBotScreen extends CompatScreen {
             int kind = kinds[i];
             addRenderableWidget(Button.builder(Component.translatable("salasasa.chair.bot." + kind), b -> {
                 request.addProperty("botKind", kind);
-                SatoriClient.sendHosted(new HostedPackets.Request(dimension, table, false, request.toString()));
+                SatoriClient.sendHosted(new HostedPackets.Request(dimension, table, request.toString()));
                 onClose();
             }).bounds(width / 2 - 74, top + i * 23, 148, 20).build());
         }
@@ -76,7 +76,7 @@ final class OutsideChairBotScreen extends CompatScreen {
         var state = mc.level.getBlockState(pos);
         if (!(state.getBlock() instanceof ChairBlock)) return null;
         BlockPos center = pos.relative(state.getValue(ChairBlock.FACING), 2);
-        if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table) || table.isSatoriTable()) return null;
+        if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table)) return null;
         int chair = TableSeating.direction(center, SatoriMahjong.blockCenter(pos));
         int action = table.chairAction(chair);
         if (action != TableStatus.NONE) {
@@ -92,7 +92,6 @@ final class OutsideChairBotScreen extends CompatScreen {
             return key.isEmpty() ? null : Component.translatable("salasasa.chair." + key)
                     .withColor(action == TableStatus.REMOVE ? 0xffd479 : 0xddffe4);
         }
-        if (table.isOnlineProtected()) return null;
         boolean hasBot = table.botTier(chair) != 0;
         boolean occupied = !mc.level.getEntitiesOfClass(TableSeatEntity.class, new AABB(pos).inflate(.25),
                 seat -> seat.center().equals(center) && seat.direction() == chair && seat.isVehicle()).isEmpty();

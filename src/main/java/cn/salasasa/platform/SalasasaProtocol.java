@@ -5,168 +5,14 @@ import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.UUID;
 
-/** Messages accepted by the game WebSocket. Passwords are transient form inputs. */
+/** Gameplay requests delivered to the local rules host. */
 public final class SalasasaProtocol {
-    public static final int RELEASE = 40;
     private SalasasaProtocol() {}
 
     static JsonObject message(String type) {
         JsonObject json = new JsonObject();
         json.addProperty("type", type);
         return json;
-    }
-
-    public static JsonObject version() {
-        JsonObject j = message("send_release_version");
-        j.addProperty("release_version", RELEASE);
-        j.addProperty("version_declaration", "Salasasa for Minecraft (非官方修改版)");
-        return j;
-    }
-
-    public static JsonObject login(String name, String password) {
-        JsonObject j = message("login");
-        j.addProperty("username", name);
-        j.addProperty("password", password);
-        j.addProperty("login_type", "account");
-        j.addProperty("is_tourist", false);
-        return j;
-    }
-
-    public static JsonObject register(String email, String name, String password, String confirm) {
-        JsonObject j = message("register");
-        j.addProperty("email", email);
-        j.addProperty("username", name);
-        j.addProperty("password", password);
-        j.addProperty("confirm_password", confirm);
-        return j;
-    }
-
-    public static JsonObject rooms() {
-        JsonObject j = message("room/get_room_list");
-        j.addProperty("show_tip", false);
-        return j;
-    }
-
-    public static JsonObject syncMyRoom() {
-        return message("room/sync_my_room");
-    }
-
-    private static JsonObject room(String type, String id, Long revision) {
-        JsonObject j = message("room/" + type);
-        j.addProperty("room_id", id);
-        if (revision != null) j.addProperty("roster_revision", revision);
-        return j;
-    }
-
-    public static JsonObject join(String id, String password) {
-        JsonObject j = room("join_room", id, null);
-        j.addProperty("password", password == null ? "" : password);
-        return j;
-    }
-
-    public static JsonObject ready(String id, boolean ready, Long revision) {
-        JsonObject j = room("set_ready", id, revision);
-        j.addProperty("ready", ready);
-        return j;
-    }
-
-    public static JsonObject start(String id, Long revision) { return room("start_game", id, revision); }
-    public static JsonObject spectatorGames() { return message("gamestate/get_spectator_list"); }
-    public static JsonObject delayedWatch(String id, boolean join) {
-        var request = message("gamestate/GB/" + (join ? "add_spectator" : "remove_spectator"));
-        request.addProperty("gamestate_id", id);
-        return request;
-    }
-    public static JsonObject recordList(int offset) {
-        var request = message("data/get_record_list");
-        request.addProperty("limit", 20);
-        request.addProperty("offset", offset);
-        request.addProperty("favorites_only", false);
-        return request;
-    }
-    public static JsonObject record(String game) {
-        var request = message("data/get_record_by_id");
-        request.addProperty("game_id", game);
-        return request;
-    }
-    public static JsonObject leave(String id) { return room("leave_room", id, null); }
-
-    public static JsonObject ranked(String tier, String length) {
-        LobbyRules.checkGuobiaoQueue(tier, length);
-        JsonObject j = message("match/join_queue");
-        j.addProperty("queue_type", tier + "_" + length);
-        j.addProperty("match_request_id", UUID.randomUUID().toString());
-        return j;
-    }
-
-    public static JsonObject cancelRanked() {
-        JsonObject j = message("match/leave_queue");
-        j.addProperty("match_request_id", UUID.randomUUID().toString());
-        return j;
-    }
-
-    public static JsonObject rankedQueue(String queue, boolean join) {
-        JsonObject j = message(join ? "match/join_queue" : "match/leave_queue");
-        if (!queue.isEmpty()) j.addProperty("queue_type", queue);
-        j.addProperty("match_request_id", UUID.randomUUID().toString());
-        return j;
-    }
-    public static JsonObject rankedStatus() { return message("match/get_queue_status"); }
-    public static JsonObject partyStatus() { return message("party/get"); }
-
-    public static JsonObject spectate(int hostUserId) {
-        JsonObject j = message("friend/request_realtime");
-        j.addProperty("target_user_id", hostUserId);
-        return j;
-    }
-
-    public static JsonObject respondSpectator(String requestId, boolean accept) {
-        JsonObject j = message("friend/respond_realtime");
-        j.addProperty("request_id", requestId);
-        j.addProperty("accept", accept);
-        return j;
-    }
-
-    public static JsonObject exitSpectator() { return message("friend/exit_realtime"); }
-
-    public static JsonObject friends() { return message("friend/list_friends"); }
-
-    public static JsonObject watchCancel(String id) {
-        JsonObject j = message("friend/cancel_realtime");
-        j.addProperty("request_id", id);
-        return j;
-    }
-
-    public static JsonObject profile(int id, String requestId) {
-        JsonObject j = message("data/get_guobiao_stats");
-        j.addProperty("userid", id);
-        j.addProperty("need_player_info", true);
-        j.addProperty("data_request_id", requestId);
-        return j;
-    }
-
-    public static JsonObject addBot(String id, int seat, int kind) {
-        JsonObject j = room(switch (kind) {
-            case 0 -> "add_bot";
-            case 2 -> "add_smart_bot";
-            case 3 -> "add_guobiao_heuristic_bot";
-            default -> throw new IllegalArgumentException("未知机器人");
-        }, id, null);
-        j.addProperty("seat_index", seat);
-        return j;
-    }
-
-    public static JsonObject kick(String id, int seat, int uid) {
-        JsonObject j = room("kick_player", id, null);
-        j.addProperty("target_user_id", uid);
-        j.addProperty("seat_index", seat);
-        return j;
-    }
-
-    public static JsonObject setBotSpeed(String id, String speed) {
-        JsonObject j = room("set_bot_speed", id, null);
-        j.addProperty("bot_speed", speed);
-        return j;
     }
 
     public static JsonObject vote(String id, String command) {
@@ -233,18 +79,6 @@ public final class SalasasaProtocol {
         return j;
     }
 
-    public static JsonObject reconnect(boolean accept) {
-        JsonObject j = message("reconnect_response");
-        j.addProperty("reconnect", accept);
-        return j;
-    }
-
-    public static JsonObject resyncGame(String gameId) {
-        JsonObject request = message("resync_gamestate");
-        request.addProperty("gamestate_id", gameId);
-        return request;
-    }
-
     public static boolean isGameSnapshot(JsonObject packet) {
         if (!packet.has("type") || !packet.get("type").isJsonPrimitive()) return false;
         String type = packet.get("type").getAsString();
@@ -256,5 +90,3 @@ public final class SalasasaProtocol {
                 && "reconnect".equals(hongque.get("sync_mode").getAsString());
     }
 }
-
-

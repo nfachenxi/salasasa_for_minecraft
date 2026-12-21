@@ -11,16 +11,11 @@ import cn.satori.mahjong.protocol.TileOcclusion;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
-//? if <1.21.9 {
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-//?} else {
-/*import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.ResourceLocation;
-*///?}
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import org.joml.Vector3f;
@@ -32,107 +27,6 @@ public final class TableTilePass {
     private static final TableStickModel STICKS = new TableStickModel();
     private static final TableRackModel RACK = new TableRackModel();
 
-    //? if >=1.21.9 {
-    /*private static final ResourceLocation[] SIDE_TEX = {
-            SatoriMahjong.id("textures/block/furniture/web_tile_px.png"),
-            SatoriMahjong.id("textures/block/furniture/web_tile_nx.png"),
-            SatoriMahjong.id("textures/block/furniture/web_tile_py.png"),
-            SatoriMahjong.id("textures/block/furniture/web_tile_ny.png"),
-            SatoriMahjong.id("textures/block/furniture/web_tile_blank.png"),
-            SatoriMahjong.id("textures/block/furniture/web_tile_back.png")
-    };
-    private static final ResourceLocation[] FACE_TEX = new ResourceLocation[46];
-    private static final ResourceLocation[] VOID_FACE_TEX = new ResourceLocation[27];
-    private static final ResourceLocation[] HONGQUE_TEX = new ResourceLocation[150];
-
-    static {
-        for (int i = 0; i < FACE_TEX.length; i++) FACE_TEX[i] = SatoriMahjong.id("textures/tiles/" + i + ".png");
-        for (int i = 0; i < VOID_FACE_TEX.length; i++) VOID_FACE_TEX[i] = SatoriMahjong.id("textures/tiles/void/" + i + ".png");
-        for (int i = 0; i < HONGQUE_TEX.length; i++) {
-            String tex = cn.salasasa.platform.HongqueTiles.texture(1000 + i);
-            if (tex != null) HONGQUE_TEX[i] = SatoriMahjong.id(tex);
-        }
-    }
-
-    public static void beginFrame() {}
-    public static void render() {}
-    public static void close() {}
-
-    static void submitTiles(
-            BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer,
-            PoseStack pose, RenderBuffers buffers, int packedLight) {
-        var mc = Minecraft.getInstance();
-        if (mc.level == null || tiles.isEmpty()) return;
-
-        for (var tile : tiles) TableTileShadows.render(tile, pose, buffers);
-
-        var lamp = pose.last().pose().transformPosition(new Vector3f(0, 1.003f + TileLighting.height(), 0));
-        var up = pose.last().pose().transformDirection(new Vector3f(0, 1, 0)).normalize();
-        var mode = HandViewMode.current();
-        var salasasa = SalasasaClient.INSTANCE;
-        if (mode.hasRack && SeatedCamera.active() && rackViewer >= 0) {
-            renderRack(rackViewer, mode, tiles, pose, buffers, lamp, up);
-        }
-
-        List<List<RoundedTileMesh.Vertex>> meshFaces = RoundedTileMesh.faces();
-        int tileLight = Math.max(packedLight, 0x00D000D0);
-        for (var tile : tiles) {
-            if (!TileGeometry.isTileBody(tile)) {
-                STICKS.render(tile, pose, buffers, lamp, up);
-                continue;
-            }
-            boolean voidTile =
-                    center != null
-                            && center.ruleMode().equals("sichuan")
-                            && tile.key().startsWith("hand-")
-                            && tile.face() >= 0
-                            && tile.face() < 27
-                            && center.seats().get(tile.seat()).voidSuit() == tile.face() / 9;
-            int style = salasasa.board.active && pos.equals(salasasa.pos)
-                    ? salasasa.board.presentation.style(tile)
-                    : WorldLocalBoards.hint(mc.level.dimension(), pos, tile);
-            ResourceLocation faceTex = resolveFaceTex(tile, voidTile);
-            int tint = tintForStyle(style);
-
-            pose.pushPose();
-            pose.mulPose(TileGeometry.localTransform(tile));
-            var mat = pose.last();
-            for (int side = 0; side < 6; side++) {
-                var verts = meshFaces.get(side);
-                var vc = buffers.getBuffer(RenderCompat.entitySolid(side == 4 ? faceTex : SIDE_TEX[side]));
-                for (int i = 0, n = verts.size(); i < n; i++) {
-                    var v = verts.get(i);
-                    vc.addVertex(mat, v.x(), v.y(), v.z())
-                            .setColor(tint)
-                            .setUv(v.u(), v.v())
-                            .setOverlay(OverlayTexture.NO_OVERLAY)
-                            .setLight(tileLight)
-                            .setNormal(mat, v.nx(), v.ny(), v.nz());
-                }
-            }
-            pose.popPose();
-        }
-    }
-
-    private static ResourceLocation resolveFaceTex(TableScene.Tile tile, boolean voidTile) {
-        int hongque = tile.face() - 1000;
-        if (hongque >= 0 && hongque < HONGQUE_TEX.length && HONGQUE_TEX[hongque] != null) {
-            return HONGQUE_TEX[hongque];
-        }
-        if (tile.face() >= 0 && tile.face() < FACE_TEX.length
-                && !(tile.face() == 37 && tile.key().startsWith("meld-"))) {
-            return voidTile && tile.face() < VOID_FACE_TEX.length ? VOID_FACE_TEX[tile.face()] : FACE_TEX[tile.face()];
-        }
-        return SIDE_TEX[4];
-    }
-
-    private static int tintForStyle(int style) {
-        if ((style & 32) != 0) return 0xFF767676;
-        if ((style & 64) != 0) return 0xFF7AAEFF;
-        if ((style & 1) != 0) return 0xFFFFF2C2;
-        return 0xFFFFFFFF;
-    }
-    *///?} else {
     private record Table(
             BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer) {}
 
@@ -257,7 +151,6 @@ public final class TableTilePass {
             instances = null;
         }
     }
-    //?}
 
     private static void renderRack(
             int viewer, HandViewMode mode, List<TableScene.Tile> tiles,

@@ -107,41 +107,20 @@ public final class TableSeatEntity extends Entity {
         super.removePassenger(passenger);
         if (level() instanceof ServerLevel serverLevel
                 && serverLevel.getBlockEntity(center()) instanceof TableBlockEntity table) {
-            if (table.isSatoriTable()) {
-                HostedServer.get(serverLevel.getServer()).occupantsChanged(serverLevel.dimension(), center());
-            } else table.session.refresh();
+            table.session.refresh();
         }
     }
 
-    //? if >=1.21.2 {
-    /*@Override
-    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
-        return false;
-    }
-    *///?} else {
     @Override
     public boolean hurt(DamageSource source, float amount) {
         return false;
     }
-    //?}
 
     @Override
     public boolean shouldBeSaved() {
         return false;
     }
 
-    //? if >=1.21.6 {
-    /*@Override
-    public boolean saveAsPassenger(ValueOutput output) {
-        return false;
-    }
-
-    @Override
-    protected void readAdditionalSaveData(ValueInput input) {}
-
-    @Override
-    protected void addAdditionalSaveData(ValueOutput output) {}
-    *///?} else {
     @Override
     public boolean saveAsPassenger(net.minecraft.nbt.CompoundTag output) {
         return false;
@@ -152,5 +131,4 @@ public final class TableSeatEntity extends Entity {
 
     @Override
     protected void addAdditionalSaveData(net.minecraft.nbt.CompoundTag output) {}
-    //?}
 }

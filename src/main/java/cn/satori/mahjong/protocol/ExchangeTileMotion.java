@@ -40,7 +40,7 @@ final class ExchangeTileMotion {
             int actor = source;
             var sourceHand = before.stream().filter(t -> hand(t) && t.seat() == actor).toList();
             for (int index = 0; index < 3; index++) {
-                int face = CloudPresentation.tileId(batch.get(index).getAsString());
+                int face = TableLayout.tileId(batch.get(index).getAsString());
                 int position = sources.get(source).getAsJsonArray().get(index).getAsInt();
                 if (position < 0 || position >= sourceHand.size())
                     throw new IllegalArgumentException("invalid_exchange_source");

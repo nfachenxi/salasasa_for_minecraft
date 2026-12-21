@@ -2,7 +2,7 @@ package cn.satori.mahjong.client;
 
 import static cn.salasasa.platform.PlatformText.tr;
 
-import cn.satori.mahjong.protocol.CloudView;
+import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TableDice;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -113,7 +113,7 @@ final class SichuanBoard {
             var tiles = outgoing.get(seat);
             for (int i = 0; i < 3; i++) {
                 source.add(positions.get(seat).get(i));
-                batch.add(tiles.isEmpty() ? "?" : CloudView.tileName(PlayBoard.face(tiles.get(i))));
+                batch.add(tiles.isEmpty() ? "?" : TableLayout.tileName(PlayBoard.face(tiles.get(i))));
             }
             sources.add(source);
             batches.add(batch);

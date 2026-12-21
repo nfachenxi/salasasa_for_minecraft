@@ -7,13 +7,8 @@ import cn.satori.mahjong.TablePackets;
 import cn.satori.mahjong.platform.SatoriPlatform;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-//? if >=26.1 {
-/*import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
-*///?} else {
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
-//?}
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationNetworking;
@@ -70,29 +65,11 @@ public final class FabricSatoriMod implements ModInitializer {
         UseBlockCallback.EVENT.register((player, level, hand, hit) ->
                 SatoriMahjong.onUseBlock(player, level, hand, hit.getBlockPos()));
         ServerLifecycleEvents.SERVER_STOPPED.register(SatoriMahjong::onServerStopped);
-        ServerTickEvents.END_SERVER_TICK.register(SatoriMahjong::onEndServerTick);
 
-        //? if >=26.1 {
-        /*PayloadTypeRegistry.serverboundPlay().register(HostedPackets.Request.TYPE, HostedPackets.Request.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(HostedPackets.State.TYPE, HostedPackets.State.CODEC);
-        PayloadTypeRegistry.clientboundConfiguration().register(HostedPackets.ClientSupport.TYPE, HostedPackets.ClientSupport.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(TablePackets.Lobby.TYPE, TablePackets.Lobby.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(TablePackets.Presence.TYPE, TablePackets.Presence.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(TablePackets.Open.TYPE, TablePackets.Open.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(TablePackets.Linked.TYPE, TablePackets.Linked.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(TablePackets.Link.TYPE, TablePackets.Link.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(TablePackets.Leave.TYPE, TablePackets.Leave.CODEC);
-        *///?} else {
         PayloadTypeRegistry.playC2S().register(HostedPackets.Request.TYPE, HostedPackets.Request.CODEC);
         PayloadTypeRegistry.playS2C().register(HostedPackets.State.TYPE, HostedPackets.State.CODEC);
         PayloadTypeRegistry.configurationS2C().register(HostedPackets.ClientSupport.TYPE, HostedPackets.ClientSupport.CODEC);
-        PayloadTypeRegistry.playS2C().register(TablePackets.Lobby.TYPE, TablePackets.Lobby.CODEC);
-        PayloadTypeRegistry.playC2S().register(TablePackets.Presence.TYPE, TablePackets.Presence.CODEC);
-        PayloadTypeRegistry.playS2C().register(TablePackets.Open.TYPE, TablePackets.Open.CODEC);
-        PayloadTypeRegistry.playS2C().register(TablePackets.Linked.TYPE, TablePackets.Linked.CODEC);
-        PayloadTypeRegistry.playC2S().register(TablePackets.Link.TYPE, TablePackets.Link.CODEC);
         PayloadTypeRegistry.playC2S().register(TablePackets.Leave.TYPE, TablePackets.Leave.CODEC);
-        //?}
 
         ServerConfigurationConnectionEvents.BEFORE_CONFIGURE.register((handler, server) -> {
             if (!ServerConfigurationNetworking.canSend(handler, HostedPackets.ClientSupport.TYPE))
@@ -105,24 +82,12 @@ public final class FabricSatoriMod implements ModInitializer {
 
         ServerPlayNetworking.registerGlobalReceiver(HostedPackets.Request.TYPE, (packet, context) ->
                 SatoriMahjong.handleHostedRequest(context.player(), packet));
-        ServerPlayNetworking.registerGlobalReceiver(TablePackets.Presence.TYPE, (packet, context) ->
-                SatoriMahjong.handlePresence(context.player(), packet));
         ServerPlayNetworking.registerGlobalReceiver(TablePackets.Leave.TYPE, (packet, context) ->
                 SatoriMahjong.handleLeave(context.player()));
-        ServerPlayNetworking.registerGlobalReceiver(TablePackets.Link.TYPE, (packet, context) ->
-                SatoriMahjong.handleLink(context.player(), packet));
 
-        //? if >=26.1 {
-        /*CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries -> {
-            entries.accept(SatoriMahjong.TABLE);
-            entries.accept(SatoriMahjong.SATORI_TABLE);
-        });
-        *///?} else {
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries -> {
             entries.accept(SatoriMahjong.TABLE);
-            entries.accept(SatoriMahjong.SATORI_TABLE);
         });
-        //?}
     }
 }
 //?}

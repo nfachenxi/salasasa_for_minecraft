@@ -16,17 +16,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(EntityRenderDispatcher.class)
 abstract class SeatedLocalPlayerMixin {
-    //? if >=26.3 {
-    /*@Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
-    private <E extends Entity> void satori$hideSelfWhenSeated(E entity, Frustum frustum,
-                                                              double camX, double camY, double camZ, float partialTick,
-                                                              CallbackInfoReturnable<Boolean> cir) {
-        Minecraft mc = Minecraft.getInstance();
-        if (entity == mc.player && SeatedCamera.isLocalView(mc)) {
-            cir.setReturnValue(false);
-        }
-    }
-    *///?} else {
     @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
     private <E extends Entity> void satori$hideSelfWhenSeated(E entity, Frustum frustum,
                                                               double camX, double camY, double camZ,
@@ -36,5 +25,4 @@ abstract class SeatedLocalPlayerMixin {
             cir.setReturnValue(false);
         }
     }
-    //?}
 }

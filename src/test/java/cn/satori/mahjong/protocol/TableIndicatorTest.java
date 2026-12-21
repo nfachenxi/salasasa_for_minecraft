@@ -9,12 +9,12 @@ import org.junit.jupiter.api.Test;
 import java.util.UUID;
 
 class TableIndicatorTest {
-    private CloudView view(int version, int active) {
+    private BoardFixture view(int version, int active) {
         var raw = ProtocolTest.projection(0);
         raw.addProperty("view_version", version);
         raw.getAsJsonObject("display")
                 .add("decision_seat", active < 0 ? JsonNull.INSTANCE : new JsonPrimitive(active));
-        return new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        return new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
     }
 
     private JsonArray events(String json) {

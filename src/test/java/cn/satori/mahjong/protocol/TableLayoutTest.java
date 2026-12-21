@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class TableLayoutTest {
-    private static CloudView view(JsonObject raw) {
-        return new CloudView(
+    private static BoardFixture view(JsonObject raw) {
+        return new BoardFixture(
                 raw,
                 UUID.fromString(raw.get("game_id").getAsString()),
                 raw.get("viewer_seat").getAsInt());
@@ -27,7 +27,7 @@ class TableLayoutTest {
         raw.getAsJsonObject("private").add("hand", hand);
     }
 
-    private static List<TableScene.Tile> group(CloudView view, String prefix, int seat) {
+    private static List<TableScene.Tile> group(BoardFixture view, String prefix, int seat) {
         return TableScene.layout(view).stream()
                 .filter(t -> t.seat() == seat && t.key().startsWith(prefix))
                 .toList();
@@ -160,7 +160,7 @@ class TableLayoutTest {
     }
 
     @Test
-    void allAuthorizedHandsSortRedFivesWithTheirSuitWithoutMutatingCloudData() {
+    void allAuthorizedHandsSortRedFivesWithTheirSuitWithoutMutatingSnapshotData() {
         for (int seat = 0; seat < 4; seat++) {
             JsonObject raw = ProtocolTest.projection(seat);
             hand(raw, 36, 4, 0, 34, 4, 27, 35);
@@ -168,7 +168,7 @@ class TableLayoutTest {
                     .getAsJsonArray("revealed_hands")
                     .set((seat + 1) % 4, JsonParser.parseString("[33,2,0,2]"));
             String original = raw.toString();
-            CloudView view = view(raw);
+            BoardFixture view = view(raw);
             assertEquals(List.of(0, 4, 4, 34, 35, 36, 27), view.hand(seat));
             assertEquals(
                     view.hand(seat),

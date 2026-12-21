@@ -16,7 +16,7 @@ class CloudHandTest {
             JsonObject tile = new JsonObject();
             tile.addProperty("tile_id", faces[i]);
             tile.addProperty("slot_id", "h-" + i);
-            tile.addProperty("tile", CloudView.tileName(faces[i]));
+            tile.addProperty("tile", TableLayout.tileName(faces[i]));
             hand.add(tile);
         }
         raw.getAsJsonObject("private").add("hand", hand);
@@ -24,15 +24,15 @@ class CloudHandTest {
         return raw;
     }
 
-    private static CloudView view(JsonObject raw) {
-        return new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+    private static BoardFixture view(JsonObject raw) {
+        return new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
     }
 
     private static void action(JsonObject raw, String type, int face) {
         JsonObject action = new JsonObject();
         action.addProperty("action_id", type + "-" + face);
         action.addProperty("type", type);
-        if (face >= 0) action.addProperty("tile", CloudView.tileName(face));
+        if (face >= 0) action.addProperty("tile", TableLayout.tileName(face));
         raw.getAsJsonObject("decision").getAsJsonArray("actions").add(action);
     }
 
@@ -57,12 +57,12 @@ class CloudHandTest {
     }
 
     @Test
-    void clickingRedAndOrdinaryCopiesSelectsTheirExactCloudAction() {
+    void clickingRedAndOrdinaryCopiesSelectsTheirExactDiscardAction() {
         JsonObject raw = raw(34, 4, 4, 5);
         action(raw, "dahai", 4);
         action(raw, "dahai", 34);
         action(raw, "reach", -1);
-        CloudView view = view(raw);
+        BoardFixture view = view(raw);
         assertEquals("dahai-4", view.discardFor("hand-0-4-1").orElseThrow().actionId());
         assertEquals("dahai-34", view.discardFor("hand-0-34-1").orElseThrow().actionId());
         assertEquals("current", view.discardFor("hand-0-34-1").orElseThrow().decisionId());
@@ -71,7 +71,7 @@ class CloudHandTest {
         assertTrue(view.discardFor("hand-0-37-1").isEmpty());
         assertEquals(
                 List.of("reach"),
-                view.buttonActions().stream().map(CloudView.Action::type).toList());
+                view.buttonActions().stream().map(ExchangeSelection.Action::type).toList());
     }
 
     @Test
@@ -139,7 +139,7 @@ class CloudHandTest {
                         "continue",
                         "pass",
                         "none"),
-                view(raw).buttonActions().stream().map(CloudView.Action::type).toList());
+                view(raw).buttonActions().stream().map(ExchangeSelection.Action::type).toList());
         raw.add("decision", JsonNull.INSTANCE);
         assertTrue(view(raw).discardFor("hand-0-4-1").isEmpty());
         assertTrue(view(raw).buttonActions().isEmpty());

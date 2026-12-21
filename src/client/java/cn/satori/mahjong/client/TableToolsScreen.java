@@ -32,9 +32,6 @@ final class TableToolsScreen extends CompatScreen {
                 Component.literal(
                         switch (tab) {
                             case MENU -> tr("salasasa.ui.table_menu");
-                            case ROOM -> tr("salasasa.ui.room_management");
-                            case SEAT -> tr("salasasa.ui.seat_actions");
-                            case REQUESTS -> tr("salasasa.ui.spectate_live_label");
                             case SCORES -> tr("salasasa.ui.scoreboard");
                             case VOTE -> tr("salasasa.ui.table_votes");
                         }));
@@ -82,10 +79,7 @@ final class TableToolsScreen extends CompatScreen {
         top = (height - perPage * 20 - 45) / 2 + 17;
         switch (tab) {
             case MENU -> menu();
-            case ROOM -> room();
-            case SEAT -> seat();
             case VOTE -> vote();
-            case REQUESTS -> requests();
             case SCORES -> scores();
         }
         page = Math.max(0, Math.min(page, (Math.max(1, entries.size()) - 1) / perPage));
@@ -118,93 +112,8 @@ final class TableToolsScreen extends CompatScreen {
     }
 
     private void menu() {
-        if (c.sharingHand()) item(tr("salasasa.share.stop"), c::stopSharing);
-        else if (c.canShare()) item(tr("salasasa.share.start"), c::shareHand);
-        if (!t.roomId().isEmpty() && !c.board.active) item(tr("salasasa.ui.manage_room_and_seats"), () -> t.show(Tab.ROOM));
-        if (c.userId != 0) {
-            item(tr("salasasa.ui.friends_and_spectator_requests"), t::openFriends);
-            item(tr("salasasa.ui.requests_and_viewers") + t.requests.size() + ")", t::loadRequests);
-            item(tr("salasasa.ui.my_public_profile"), () -> t.openProfile(c.userId));
-        }
-    }
-
-    private void room() {
-        var seats = t.seatList();
-        for (int i = 0; i < seats.size(); i++) {
-            int seat = i, uid = seats.get(i).getAsInt();
-            item(
-                    tr("salasasa.slot.player", i + 1, t.seatName(uid)),
-                    () -> {
-                        t.seat = seat;
-                        t.show(Tab.SEAT);
-                    });
-        }
-        if (t.host() && !flag(c.room, "is_game_running")) {
-            var speeds = List.of("instant", "fast", "medium", "slow");
-            var names = List.of(tr("salasasa.ui.instant"), tr("salasasa.ui.fast"), tr("salasasa.ui.medium"), tr("salasasa.ui.slow"));
-            int current = Math.max(0, speeds.indexOf(str(c.room, "bot_speed", "fast")));
-            item(
-                    tr("salasasa.ui.bot_speed_prefix") + names.get(current) + " ›",
-                    () ->
-                            c.send(
-                                    SalasasaProtocol.setBotSpeed(
-                                            t.roomId(),
-                                            speeds.get((current + 1) % speeds.size()))));
-            if (c.room.has("claim_protection"))
-                item(
-                        tr("salasasa.ui.call_protection_prefix") + (flag(c.room, "claim_protection") ? tr("salasasa.ui.on_label") : tr("salasasa.ui.close")),
-                        () -> {
-                            var p = message("room/set_claim_protection");
-                            p.addProperty("room_id", t.roomId());
-                            p.addProperty("claim_protection", !flag(c.room, "claim_protection"));
-                            c.send(p);
-                        });
-        }
-    }
-
-    private void seat() {
-        var seats = t.seatList();
-        if (t.seat >= seats.size()) return;
-        int uid = seats.get(t.seat).getAsInt();
-        label(tr("salasasa.slot.player", t.seat + 1, t.seatName(uid)));
-        if (uid > 10) item(tr("salasasa.ui.view_public_profile"), () -> t.openProfile(uid));
-        if (!t.host() || flag(c.room, "is_game_running")) return;
-        if (uid < 0) {
-            item(tr("salasasa.ui.add_mahjong_robert"), () -> c.send(SalasasaProtocol.addBot(t.roomId(), t.seat, 0)));
-            item(tr("salasasa.ui.add_efficiency_robert"), () -> c.send(SalasasaProtocol.addBot(t.roomId(), t.seat, 2)));
-            item(tr("salasasa.ui.add_advanced_robert"), () -> c.send(SalasasaProtocol.addBot(t.roomId(), t.seat, 3)));
-        } else if (uid != c.userId) {
-            item(
-                    tr("salasasa.room.remove_named", t.seatName(uid)),
-                    () -> c.send(SalasasaProtocol.kick(t.roomId(), t.seat, uid)));
-        }
-    }
-
-    private void requests() {
-        if (t.requests.isEmpty() && t.viewers.isEmpty()) label(tr("salasasa.ui.no_requests_or_viewers"));
-        t.requests.forEach(
-                (id, name) -> {
-                    item(
-                            tr("salasasa.ui.agree_prefix") + name + tr("salasasa.ui.to_spectate"),
-                            () -> c.send(SalasasaProtocol.respondSpectator(id, true)));
-                    item(
-                            tr("salasasa.ui.reject_prefix") + name + tr("salasasa.ui.to_spectate"),
-                            () -> c.send(SalasasaProtocol.respondSpectator(id, false)));
-                });
-        for (var value : t.viewers) {
-            var v = value.getAsJsonObject();
-            int uid = integer(v, "user_id", -1);
-            String name = str(v, "username", Integer.toString(uid));
-            if (integer(v, "host_user_id", c.userId) == c.userId && uid > 10)
-                item(
-                        tr("salasasa.ui.remove_viewer") + name,
-                        () -> {
-                            var p = message("friend/kick_realtime");
-                            p.addProperty("spectator_user_id", uid);
-                            c.send(p);
-                        });
-            else label(tr("salasasa.ui.viewer") + name);
-        }
+        item(tr("salasasa.ui.scoreboard"), () -> t.show(Tab.SCORES));
+        if (t.mayVote()) item(tr("salasasa.ui.table_votes"), () -> t.show(Tab.VOTE));
     }
 
     private void vote() {
@@ -231,7 +140,6 @@ final class TableToolsScreen extends CompatScreen {
             }
             case "paused" -> cast(tr("salasasa.ui.vote_to_resume"), "resume");
             case "idle" -> {
-                if (c.online) cast(tr("salasasa.ui.vote_to_pause"), "pause");
                 if (c.board.unlimited()) {
                     if (!c.board.endingUnlimited()) item(tr(c.board.withdrew() ? "salasasa.unlimited.back" : "salasasa.unlimited.end"), c.board::setUnlimitedEnd);
                 } else cast(tr("salasasa.ui.end_game"), "end");
@@ -427,7 +335,6 @@ final class TableToolsScreen extends CompatScreen {
             return;
         }
         if (tab == Tab.MENU) c.show(c.page);
-        else if (tab == Tab.SEAT && !t.roomId().isEmpty()) t.show(Tab.ROOM);
         else t.open();
     }
 }

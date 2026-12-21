@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class TableReactionTest {
-    private static CloudView reaction(long version, boolean pending) {
+    private static BoardFixture reaction(long version, boolean pending) {
         var raw = ProtocolTest.projection(0);
         raw.addProperty("view_version", version);
         raw.getAsJsonObject("public")
@@ -24,7 +24,7 @@ class TableReactionTest {
                         pending
                                 ? JsonParser.parseString("{\"seat\":2,\"index\":1}")
                                 : JsonNull.INSTANCE);
-        return new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        return new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
     }
 
     @Test

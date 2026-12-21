@@ -16,7 +16,7 @@ final class WaitingSeat extends CompatButton {
     private final int chair;
     private final int own;
     private final String name;
-    private final boolean signedIn, occupied, host, selected;
+    private final boolean occupied, host, selected;
     private final SeatLobbyStyle style;
 
     static String label(int chair) {
@@ -44,18 +44,16 @@ final class WaitingSeat extends CompatButton {
                 ? style.lettering.east() : style.lettering.secondary();
     }
 
-    WaitingSeat(SeatLobbyStyle style, int chair, int own, SeatLobbyLayout.Slot area, String name, boolean signedIn,
+    WaitingSeat(SeatLobbyStyle style, int chair, int own, SeatLobbyLayout.Slot area, String name,
                 boolean occupied, boolean host, boolean selected, Runnable choose) {
         super(area.x(), area.y(), area.width(), area.height(), Component.literal(relativeLabel(chair, own)).withColor(windColor(chair, own, style) & 0xffffff)
-                        .append(Component.literal(" " + name).withColor((signedIn ? style.lettering.signedName() : style.lettering.text()) & 0xffffff))
-                        .append(host ? Component.literal(tr("salasasa.ui.host_suffix")).withColor(0xf5c153) : Component.empty())
-                        .append(style != SeatLobbyStyle.CURRENT && occupied ? Component.literal(signedIn ? tr("salasasa.ui.signed_in") : tr("salasasa.ui.signed_out")) : Component.empty()),
+                        .append(Component.literal(" " + name).withColor(style.lettering.text() & 0xffffff))
+                        .append(host ? Component.literal(tr("salasasa.ui.host_suffix")).withColor(0xf5c153) : Component.empty()),
                 button -> { if (choose != null) choose.run(); }, DEFAULT_NARRATION);
         this.style = style;
         this.chair = chair;
         this.own = own;
         this.name = name;
-        this.signedIn = signedIn;
         this.occupied = occupied;
         this.host = host;
         this.selected = selected;
@@ -76,7 +74,7 @@ final class WaitingSeat extends CompatButton {
         String wind = relativeLabel(chair, own);
         int directionInk = windColor(chair, own, style), windWidth = font.width(wind);
         int gap = 4;
-        int badges = (host ? CROWN_WIDTH + 2 : 0) + (signedIn ? 6 : 0);
+        int badges = (host ? CROWN_WIDTH + 2 : 0);
         int reserve = 3 + Math.max(windWidth + gap, badges);
         int available = Math.max(1, getWidth() - 2 * reserve);
         String text = name;
@@ -85,15 +83,10 @@ final class WaitingSeat extends CompatButton {
         int textWidth = font.width(text);
         int start = x + (getWidth() - textWidth) / 2;
         g.drawString(font, wind, start - gap - windWidth, baseline, directionInk, false);
-        g.drawString(font, text, start, baseline, signedIn ? ink.signedName() : occupied ? ink.text() : ink.secondary(), false);
+        g.drawString(font, text, start, baseline, occupied ? ink.text() : ink.secondary(), false);
         int badgeX = start + textWidth + 2;
         if (host) {
             drawCrown(g, badgeX, y + (h - 7) / 2);
-            badgeX += CROWN_WIDTH + 2;
-        }
-        if (signedIn) {
-            int dotY = y + (h - 3) / 2;
-            g.fill(badgeX, dotY, badgeX + 3, dotY + 3, ink.online());
         }
     }
 

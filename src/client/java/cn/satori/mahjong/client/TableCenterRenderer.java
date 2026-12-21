@@ -16,7 +16,7 @@ final class TableCenterRenderer {
     private static final float INNER_SURFACE_Y = MARKING_Y + TableCenter.PRINT_LAYER_STEP;
     private static final ResourceLocation WHITE_TEX = cn.satori.mahjong.SatoriMahjong.id("textures/misc/white.png");
 
-    void submit(TableCenter center, PoseStack pose, RenderBuffers buffers, float indicatorPulse, boolean satoriTable) {
+    void submit(TableCenter center, PoseStack pose, RenderBuffers buffers, float indicatorPulse) {
         float u = TableCenter.UNIT;
         rect(-218, -218, 218, 218, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
         rect(-211, -211, 211, 211, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
@@ -24,7 +24,7 @@ final class TableCenterRenderer {
         rect(-inner - 1, -inner - 1, inner + 1, inner + 1, MARKING_Y, 0xFF526D8B, pose, buffers);
         rect(-inner, -inner, inner, inner, INNER_SURFACE_Y, 0xFF0D1A30, pose, buffers);
         if (center == null) {
-            text(satoriTable ? "SATORI" : "SALASASA", 0, -24, satoriTable ? 39 : 30, 0xFFF0D489, pose, buffers);
+            text("SALASASA", 0, -24, 30, 0xFFF0D489, pose, buffers);
             text(tr("salasasa.center.left", 0), 0, 34, 34, 0xFFCFE0F2, pose, buffers);
             return;
         }

@@ -3,27 +3,26 @@ package cn.satori.mahjong.protocol;
 import com.google.gson.*;
 
 import java.util.*;
+import cn.satori.mahjong.protocol.ExchangeSelection.Action;
+import static cn.satori.mahjong.protocol.TableLayout.tileName;
 
-/** Immutable seat-scoped display projection. No local rule or state transition engine. */
-public final class CloudView {
+/** Reads recorded JSON examples into the same geometry, motion and selection code used by the table. */
+final class BoardFixture implements TableLayout.View, ExchangeSelection.Choices {
+    public UUID gameId() { return gameId; }
+    public long version() { return version; }
+    public int viewerSeat() { return viewerSeat; }
+    public TableWall wall() { return wall; }
+    public String decisionId() { return decision() == null ? "" : decision().get("decision_id").getAsString(); }
+
     private final JsonObject data;
     public final UUID gameId;
     public final int viewerSeat;
     public final long version;
-    public final String cursor;
     private final int decisionSeat;
     private final String reactionDiscard;
-    private final CloudPresentation.Hint standingHint;
     public final TableWall wall;
 
-    /** A required display contract is missing; this is not a recoverable transport failure. */
-    public static final class ServerUpdateRequired extends IllegalArgumentException {
-        public ServerUpdateRequired() {
-            super("server_update_required");
-        }
-    }
-
-    public CloudView(JsonObject source, UUID expectedGame, int expectedSeat) {
+    public BoardFixture(JsonObject source, UUID expectedGame, int expectedSeat) {
         data = source.deepCopy();
         gameId = UUID.fromString(data.get("game_id").getAsString());
         viewerSeat = data.get("viewer_seat").getAsInt();
@@ -56,20 +55,12 @@ public final class CloudView {
             }
         }
         version = data.get("view_version").getAsLong();
-        cursor = data.get("cursor").getAsString();
         if (data.getAsJsonObject("public").getAsJsonArray("hand_counts").size() != 4)
             throw new IllegalArgumentException("invalid_view");
         decisionSeat = validateDisplay(data.get("display"));
         var display = data.getAsJsonObject("display");
-        if (viewerSeat < 4 && !display.has("standing_hint")) throw new ServerUpdateRequired();
-        if (viewerSeat == 4 && display.has("standing_hint"))
-            throw new IllegalArgumentException("private_observer_hint");
-        standingHint =
-                viewerSeat < 4 ? CloudPresentation.parseHint(display.get("standing_hint")) : null;
-        if (!display.has("reaction_discard")) throw new ServerUpdateRequired();
         var reaction = display.get("reaction_discard");
         reactionDiscard = reaction.isJsonNull() ? null : validateReaction(reaction);
-        if (!display.has("wall")) throw new ServerUpdateRequired();
         wall =
                 display.get("wall").isJsonNull()
                         ? null
@@ -102,17 +93,12 @@ public final class CloudView {
         return reactionDiscard;
     }
 
-    /** Rust's last resolved own decision, delivered atomically with this authorized view. */
-    public CloudPresentation.Hint standingHint() {
-        return standingHint;
-    }
-
     private static int validateDisplay(JsonElement raw) {
-        if (raw == null) throw new ServerUpdateRequired();
+        if (raw == null) throw new IllegalArgumentException("missing_display");
         if (!raw.isJsonObject()) throw new IllegalArgumentException("invalid_display");
         var display = raw.getAsJsonObject();
         if (!display.has("drawn_seats") || !display.has("decision_seat"))
-            throw new ServerUpdateRequired();
+            throw new IllegalArgumentException("missing_display");
         var drawn = display.get("drawn_seats");
         if (!drawn.isJsonArray() || drawn.getAsJsonArray().size() != 4)
             throw new IllegalArgumentException("invalid_hand_display");
@@ -151,18 +137,6 @@ public final class CloudView {
         return data.get("status").getAsString();
     }
 
-    public String pauseReason() {
-        return string(data, "pause_reason", "");
-    }
-
-    public boolean needsCredits() {
-        return status().equals("paused") && pauseReason().equals("ai_terminal_http_402");
-    }
-
-    public UUID owner() {
-        return UUID.fromString(data.get("owner_user_id").getAsString());
-    }
-
     public JsonObject publicData() {
         return data.getAsJsonObject("public").deepCopy();
     }
@@ -188,17 +162,6 @@ public final class CloudView {
                             a.deepCopy()));
         }
         return List.copyOf(actions);
-    }
-
-    public record Action(
-            String decisionId, String actionId, String type, String tile, JsonObject display) {
-        public Action consumeSlots(Collection<String> slots) {
-            var next = display.deepCopy();
-            var selected = new JsonArray();
-            slots.forEach(selected::add);
-            next.add("consume_slot_ids", selected);
-            return new Action(decisionId, actionId, type, tile, next);
-        }
     }
 
     public List<Integer> hand(int seat) {
@@ -228,13 +191,10 @@ public final class CloudView {
                 for (int i = 0; i < count; i++) result.add(37);
             }
         }
-        result.sort(Comparator.comparingInt(CloudView::handOrder));
+        result.sort(Comparator.comparingInt(TableLayout::handOrder));
         return List.copyOf(result);
     }
 
-    /**
-     * Rust identifies the turn actor or the source of a pending reaction, including robbing kan.
-     */
     public int decisionSeat() {
         return decisionSeat;
     }
@@ -290,16 +250,6 @@ public final class CloudView {
                 : 37;
     }
 
-    public static int handOrder(int id) {
-        return switch (id) {
-            case 34 -> 4 * 2 + 1;
-            case 35 -> 13 * 2 + 1;
-            case 36 -> 22 * 2 + 1;
-            default -> id * 2;
-        };
-    }
-
-    /** Map rendered physical copies to the exact Rust-owned slots in this decision window. */
     public Map<String, String> handSlots() {
         if (viewerSeat == 4) return Map.of();
         var held = new ArrayList<JsonObject>();
@@ -316,7 +266,7 @@ public final class CloudView {
                     break;
                 }
         }
-        held.sort(Comparator.comparingInt(t -> handOrder(t.get("tile_id").getAsInt())));
+        held.sort(Comparator.comparingInt(t -> TableLayout.handOrder(t.get("tile_id").getAsInt())));
         var occurrences = new HashMap<Integer, Integer>();
         for (var tile : held) {
             int face = tile.get("tile_id").getAsInt();
@@ -363,20 +313,4 @@ public final class CloudView {
         return value == null || value.isJsonNull() ? missing : value.getAsString();
     }
 
-    public static String tileName(int id) {
-        if (id >= 0 && id < 27) return (id % 9 + 1) + new String[] {"m", "p", "s"}[id / 9];
-        return switch (id) {
-            case 27 -> "E";
-            case 28 -> "S";
-            case 29 -> "W";
-            case 30 -> "N";
-            case 31 -> "P";
-            case 32 -> "F";
-            case 33 -> "C";
-            case 34 -> "5mr";
-            case 35 -> "5pr";
-            case 36 -> "5sr";
-            default -> "?";
-        };
-    }
 }

@@ -8,35 +8,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RankedRuleParityTest {
-    @Test void finalRatingsUseThePlatformsSavedDeltas() {
-        var elo = JsonParser.parseString("""
-                {"rating_rule":"qingque","rating_completed_hands":7,"elo_delta":-3.25,"pt":0}
-                """).getAsJsonObject();
-        var grade = JsonParser.parseString("""
-                {"rating_system":"grade","rating_pt":25.5,"pt":25}
-                """).getAsJsonObject();
-        assertEquals("-3.25 Elo", RankedSettlement.ratingText(elo, true));
-        assertEquals("+25.50 PT", RankedSettlement.ratingText(grade, true));
-        assertEquals("– PT", RankedSettlement.ratingText(
-                JsonParser.parseString("{\"rating_status\":\"missing\"}").getAsJsonObject(), true));
-    }
-
-    @Test void platformQueuesKeepTheirRatingIdentityAndMembership() {
-        var counts = RankedQueues.ALL.values().stream().collect(Collectors.groupingBy(
-                RankedQueues.Queue::ratingRule, Collectors.counting()));
-        assertEquals(31, RankedQueues.ALL.size());
-        assertEquals(Set.of("guobiao", "riichi", "riichi_sanma", "qingque", "hongque", "sichuan",
-                "sichuan_doubles", "sichuan_xueliu_exchange"), counts.keySet());
-        assertEquals(12L, counts.get("guobiao"));
-        assertEquals(6L, counts.get("riichi_sanma"));
-        assertEquals(6L, counts.get("riichi"));
-        assertEquals(2L, counts.get("hongque"));
-        assertEquals(2L, counts.get("qingque"));
-        var doubles = RankedQueues.ALL.get(RankedQueues.DOUBLES);
-        assertEquals(2, doubles.partySize());
-        assertEquals(4, doubles.players());
-        assertEquals(8, doubles.hands());
-        assertEquals("other", RankedQueues.group("sichuan_xueliu_exchange_elo_quanzhuang"));
+    @Test void threePlayerSeatsKeepTheirRelativeOrientation() {
         for (int viewer = 0; viewer < 3; viewer++) {
             assertEquals(0, TableOrientation.relativeSeat(viewer, viewer, 3));
             assertEquals(1, TableOrientation.relativeSeat(viewer, (viewer + 1) % 3, 3));

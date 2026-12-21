@@ -12,7 +12,6 @@ class TableLobbyStateTest {
     @Test void physicalHostTransferRequiresTheCurrentRosterAndAnotherSeatedHuman() {
         var riders = List.of(first, second);
         var virtualBot = UUID.randomUUID();
-        assertTrue(lobby.connect(second));
         assertFalse(lobby.canTransferHost(second, first, first, riders, 9, 9));
         assertFalse(lobby.canTransferHost(first, first, first, riders, 9, 9));
         assertFalse(lobby.canTransferHost(first, first, virtualBot, riders, 9, 9));
@@ -21,7 +20,6 @@ class TableLobbyStateTest {
         assertFalse(lobby.canTransferHost(first, first, second, riders, 8, 9));
         assertTrue(lobby.canTransferHost(first, first, second, riders, 9, 9));
         assertFalse(lobby.created());
-        assertTrue(lobby.browsing(second));
         assertFalse(lobby.createLocal(first, second));
         assertTrue(lobby.createLocal(second, second));
         assertFalse(lobby.canTransferHost(first, second, second, riders, 9, 10));
@@ -29,23 +27,15 @@ class TableLobbyStateTest {
         assertTrue(lobby.created());
     }
 
-    @Test void guestsBrowseIndependentlyAndOnlyTheHostCanCreateTheRoom() {
-        assertFalse(lobby.created());
-        assertTrue(lobby.connect(first));
-        assertFalse(lobby.browsing(second));
-        assertTrue(lobby.connect(second));
+    @Test void onlyTheHostCanCreateTheRoomOnceUntilReset() {
         assertFalse(lobby.created());
         assertFalse(lobby.createLocal(second,first));
-        lobby.leave(first);
-        assertTrue(lobby.browsing(second));
         assertTrue(lobby.createLocal(first,first));
         assertTrue(lobby.created());
-        assertFalse(lobby.browsing(second));
         assertFalse(lobby.createLocal(first,first));
-        assertFalse(lobby.connect(second));
         lobby.clear();
         assertFalse(lobby.created());
-        assertTrue(lobby.connect(second));
+        assertTrue(lobby.createLocal(second, second));
     }
 
 }

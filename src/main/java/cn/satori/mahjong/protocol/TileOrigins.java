@@ -216,7 +216,7 @@ final class TileOrigins {
                                                 && !t.key().endsWith("-drawn")
                                                 && !used.contains(t.key()))
                         .sorted(
-                                Comparator.comparingInt((Tile t) -> CloudView.handOrder(t.face()))
+                                Comparator.comparingInt((Tile t) -> TableLayout.handOrder(t.face()))
                                         .thenComparingInt(
                                                 t ->
                                                         Integer.parseInt(

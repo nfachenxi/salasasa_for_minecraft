@@ -57,10 +57,9 @@ class LobbyRulesTest {
         assertFalse(LobbyRules.supported(room));
     }
 
-    @Test void nationalQueuesHaveAllNineTierAndLengthCombinations() {
+    @Test void nationalRulesHaveAllNineTierAndLengthCombinations() {
         for(var tier:Set.of("beginner","intermediate","advanced"))
             for(var length:Set.of("dongfeng","banzhuang","quanzhuang")) {
-                assertEquals(tier+"_"+length,SalasasaProtocol.ranked(tier,length).get("queue_type").getAsString());
                 assertEquals("guobiao/standard",LobbyRules.createGuobiao("桌",tier,length).get("sub_rule").getAsString());
             }
     }

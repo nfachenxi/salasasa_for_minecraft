@@ -6,7 +6,7 @@ plugins {
 val mcVersion = property("minecraft_version") as String
 val neoForgeVersion = property("neoforge_version") as String
 val modVersion = property("mod_version") as String
-val javaVer = if (mcVersion.startsWith("26.")) 25 else 21
+val javaVer = 21
 val neoForgeMin = neoForgeVersion.split(".").take(2).joinToString(".")
 
 version = "$modVersion+mc$mcVersion-neoforge"
@@ -80,18 +80,6 @@ tasks.processResources {
             "neoforge_version" to neoForgeVersion,
             "neoforge_min" to neoForgeMin
         )
-    }
-    doLast {
-        if (mcVersion != "1.21.1") {
-            val recipeRoot = fileTree(destinationDir) { include("data/*/recipe/*.json") }
-            val itemRe = Regex("""\{\s*"item"\s*:\s*"([^"]+)"\s*\}""")
-            val tagRe = Regex("""\{\s*"tag"\s*:\s*"([^"]+)"\s*\}""")
-            recipeRoot.forEach { f ->
-                val orig = f.readText(Charsets.UTF_8)
-                val next = tagRe.replace(itemRe.replace(orig, "\"$1\""), "\"#$1\"")
-                if (next != orig) f.writeText(next, Charsets.UTF_8)
-            }
-        }
     }
 }
 

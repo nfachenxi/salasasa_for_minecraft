@@ -51,22 +51,10 @@ final class RoomRuleGrid {
             g.drawString(font, val, tx, ty, 0xffe0e0e0, false);
         }
 
-        //? if >=26.4 {
-        /*@Override
-        public void extractWidgetRenderState(GuiGraphics g) {
-            drawCentered(g, () -> super.extractWidgetRenderState(g));
-        }
-        *///?} else if >=26.1 {
-        /*@Override
-        public void extractWidgetRenderState(GuiGraphics g, int mx, int my, float dt) {
-            drawCentered(g, () -> super.extractWidgetRenderState(g, mx, my, dt));
-        }
-        *///?} else {
         @Override
         public void renderWidget(GuiGraphics g, int mx, int my, float dt) {
             drawCentered(g, () -> super.renderWidget(g, mx, my, dt));
         }
-        //?}
     }
 
     void reset() {

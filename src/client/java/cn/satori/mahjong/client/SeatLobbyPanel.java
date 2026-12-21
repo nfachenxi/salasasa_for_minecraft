@@ -15,9 +15,8 @@ import static cn.satori.mahjong.client.SalasasaClient.str;
 
 /** Seating and ownership before anyone has chosen the game rules. */
 final class SeatLobbyPanel {
-    private record Occupant(int chair, String name, String uuid, int account, String environment,
+    private record Occupant(int chair, String name, String uuid,
                             boolean occupied, boolean host) {
-        boolean signedIn() { return account > 10; }
     }
 
     private int selected = -1, captionX, captionY, captionWidth;
@@ -34,26 +33,23 @@ final class SeatLobbyPanel {
             var seat = occupant(c.seat, chair);
             var placement = layout.place(chair, own, x, top, width, viewerHost && eligible(seat));
             boolean selectable = layout == SeatLobbyLayout.SELECTION && seat.occupied();
-            var card = screen.widget(new WaitingSeat(style, chair, own, placement.name(), seat.name(), seat.signedIn(),
+            var card = screen.widget(new WaitingSeat(style, chair, own, placement.name(), seat.name(),
                     seat.occupied(), seat.host(), selectable && selected == chair,
                     selectable ? () -> { selected = seat.chair(); screen.refresh(); } : null));
             String tip = WaitingSeat.relativeLabel(chair, own) + " · " + seat.name()
-                    + (seat.host() ? tr("salasasa.ui.host") : "") + (seat.signedIn() ? tr("salasasa.ui.signed_in_to_salasasa") : "");
+                    + (seat.host() ? tr("salasasa.ui.host") : "");
             card.setTooltip(Tooltip.create(Component.literal(tip)));
-            if (placement.profile() != null) profile(screen, style, seat, placement.profile());
             if (placement.transfer() != null) transfer(screen, style, seat, placement.transfer(), viewerHost);
         }
         if (layout == SeatLobbyLayout.SELECTION) {
             var target = occupant(c.seat, selected);
             int y = top + 3 * layout.pitch + 2;
             boolean showTransfer = viewerHost && eligible(target);
-            int profileWidth = 44, transferWidth = showTransfer ? 62 : 0;
-            int profileX = x + width - profileWidth - (showTransfer ? transferWidth + 3 : 0);
+            int transferWidth = showTransfer ? 62 : 0;
             caption = WaitingSeat.relativeLabel(selected, own) + " · " + target.name();
             captionX = x + 4;
             captionY = y;
-            captionWidth = profileX - captionX - 4;
-            profile(screen, style, target, new Slot(profileX, y, profileWidth, SeatLobbyLayout.ACTION_HEIGHT));
+            captionWidth = x + width - transferWidth - captionX - 4;
             if (showTransfer) transfer(screen, style, target,
                     new Slot(x + width - transferWidth, y, transferWidth, SeatLobbyLayout.ACTION_HEIGHT), true);
         }
@@ -62,20 +58,13 @@ final class SeatLobbyPanel {
     private static Occupant occupant(JsonObject state, int chair) {
         var seats = state.getAsJsonArray("seats");
         var raw = seats == null || chair < 0 || chair >= seats.size() ? new JsonObject() : seats.get(chair).getAsJsonObject();
-        return new Occupant(chair, str(raw,"profileName",str(raw,"name",tr("salasasa.ui.empty"))),
-                flag(raw,"bot") ? "" : str(raw,"uuid",""), TableTools.integer(raw,"platformId",-1),
-                str(raw,"profileEnvironment",""), raw.has("name"), flag(raw,"isHost"));
+        return new Occupant(chair, str(raw, "name", tr("salasasa.ui.empty")),
+                flag(raw, "bot") ? "" : str(raw, "uuid", ""),
+                raw.has("name"), flag(raw, "isHost"));
     }
 
     private static boolean eligible(Occupant seat) {
         return seat.occupied() && !seat.host() && !seat.uuid().isEmpty();
-    }
-
-    private static void profile(SalasasaScreen s, SeatLobbyStyle style, Occupant seat, Slot slot) {
-        String tip = seat.signedIn() ? tr("salasasa.ui.view") + seat.name() + tr("salasasa.ui.s_profile_suffix") : seat.occupied() ? tr("salasasa.ui.this_seat_is_not_signed_in_to_salasasa") : tr("salasasa.ui.empty");
-        s.widget(new SeatLobbyAction(style, SeatLobbyButton.Role.NORMAL, seat.chair(), slot,
-                PlatformText.label(style.profileLabel), seat.signedIn(), tip,
-                () -> s.c.mixed.openProfile(seat.account(), seat.environment())));
     }
 
     private static void transfer(SalasasaScreen s, SeatLobbyStyle style, Occupant seat, Slot slot, boolean viewerHost) {

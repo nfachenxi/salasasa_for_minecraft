@@ -9,15 +9,12 @@ import net.minecraft.world.level.storage.*;
 
 import java.util.UUID;
 
-/** World metadata only. No Satori identity, credentials or mahjong state can enter NBT. */
+/** World metadata for a local table. Match state stays in the server session. */
 public final class TableBlockEntity extends BlockEntity {
-    public final TableLobby lobby = new TableLobby(this);
     public final TableSession session = new TableSession(this);
     private String gameId = "";
     private String roomLabel = "";
     private String builder = "";
-    private UUID cloudTable = UUID.randomUUID();
-    private boolean onlineProtected;
     private String feltColor = "";
     /** Packed 4 seats x 4 bits: 0=none, 1=摸打(kind 0), 2=牌效(kind 2), 3=高性能(kind 3). */
     private int botSeats;
@@ -43,14 +40,6 @@ public final class TableBlockEntity extends BlockEntity {
     }
 
     public String roomLabel() { return roomLabel; }
-
-    public boolean isOnlineProtected() {
-        return onlineProtected;
-    }
-
-    public boolean isSatoriTable() {
-        return getBlockState().getBlock() instanceof TableBlock tb && tb.isSatori();
-    }
 
     public String feltColor() {
         return feltColor;
@@ -78,20 +67,10 @@ public final class TableBlockEntity extends BlockEntity {
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
     }
 
-    void setOnlineProtected(boolean value) {
-        if (onlineProtected == value) return;
-        onlineProtected = value;
-        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
-    }
-
     void label(String text) {
         if (roomLabel.equals(text)) return;
         roomLabel = text;
         if (level != null) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),3);
-    }
-
-    public UUID cloudTableId() {
-        return cloudTable;
     }
 
     @Override
@@ -117,52 +96,11 @@ public final class TableBlockEntity extends BlockEntity {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
     }
 
-    //? if >=1.21.5 {
-    /*@Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-            if (isSatoriTable()) HostedServer.get(serverLevel.getServer()).destroyTable(this);
-            else session.close();
-        }
-        super.preRemoveSideEffects(pos, state);
-    }
-    *///?}
-
-    //? if >=1.21.6 {
-    /*@Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
-        output.putString("game_id", gameId);
-        output.putString("builder", builder);
-        output.putString("cloud_table_id", cloudTable.toString());
-        if (!feltColor.isEmpty()) output.putString("felt_color", feltColor);
-    }
-
-    @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
-        roomLabel = input.getStringOr("room_label", "");
-        gameId = input.getStringOr("game_id", "");
-        builder = input.getStringOr("builder", "");
-        String savedCloud = input.getStringOr("cloud_table_id", "");
-        if (!savedCloud.isEmpty()) {
-            try {
-                cloudTable = UUID.fromString(savedCloud);
-            } catch (IllegalArgumentException ignored) {}
-        }
-        onlineProtected = input.getBooleanOr("online_protected", false);
-        feltColor = input.getStringOr("felt_color", "");
-        botSeats = input.getIntOr("bot_seats", 0);
-        chairActions = input.getIntOr("chair_actions", 0);
-        for (int i = 0; i < 4; i++) seatLabels[i] = input.getStringOr("seat_status_" + i, "");
-    }
-    *///?} else {
     @Override
     protected void saveAdditional(CompoundTag output, HolderLookup.Provider registries) {
         super.saveAdditional(output, registries);
         output.putString("game_id", gameId);
         output.putString("builder", builder);
-        output.putString("cloud_table_id", cloudTable.toString());
         if (!feltColor.isEmpty()) output.putString("felt_color", feltColor);
     }
 
@@ -172,27 +110,17 @@ public final class TableBlockEntity extends BlockEntity {
         roomLabel = input.contains("room_label") ? input.getString("room_label") : "";
         gameId = input.contains("game_id") ? input.getString("game_id") : "";
         builder = input.contains("builder") ? input.getString("builder") : "";
-        String savedCloud = input.contains("cloud_table_id") ? input.getString("cloud_table_id") : "";
-        if (!savedCloud.isEmpty()) {
-            try {
-                cloudTable = UUID.fromString(savedCloud);
-            } catch (IllegalArgumentException ignored) {}
-        }
-        onlineProtected = input.getBoolean("online_protected");
         feltColor = input.contains("felt_color") ? input.getString("felt_color") : "";
         botSeats = input.getInt("bot_seats");
         chairActions = input.getInt("chair_actions");
         for (int i = 0; i < 4; i++) seatLabels[i] = input.getString("seat_status_" + i);
     }
-    //?}
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         tag.putString("room_label",roomLabel);
         tag.putString("game_id", gameId);
-        tag.putString("cloud_table_id", cloudTable.toString());
-        tag.putBoolean("online_protected", onlineProtected);
         tag.putString("felt_color", feltColor);
         tag.putInt("bot_seats", botSeats);
         tag.putInt("chair_actions", chairActions);
