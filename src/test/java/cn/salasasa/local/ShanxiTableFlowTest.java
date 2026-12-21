@@ -252,4 +252,18 @@ class ShanxiTableFlowTest {
         view.add("actions", obj("v", List.of("cut")).get("v"));
         assertEquals(4, num(BotStrategy.choose(0, view), "cutIndex", -1));
     }
+
+    @Test void undeclaredAutoPlayOnlyDiscardsLastTileOrPasses() {
+        var cutView = obj("rule", "shanxi", "joker", 11, "hand", List.of(11,12,16,19,42),
+                "seat", 0, "has_draw_slot", true, "actions", List.of("riichi_cut","cut"),
+                "riichi_candidate_cuts", obj("v", List.of(11,16)).get("v"));
+        var cut = BotStrategy.choose(0, cutView);
+        assertEquals("cut", str(cut, "action_type", ""));
+        assertEquals(42, num(cut, "TileId", 0));
+        assertEquals(4, num(cut, "cutIndex", -1));
+        var claimView = obj("rule", "shanxi", "joker", 11, "hand", List.of(11,12,16,19,42),
+                "seat", 0, "offered_tile", 16, "actions", List.of("peng","gang","pass"));
+        var claim = BotStrategy.choose(0, claimView);
+        assertEquals("pass", str(claim, "action_type", ""));
+    }
 }

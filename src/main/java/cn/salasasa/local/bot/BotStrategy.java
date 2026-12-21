@@ -42,7 +42,7 @@ public final class BotStrategy {
         if (kind != 0 && kind != 2 && kind != 3)
             throw new IllegalArgumentException("Unknown robot ID " + kind);
         String rule = BotView.text(personal, "rule", "guobiao");
-        if (rule.equals("shanxi")) return new BotStrategy(kind, personal).chooseAction(2);
+        if (rule.equals("shanxi") && kind != 0) return new BotStrategy(kind, personal).chooseAction(2);
         if (kind == 2 && rule.equals("guobiao")) return GuobiaoHeuristic.efficiency(personal);
         if (kind == 2 && rule.equals("riichi")) return RiichiEfficiency.choose(personal);
         if (rule.equals("sichuan") && kind != 3) {
