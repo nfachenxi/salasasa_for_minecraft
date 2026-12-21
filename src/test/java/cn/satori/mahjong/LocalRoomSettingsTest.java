@@ -19,12 +19,30 @@ class LocalRoomSettingsTest {
     }
     @Test void acceptsEveryUneditedCreationFormAndPreservesSettings() {
         for (String preset : List.of("beginner", "intermediate", "advanced", "majsoul", "tenhou", "sichuan",
-                "sichuan_exchange", "classical", "zhongyong", "hongzhong", "nanchang", "beijing", "shanghai", "wuhan")) {
+                "sichuan_exchange", "classical", "zhongyong", "hongzhong", "nanchang", "beijing", "shanxi", "shanghai", "wuhan")) {
             var form = LobbyRules.tableConfig(preset, new JsonObject());
             form.addProperty("roomname","同桌练习");
             form.addProperty("stepTimerValue", 9);
             assertEquals(form, LocalRoomSettings.read(preset, form));
         }
+    }
+
+    @Test void koudianValidatesChoicesAndNormalizesMissingWinds() {
+        for (String key : List.of("shanxi_joker_mode", "shanxi_threshold", "shanxi_dealer_bonus",
+                "shanxi_winds", "shanxi_pao_not_ready", "shanxi_big_hand_stack")) {
+            var bad = new JsonObject();
+            bad.addProperty(key, "invalid");
+            assertThrows(IllegalArgumentException.class, () -> LocalRoomSettings.read("shanxi", bad));
+        }
+        var draft = new JsonObject();
+        draft.addProperty("shanxi_winds", false);
+        draft.addProperty("shanxi_joker_mode", "wind_only");
+        var room = LocalRoomSettings.read("shanxi", draft);
+        assertEquals("none", room.get("shanxi_joker_mode").getAsString());
+        assertEquals("wind_only", draft.get("shanxi_joker_mode").getAsString());
+        var label = TableRoomLabel.describe("shanxi", room, false);
+        assertTrue(label.contains("山西扣点"));
+        assertTrue(label.contains("耗子模式 无耗子"));
     }
 
     @Test void invalidSettingsAreRejectedBeforeCreatingARoom() {

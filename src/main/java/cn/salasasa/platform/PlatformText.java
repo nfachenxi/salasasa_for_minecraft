@@ -19,7 +19,7 @@ public final class PlatformText {
     private static final Pattern MEASUREMENT = Pattern.compile("(-?\\d+(?:\\.\\d+)?)\\s*(秒|圈|枚|番|符|分)");
     private static final Pattern CLOCK = Pattern.compile("(.+) · 每步 (.+) 秒 · 每局 (.+) 秒");
     private static final List<String> TABLE_PRESETS = List.of(
-            "国标初级", "国标中级", "国标高级", "立直 · 雀魂规", "立直 · 天凤规", "川麻 · 血战到底", "川麻 · 血战换三张");
+            "国标初级", "国标中级", "国标高级", "立直 · 雀魂规", "立直 · 天凤规", "川麻 · 血战到底", "川麻 · 血战换三张", "山西扣点");
 
     private PlatformText() {}
 
@@ -174,6 +174,7 @@ public final class PlatformText {
             Map.entry("南昌麻将", "salasasa.display.nanchang"),
             Map.entry("北京麻将", "salasasa.display.beijing"),
             Map.entry("上海麻将", "salasasa.display.shanghai"),
+            Map.entry("山西扣点", "salasasa.rule.shanxi"),
             Map.entry("武汉麻将", "salasasa.display.wuhan"),
             Map.entry("血战双打", "salasasa.display.doubles"),
             Map.entry("换三张", "salasasa.display.exchange"),

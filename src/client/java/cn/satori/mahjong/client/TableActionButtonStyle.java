@@ -25,6 +25,7 @@ record TableActionButtonStyle(String label, int accent) {
             entry(TableActionCatalog.DOUBLE, "double", 0xD6976C),
             entry(TableActionCatalog.RIICHI, "riichi", 0xFFC14E),
             entry(TableActionCatalog.SHANGHAI_READY, "shanghai_ready", 0xFFC14E),
+            entry(TableActionCatalog.SHANXI_READY, "shanxi_ready", 0xFFC14E),
             entry(TableActionCatalog.TIANTING, "beijing_ready", 0xFFC14E),
             entry(TableActionCatalog.JINGDIAO, "nanchang_ready", 0xFFC14E),
             entry(TableActionCatalog.PASS, "pass", 0x8C8886),

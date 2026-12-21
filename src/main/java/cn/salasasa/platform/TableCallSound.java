@@ -15,7 +15,7 @@ public final class TableCallSound {
             case NUKI -> "call.nuki";
             case SUPPLEMENT -> "call.bupai";
             case RIICHI -> "call.reach";
-            case SHANGHAI_READY, JINGDIAO -> "call.ting";
+            case SHANGHAI_READY, SHANXI_READY, JINGDIAO -> "call.ting";
             case TIANTING -> "call.tianting";
             default -> "";
         };

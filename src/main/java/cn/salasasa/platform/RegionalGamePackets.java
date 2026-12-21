@@ -12,14 +12,14 @@ public final class RegionalGamePackets {
     /** These protocols attach their post-action state to ordinary gameplay events. */
     public static boolean carriesLiveSnapshot(String rule) {
         return switch (rule) {
-            case "beijing", "nanchang", "zhongyong" -> true;
+            case "beijing", "nanchang", "zhongyong", "shanxi" -> true;
             default -> false;
         };
     }
 
     public static boolean usesRegionalSettlement(String rule) {
         return switch (rule) {
-            case "classical", "zhongyong", "hongzhong", "nanchang", "beijing", "shanghai", "wuhan" -> true;
+            case "classical", "zhongyong", "hongzhong", "nanchang", "beijing", "shanghai", "shanxi", "wuhan" -> true;
             default -> false;
         };
     }
@@ -80,13 +80,13 @@ public final class RegionalGamePackets {
 
     public static JsonObject info(JsonObject frame, String rule) {
         return switch (rule) {
-            case "beijing", "nanchang", "hongzhong", "wuhan" -> HongqueWire.object(frame, rule + "_info");
+            case "beijing", "nanchang", "hongzhong", "shanxi", "wuhan" -> HongqueWire.object(frame, rule + "_info");
             default -> null;
         };
     }
 
     public static int roundIdentity(JsonObject snapshot) {
-        for (String rule : java.util.List.of("beijing", "nanchang")) {
+        for (String rule : java.util.List.of("shanxi", "beijing", "nanchang")) {
             var info = info(snapshot, rule);
             if (info != null && info.has("hand_number") && info.get("hand_number").isJsonPrimitive())
                 return info.get("hand_number").getAsInt();
@@ -101,7 +101,7 @@ public final class RegionalGamePackets {
         for (String key : switch (rule) {
             case "beijing" -> java.util.List.of("hun");
             case "nanchang" -> java.util.List.of("indicator", "secondary");
-            case "wuhan" -> java.util.List.of("joker");
+            case "shanxi", "wuhan" -> java.util.List.of("joker");
             default -> java.util.List.<String>of();
         }) {
             if (info.has(key) && info.get(key).isJsonPrimitive()) faces.add(info.get(key).getAsInt());

@@ -77,7 +77,7 @@ final class TableCenterRenderer {
         pose.mulPose(Axis.YP.rotationDegrees(center.displaySeat(center.viewer()) * 90));
         boolean guobiao = center.ruleMode().equals("guobiao");
         String hand = switch (center.ruleMode()) {
-            case "sichuan", "nanchang", "wuhan" -> tr("salasasa.center.hand", center.matchRound());
+            case "sichuan", "nanchang", "shanxi", "wuhan" -> tr("salasasa.center.hand", center.matchRound());
             case "hongzhong", "shanghai" -> tr("salasasa.center.numbered_round", center.matchRound());
             case "guobiao", "nanchang/standard" -> tr("salasasa.center.wind_hand", wind(center.roundWind()),
                     wind(Math.floorMod(center.round() - 1, 4)));

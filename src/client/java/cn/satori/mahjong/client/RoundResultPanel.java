@@ -186,7 +186,7 @@ final class RoundResultPanel {
             for (String label : PlayBoard.strings(classicalFu, Integer.toString(winner)))
                 fans.add(FanValueLookup.classicalFu(label));
         for (String f : PlayBoard.strings(j, "hu_fan")) {
-            fans.add(FanValueLookup.format(channel, board.handPattern(f)));
+            fans.add(FanValueLookup.format(channel, channel.equals("shanxi") ? f : board.handPattern(f)));
         }
         String summary = "";
         if (check) {
@@ -213,6 +213,8 @@ final class RoundResultPanel {
                 case "hongzhong" -> tr("salasasa.regional.hongzhong_score", score, 1 << Math.clamp(score, 0, 4));
                 case "beijing", "shanghai" -> tr("salasasa.regional.base_points", score);
                 case "nanchang", "zhongyong" -> tr("salasasa.regional.win_points", score);
+                case "shanxi" -> tr("salasasa.regional.shanxi_score", PlayBoard.number(j, "shanxi_points", score),
+                        PlayBoard.number(j, "shanxi_factor", 1), score);
                 case "wuhan" -> tr("salasasa.regional.wuhan_minimum", score);
                 default -> tr("salasasa.score.guobiao", PlayBoard.text(j, "hu_score"));
             };

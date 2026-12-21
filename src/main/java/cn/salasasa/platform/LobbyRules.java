@@ -107,6 +107,13 @@ public final class LobbyRules {
 
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
     public static JsonObject effectiveRoom(JsonObject room) {
+        if (string(room, "sub_rule").equals("shanxi/koudian")
+                && string(room, "shanxi_winds").equals("false")
+                && string(room, "shanxi_joker_mode").equals("wind_only")) {
+            var effective = room.deepCopy();
+            effective.addProperty("shanxi_joker_mode", "none");
+            return effective;
+        }
         if (RuleCatalog.NANCHANG_STANDARD.equals(string(room, "sub_rule"))) {
             var effective = room.deepCopy();
             effective.addProperty("gameround", 4);
@@ -188,6 +195,14 @@ public final class LobbyRules {
                 detail.addProperty("rule_version", RuleCatalog.NANCHANG_STANDARD.equals(spec.subRule())
                         ? "nanchang-standard" : "mil-nanchang-2026");
                 room.add("detailed_config", detail);
+            }
+            case "shanxi" -> {
+                room.addProperty("shanxi_winds", true);
+                room.addProperty("shanxi_joker_mode", "random");
+                room.addProperty("shanxi_threshold", "tier_3_6");
+                room.addProperty("shanxi_pao_not_ready", true);
+                room.addProperty("shanxi_dealer_bonus", "plus_5");
+                room.addProperty("shanxi_big_hand_stack", false);
             }
             case "wuhan" -> {
                 var detail = new JsonObject();

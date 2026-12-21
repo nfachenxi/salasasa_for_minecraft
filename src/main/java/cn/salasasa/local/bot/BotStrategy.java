@@ -42,6 +42,7 @@ public final class BotStrategy {
         if (kind != 0 && kind != 2 && kind != 3)
             throw new IllegalArgumentException("Unknown robot ID " + kind);
         String rule = BotView.text(personal, "rule", "guobiao");
+        if (rule.equals("shanxi")) return new BotStrategy(kind, personal).chooseAction(2);
         if (kind == 2 && rule.equals("guobiao")) return GuobiaoHeuristic.efficiency(personal);
         if (kind == 2 && rule.equals("riichi")) return RiichiEfficiency.choose(personal);
         if (rule.equals("sichuan") && kind != 3) {
@@ -89,7 +90,7 @@ public final class BotStrategy {
             if (actions.contains("cut")) {
                 int seat = number(view, "seat", -1);
                 var declarations = view.getAsJsonArray("opponent_riichi");
-                if (riichi
+                if ((riichi || rule.equals("shanxi"))
                         && declarations != null
                         && seat >= 0
                         && seat < declarations.size()
@@ -144,7 +145,7 @@ public final class BotStrategy {
         for (String action : List.of("angang", "jiagang"))
             if (actions.contains(action)) {
                 for (int tile : tiles(candidates, action)) {
-                    if (sichuan && tile / 10 == voidSuit) continue;
+                    if (sichuan && tile / 10 == voidSuit || rule.equals("shanxi") && tile == number(view, "joker", 0)) continue;
                     var after = new ArrayList<>(hand);
                     int count = action.equals("angang") ? 4 : 1;
                     if (!remove(after, tile, count)) continue;
@@ -157,7 +158,8 @@ public final class BotStrategy {
 
     private String chooseClaim() {
         int incoming = number(view, "offered_tile", 0);
-        if (HandShape.index(incoming) < 0) return "pass";
+        if (HandShape.index(incoming) < 0 || rule.equals("shanxi") && incoming == number(view, "joker", 0))
+            return "pass";
         int tile = HandShape.normal(incoming);
         Quality best = quality(hand, melds);
         String selected = "pass";
@@ -213,7 +215,24 @@ public final class BotStrategy {
 
     private record Cut(int index, Quality quality) {}
 
+    private boolean defending() {
+        var declared = view.getAsJsonArray("opponent_riichi");
+        if (declared == null) return false;
+        for (int i = 0; i < declared.size(); i++)
+            if (i != number(view, "seat", -1) && declared.get(i).getAsBoolean()) return true;
+        return false;
+    }
+
     private Cut bestCut(List<Integer> tiles, int opened, Set<Integer> legal) {
+        if (rule.equals("shanxi")) {
+            int joker = number(view, "joker", 0);
+            if (legal.size() > 1) legal.remove(joker);
+            var config = view.getAsJsonObject("score_context");
+            // Below six cannot feed a declared opponent in either gated mode.
+            if (defending() && (config == null || !"unlimited".equals(BotView.text(config, "shanxi_threshold", "tier_3_6")))
+                    && legal.stream().anyMatch(t -> t < 40 && t % 10 < 6))
+                legal.removeIf(t -> t >= 40 || t % 10 >= 6);
+        }
         var seen = new HashSet<Integer>();
         Cut best = new Cut(-1, new Quality(99, -1));
         for (int i = 0; i < tiles.size(); i++) {

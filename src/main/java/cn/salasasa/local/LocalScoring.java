@@ -41,6 +41,7 @@ final class LocalScoring {
                 var exposed = new ArrayList<Integer>();
                 yield BeijingScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), exposed), exposed);
             }
+            case "shanxi" -> ShanxiScoring.score(context);
             case "wuhan" -> WuhanScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), new ArrayList<>()));
             default -> throw new IllegalArgumentException("Unknown rule " + rule);
         };
@@ -63,8 +64,9 @@ final class LocalScoring {
             var rows = new JsonArray();
             var context = request.deepCopy();
             context.add("hand", obj("v", rest).get("v"));
-            if (rule.equals("shanghai")) context.addProperty("preview", true);
-            for (int suit = 1; suit <= (sichuan ? 3 : 4); suit++)
+            if (rule.equals("shanghai") || rule.equals("shanxi")) context.addProperty("preview", true);
+            boolean noHonors = sichuan || rule.equals("shanxi") && config != null && !flag(config, "shanxi_winds", true);
+            for (int suit = 1; suit <= (noHonors ? 3 : 4); suit++)
                 for (int n = 1; n <= (suit == 4 ? 7 : 9); n++) {
                     if (sanma && suit == 1 && n > 1 && n < 9) continue;
                     int tile = suit * 10 + n;
@@ -83,6 +85,7 @@ final class LocalScoring {
                     var ron = score(rule, context);
                     context.addProperty("self", true);
                     var tsumo = score(rule, context);
+                    if (rule.equals("shanxi") && !flag(tsumo, "legal", false)) continue;
                     if (!flag(ron, "win", false) && !flag(tsumo, "win", false)) continue;
                     var row = obj("tile", tile);
                     if (flag(request, "fan", false)) {

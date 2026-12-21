@@ -81,6 +81,7 @@ public record TableStatus(String phase, String mode, String tier, String rule, S
             case "nanchang" -> "南昌麻将";
             case "beijing" -> "北京麻将";
             case "shanghai" -> "上海麻将";
+            case "shanxi" -> "山西扣点";
             case "wuhan" -> "武汉麻将";
             default -> "";
         };

@@ -21,6 +21,7 @@ public enum TableActionCatalog {
     DOUBLE("double"),
     RIICHI("riichi", "riichi_cut"),
     SHANGHAI_READY,
+    SHANXI_READY,
     TIANTING("tianting"),
     JINGDIAO("nc_jingdiao"),
     PASS("pass"),
@@ -50,6 +51,7 @@ public enum TableActionCatalog {
     public static TableActionCatalog resolve(String word, String rule) {
         if (word.equals("bd")) return rule.equals("hongque") ? SUPPLEMENT : null;
         if (word.equals("riichi_cut") && rule.equals("shanghai")) return SHANGHAI_READY;
+        if (word.equals("riichi_cut") && rule.equals("shanxi")) return SHANXI_READY;
         if (word.equals("nuki") && rule.equals("hongque")) return SUPPLEMENT;
         return resolve(word);
     }

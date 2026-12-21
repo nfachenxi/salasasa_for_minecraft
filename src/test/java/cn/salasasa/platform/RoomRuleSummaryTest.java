@@ -7,6 +7,21 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RoomRuleSummaryTest {
+    @Test void allSixKoudianOptionsAreEditableAndHaveReadableValues() {
+        var room = LobbyRules.tableConfig("shanxi", new JsonObject());
+        var keys = List.of("shanxi_winds", "shanxi_joker_mode", "shanxi_threshold",
+                "shanxi_pao_not_ready", "shanxi_dealer_bonus", "shanxi_big_hand_stack");
+        var labels = List.of("带风字牌", "耗子模式", "胡牌点数门槛", "未报听包牌", "带庄加分", "大胡叠加");
+        var values = List.of("开启", "翻牌定耗子", "三自摸六接炮", "开启", "庄家加五分", "关闭");
+        var rows = RoomRuleSummary.rows(room, "山西扣点");
+        for (int i = 0; i < keys.size(); i++) {
+            assertTrue(RoomRuleSummary.showsEditorOption(room, keys.get(i)));
+            assertTrue(rows.contains(new RoomRuleSummary.Row(labels.get(i), values.get(i))));
+        }
+        assertFalse(RoomRuleSummary.showsEditorOption(room, "shanxi_unknown"));
+        assertFalse(RoomRuleSummary.showsEditorOption(LobbyRules.defaults("wuhan", "dongfeng"), "shanxi_winds"));
+    }
+
     @Test void jinluoUsesPlatformValuesForAllThreeTiersWhileKeepingTheOrdinaryLimitDraft() {
         for (String tier : List.of("beginner", "intermediate", "advanced")) {
             var room = LobbyRules.createGuobiao("测试桌", tier, "dongfeng");

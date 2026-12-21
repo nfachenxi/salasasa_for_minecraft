@@ -18,6 +18,10 @@ final class LocalWall {
     }
 
     LocalWall(String rule, int players, boolean flowers, boolean red, TableRandom random) {
+        this(rule, players, flowers, red, true, random);
+    }
+
+    LocalWall(String rule, int players, boolean flowers, boolean red, boolean winds, TableRandom random) {
         riichi = rule.equals("riichi");
         boolean sichuan = rule.equals("sichuan");
         reservedTiles = ProjectedWall.reservedTiles(rule);
@@ -29,7 +33,7 @@ final class LocalWall {
             Collections.reverse(tiles);
             return;
         }
-        for (int suit = 1; suit <= (sichuan ? 3 : 4); suit++)
+        for (int suit = 1; suit <= (sichuan || !winds ? 3 : 4); suit++)
             for (int rank = 1; rank <= (suit == 4 ? 7 : 9); rank++)
                 if ((!rule.equals("hongzhong") || suit <= 3 || rank == 5)
                         && (players != 3 || suit != 1 || rank == 1 || rank == 9))

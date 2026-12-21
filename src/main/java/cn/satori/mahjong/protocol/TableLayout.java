@@ -266,13 +266,24 @@ public final class TableLayout {
     }
 
     public static Tile wall(int i, float lift) {
-        int seat = i / 34, pair = (i % 34) / 2;
+        return wall(i, lift, false);
+    }
+
+    static Tile wall(int i, float lift, boolean shortWall) {
+        // A four-seat 108-tile wall alternates 14 and 13 two-tile stacks.
+        int half = shortWall ? 54 : 68;
+        int firstSide = shortWall ? 28 : 34;
+        int withinHalf = i % half;
+        boolean second = withinHalf >= firstSide;
+        int seat = 2 * (i / half) + (second ? 1 : 0);
+        int pair = (withinHalf - (second ? firstSide : 0)) / 2;
+        int stacks = (second ? half - firstSide : firstSide) / 2;
         Tile tile =
                 tile(
                         "wall-" + i,
                         seat,
                         -1,
-                        (pair - 8) * TileGeometry.PITCH * TileGeometry.WALL_SCALE,
+                        (pair - (stacks - 1) * .5f) * TileGeometry.PITCH * TileGeometry.WALL_SCALE,
                         TileGeometry.WALL_AWAY,
                         false,
                         false);

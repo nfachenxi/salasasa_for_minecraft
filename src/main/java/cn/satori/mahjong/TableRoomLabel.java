@@ -11,6 +11,7 @@ import java.util.*;
 final class TableRoomLabel {
     private static final Map<String, String> PRESETS =
             Map.of(
+                    "shanxi", "山西扣点",
                     "beginner",
                     "国标初级",
                     "intermediate",
@@ -105,6 +106,10 @@ final class TableRoomLabel {
         List<String> entries = new ArrayList<>();
         for (var field : room.entrySet()) {
             String key = field.getKey();
+            if (key.startsWith("shanxi_") && RoomRuleSummary.showsEditorOption(room, key)) {
+                entries.add(RoomRuleSummary.label(key) + " " + RoomRuleSummary.value(room, key, field.getValue()));
+                continue;
+            }
             if (!NAMES.containsKey(key)
                     || Set.of("gameround", "stepTimerValue", "roundTimerValue").contains(key))
                 continue;

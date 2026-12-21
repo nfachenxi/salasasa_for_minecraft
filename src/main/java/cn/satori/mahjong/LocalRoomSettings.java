@@ -39,6 +39,11 @@ final class LocalRoomSettings {
             if (!mode.equals("competitive") && !mode.equals("casual"))
                 throw new IllegalArgumentException("请选择有效的本地对局模式");
         }
+        if (preset.equals("shanxi")) {
+            for (var key : Set.of("shanxi_joker_mode", "shanxi_threshold", "shanxi_dealer_bonus"))
+                if (!cn.salasasa.platform.RoomRuleSummary.shanxiChoices(key).contains(room.get(key).getAsString()))
+                    throw new IllegalArgumentException("山西扣点设置无效");
+        }
         integer(room, "gameround", 1, RuleCatalog.seatCountForPreset(preset) == 3 ? 2 : 4);
         integer(room, "roundTimerValue", 0, 1000);
         integer(room, "stepTimerValue", 0, 100);

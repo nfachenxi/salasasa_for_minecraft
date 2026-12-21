@@ -531,7 +531,7 @@ final class PlayBoard {
                             };
                     if (operation.equals("riichi_cut")) {
                         if (!bool(action, "silent")) {
-                            if (channel.equals("shanghai")) cueCall(events, actor, actionVisual(operation));
+                            if (channel.equals("shanghai") || channel.equals("shanxi")) cueCall(events, actor, actionVisual(operation));
                             else markCall(cue(events, "reach", actor, -1), actionVisual(operation));
                         }
                     }
@@ -543,7 +543,8 @@ final class PlayBoard {
                                         number(action, "action_player", -1),
                                         number(action, "cut_from_player", -1));
                         if (bool(action, "silent")) e.addProperty("silent", true);
-                        markCall(e, actionVisual(operation));
+                        if (!operation.equals("riichi_cut") || !channel.equals("shanxi"))
+                            markCall(e, actionVisual(operation));
                         if (event.equals("dahai")) {
                             int discardActor = number(action, "action_player", -1);
                             lastDiscardSeat = discardActor;
@@ -1352,6 +1353,11 @@ final class PlayBoard {
                 j.has("detailed_config") && j.get("detailed_config").isJsonObject()
                         ? j.getAsJsonObject("detailed_config").deepCopy()
                         : new JsonObject();
+        if (roomRule.equals("shanxi")) {
+            for (var field : j.entrySet())
+                if (field.getKey().startsWith("shanxi_") && field.getValue().isJsonPrimitive())
+                    hintRules.add(field.getKey(), field.getValue());
+        }
         if (j.has("red_dora")) hintRules.add("red_dora", j.get("red_dora"));
         if (j.has("jinluo_mode")) hintRules.add("jinluo_mode", j.get("jinluo_mode"));
         if (j.has("jinluo_weather")) hintRules.add("jinluo_weather", j.get("jinluo_weather"));
@@ -1381,7 +1387,7 @@ final class PlayBoard {
         endingUnlimited = false;
         channel = switch (roomRule) {
             case "riichi", "sichuan", "hongque", "classical", "zhongyong",
-                    "hongzhong", "nanchang", "beijing", "shanghai", "wuhan" -> roomRule;
+                    "hongzhong", "nanchang", "beijing", "shanghai", "shanxi", "wuhan" -> roomRule;
             default -> "GB";
         };
         regionalInfo = new JsonObject();
@@ -1467,7 +1473,9 @@ final class PlayBoard {
     }
 
     private void restoreWall(int replacements) {
-        wall.restore(ProjectedWall.Replacement.forRule(channel, playerCount), wallSize(), replacements);
+        int initialCount = channel.equals("shanxi") ? number(regionalInfo, "wall_size", 136)
+                : playerCount == 3 ? 108 : 136;
+        wall.restore(ProjectedWall.Replacement.forRule(channel, playerCount), wallSize(), replacements, initialCount);
     }
 
     private static void remove(Seat s, int tile, boolean fromDraw) {
@@ -1508,7 +1516,7 @@ final class PlayBoard {
         if (who < 0 || who >= playerCount) return;
         Seat s = seats[who];
         List<String> actions = strings(j, "action_list");
-        status = s.displayName() + " " + String.join(" · ", actions.stream().map(PlayBoard::title).toList());
+        status = s.displayName() + " " + String.join(" · ", actions.stream().map(this::title).toList());
         if (bool(j, "is_claim")) return;
         waitingForAskSince = 0;
         if (firstActionAfterSnapshot && !s.draw && (actions.equals(List.of("deal_nuki_tile"))
@@ -1524,7 +1532,7 @@ final class PlayBoard {
         }
         firstActionAfterSnapshot = false;
         if ((channel.equals("sichuan") || channel.equals("hongzhong") || channel.equals("beijing")
-                || channel.equals("nanchang") || channel.equals("wuhan")) && j.has("gang_score_changes")
+                || channel.equals("nanchang") || channel.equals("shanxi") || channel.equals("wuhan")) && j.has("gang_score_changes")
                 && j.get("gang_score_changes").isJsonObject()) {
             var changes = j.getAsJsonObject("gang_score_changes");
             for (int i = 0; i < 4; i++) seats[i].score += number(changes, "" + i, 0);
@@ -1539,6 +1547,7 @@ final class PlayBoard {
         for (String act : actions) {
             switch (act) {
                 case "cut", "riichi_cut" -> {
+                    if (channel.equals("shanxi") && act.equals("riichi_cut")) s.stick = true;
                     if (who == viewer) ask.remove("forbidden_cut_tiles");
                     int tile = number(j, "cut_tile", 0);
                     if (cutSource >= 0) s.removeHandTile(cutSource);
@@ -1761,7 +1770,7 @@ final class PlayBoard {
                 list.add(SalasasaTableLayout.flower(seat, i, face(s.flowers.get(i))));
             if (s.bloodWinTile >= 0)
                 list.add(SalasasaTableLayout.sichuanWinTile(seat, s.flowers.size(), face(s.bloodWinTile), s.bloodWinSelfDraw));
-            if (s.stick && channel.equals("riichi"))
+            if (s.stick && (channel.equals("riichi") || channel.equals("shanxi")))
                 list.add(TableLayout.riichiStick("stick-" + seat, seat));
             if (playerCount == 3) {
                 int displayed = displaySeat(seat);
@@ -1785,7 +1794,7 @@ final class PlayBoard {
         return list;
     }
 
-    private static String title(String a) {
+    private String title(String a) {
         if (a.startsWith("hu_")) return (a.equals("hu_self") || a.contains("zimo")) ? tr("salasasa.fan.self_drawn") : tr("salasasa.ui.winning_tile");
         return switch (a) {
             case "cut" -> tr("salasasa.ui.discard");
@@ -1793,7 +1802,7 @@ final class PlayBoard {
             case "tianting" -> tr("salasasa.regional.beijing_ready");
             case "nc_jingdiao" -> tr("salasasa.regional.nanchang_ready");
             case "nc_draw" -> tr("salasasa.regional.nanchang_draw");
-            case "riichi_cut" -> tr("salasasa.ui.riichi");
+            case "riichi_cut" -> tr(channel.equals("shanxi") ? "salasasa.action.shanxi_ready" : "salasasa.ui.riichi");
             case "peng" -> tr("salasasa.ui.pung");
             case "chi_left" -> tr("salasasa.ui.chow_low");
             case "chi_mid" -> tr("salasasa.ui.chow_middle");
@@ -2247,7 +2256,9 @@ final class PlayBoard {
                 case "riichi_cut" ->
                         out.add(
                                 new Choice(
-                                        channel.equals("shanghai") ? tr(choosingRiichi
+                                        channel.equals("shanxi") ? tr(choosingRiichi
+                                                ? "salasasa.regional.shanxi_cancel_ready" : "salasasa.action.shanxi_ready")
+                                                : channel.equals("shanghai") ? tr(choosingRiichi
                                                 ? "salasasa.regional.shanghai_cancel_ready" : "salasasa.regional.shanghai_ready")
                                                 : choosingRiichi ? tr("salasasa.ui.cancel_riichi") : tr("salasasa.ui.riichi"),
                                         () -> {
@@ -2864,6 +2875,7 @@ final class PlayBoard {
             request.addProperty("seatWind", viewer);
             request.addProperty("roundWind", Math.floorMod(Math.max(round - 1, 0) / playerCount, 4));
             request.addProperty("riichi", own.stick);
+            if (channel.equals("shanxi")) request.addProperty("joker", number(regionalInfo, "joker", 0));
             if (regionalInfo.has("indicator") && regionalInfo.get("indicator").isJsonPrimitive())
                 request.add("indicator", regionalInfo.get("indicator").deepCopy());
             if (channel.equals("beijing"))
@@ -2946,7 +2958,8 @@ final class PlayBoard {
         if (!finalRanks.isEmpty() || roundResult != null) return;
         // Show active prompt for Sichuan phase, Riichi discard selection, or Tenhou claim guidance
         String prompt = choosingRiichi
-                ? tr(channel.equals("shanghai") ? "salasasa.regional.shanghai_pick_ready" : "salasasa.prompt.riichi_discard")
+                ? tr(channel.equals("shanxi") ? "salasasa.regional.shanxi_pick_ready"
+                        : channel.equals("shanghai") ? "salasasa.regional.shanghai_pick_ready" : "salasasa.prompt.riichi_discard")
                 : isTenhouClaimActive()
                         ? tr("salasasa.prompt.tenhou_claim")
                         : sichuanInfo;
@@ -3024,6 +3037,7 @@ final class PlayBoard {
         var markers = switch (channel) {
             case "beijing" -> List.of("indicator", "hun");
             case "nanchang" -> List.of("indicator", "secondary");
+            case "shanxi" -> List.of("indicator", "joker");
             case "wuhan" -> List.of("indicator", "skin", "joker");
             default -> List.<String>of();
         };
@@ -3036,7 +3050,8 @@ final class PlayBoard {
                             .filter(tile -> tile > 0 && tile != marker).distinct().toList()
                     : List.of(number(regionalInfo, key, 0));
             if (tiles.isEmpty() || tiles.getFirst() <= 0) continue;
-            String caption = tr("salasasa.regional." + (channel.equals("nanchang")
+            String caption = tr("salasasa.regional." + (channel.equals("shanxi") && key.equals("joker")
+                    ? "shanxi_joker" : channel.equals("nanchang")
                     ? key.equals("indicator") ? "primary_jing" : "secondary_jing" : key));
             g.drawString(font, caption, x, 27, 0xffeed5a1);
             x += font.width(caption) + 3;
@@ -3102,6 +3117,7 @@ final class PlayBoard {
             if (regionalFlag("declared_jingdiao", i)) value += "  " + tr("salasasa.regional.nanchang_ready");
             if (regionalFlag("tian_ting", i)) value += "  " + tr("salasasa.regional.beijing_ready");
             if (channel.equals("shanghai") && seat.stick) value += "  " + tr("salasasa.regional.shanghai_ready");
+            if (channel.equals("shanxi") && seat.stick) value += "  " + tr("salasasa.regional.shanxi_ready");
             if (!seat.emptySeat && channel.equals("sichuan") && seat.missingSuit > 0) {
                 value += tr("salasasa.ui.void_tag", SichuanBoard.suit(seat.missingSuit - 1));
             }

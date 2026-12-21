@@ -12,6 +12,8 @@ public final class RoomRuleSummary {
 
     private static final List<String> FIELDS = List.of(
             "game_round", "round_timer", "step_timer", "random_seed", "tips",
+            "shanxi_winds", "shanxi_joker_mode", "shanxi_threshold",
+            "shanxi_pao_not_ready", "shanxi_dealer_bonus", "shanxi_big_hand_stack",
             "use_flowers", "tian_di_ren_he", "jinluo_mode", "jinluo_weather",
             "joker_multi_wait", "no_joker_bonus", "black_flower_progressive",
             "blood_battle", "open_cuohe", "cuohe_type", "tactical_call", "tactical_grace_seconds", "real_time",
@@ -48,6 +50,7 @@ public final class RoomRuleSummary {
             case "riichi" -> Set.of("claim_protection", "dora_tips", "open_cuohe", "starting_score",
                     "red_dora", "allow_kuikae", "open_xiru", "open_tobi", "hepai_way").contains(key);
             case "sichuan", "qingque" -> Set.of("claim_protection", "tactical_call").contains(key);
+            case "shanxi" -> key.startsWith("shanxi_") && FIELDS.contains(key);
             case "nanchang" -> key.equals("tactical_call");
             case "hongque" -> key.equals("hepai_way");
             default -> false;
@@ -96,9 +99,34 @@ public final class RoomRuleSummary {
         return raw != null && raw.isJsonPrimitive() ? raw.getAsString() : "";
     }
 
-    private static String value(JsonObject config, String key, JsonElement raw) {
+    public static List<String> shanxiChoices(String key) {
+        return switch (key) {
+            case "shanxi_joker_mode" -> List.of("none", "random", "wind_only");
+            case "shanxi_threshold" -> List.of("tier_3_6", "min_6", "unlimited");
+            case "shanxi_dealer_bonus" -> List.of("plus_5", "plus_10", "double", "none");
+            default -> List.of();
+        };
+    }
+
+    public static String value(JsonObject config, String key, JsonElement raw) {
         String v = raw.getAsString();
         return switch (key) {
+            case "shanxi_joker_mode" -> switch (v) {
+                case "random" -> "翻牌定耗子";
+                case "wind_only" -> "仅风耗子";
+                default -> "无耗子";
+            };
+            case "shanxi_threshold" -> switch (v) {
+                case "tier_3_6" -> "三自摸六接炮";
+                case "min_6" -> "六点起胡";
+                default -> "不限点数";
+            };
+            case "shanxi_dealer_bonus" -> switch (v) {
+                case "plus_5" -> "庄家加五分";
+                case "plus_10" -> "庄家加十分";
+                case "double" -> "庄家翻倍";
+                default -> "不带庄";
+            };
             case "hepai_limit" -> LobbyRules.jinluoEnabled(config) ? v + " 番" : v;
             case "game_round" -> RuleCatalog.NANCHANG_STANDARD.equals(text(config, "sub_rule")) ? "四圈"
                     : switch (v) { case "1" -> "东风"; case "2" -> "半庄"; case "4" -> "全庄"; default -> v + " 圈"; };
@@ -142,6 +170,12 @@ public final class RoomRuleSummary {
             case "tactical_call" -> "战术鸣牌";
             case "claim_protection" -> "鸣牌保护";
             case "hepai_limit" -> "起和门槛";
+            case "shanxi_winds" -> "带风字牌";
+            case "shanxi_joker_mode" -> "耗子模式";
+            case "shanxi_threshold" -> "胡牌点数门槛";
+            case "shanxi_pao_not_ready" -> "未报听包牌";
+            case "shanxi_dealer_bonus" -> "带庄加分";
+            case "shanxi_big_hand_stack" -> "大胡叠加";
             case "use_flowers" -> "使用花牌";
             case "blood_battle" -> "血战到底";
             case "real_time" -> "实时模式";

@@ -104,6 +104,12 @@ final class FanValueLookup {
             case "龙七对" -> "3番";
             default -> "";
         });
+        if (channel.equals("shanxi")) return new FanEntry(cn.salasasa.platform.PlatformText.label(trimmed), switch (trimmed) {
+            case "七小对", "一条龙", "清一色" -> "×2";
+            case "豪华七小对", "十三幺" -> "×4";
+            case "平胡" -> "×1";
+            default -> "";
+        });
         if (channel.equals("shanghai")) return new FanEntry(trimmed, switch (trimmed) {
             case "门清", "大吊车", "混一色", "碰碰和", "杠开", "抢杠" -> "1番";
             case "清一色" -> "2番";

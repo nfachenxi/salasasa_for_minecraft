@@ -276,6 +276,7 @@ public final class RecordedTable {
       remaining = wall == null ? 0 : Math.max(0, wall.size() - ProjectedWall.reservedTiles(rule));
       regionalInfo = switch (rule) {
         case "beijing", "nanchang" -> HongqueWire.object(round, rule);
+        case "shanxi" -> HongqueWire.object(round, "shanxi_info");
         case "wuhan" -> HongqueWire.object(round, "wuhan_info");
         default -> null;
       };
@@ -311,7 +312,7 @@ public final class RecordedTable {
       int tile = num(a, 1);
       Hand h = seats[turn];
       switch (kind) {
-        case "beijing", "nanchang", "wuhan" -> applyRegional(a, kind);
+        case "beijing", "nanchang", "shanxi", "wuhan" -> applyRegional(a, kind);
         case "reset" -> turn = tile;
         case "bd", "d", "gd", "nd" -> {
           if (kind.equals("bd")) turn = num(a, 2);
@@ -478,7 +479,7 @@ public final class RecordedTable {
         if (regionalInfo == null) regionalInfo = new JsonObject();
         regionalInfo.addProperty("sea", true);
         wuhanReserve = Math.max(0, num(action, 2) - 4);
-      } else if (kind.equals("wuhan") && operation.equals("indicator")) {
+      } else if ((kind.equals("wuhan") || kind.equals("shanxi")) && operation.equals("indicator")) {
         if (regionalInfo == null) regionalInfo = new JsonObject();
         regionalInfo.addProperty("indicator", num(action, 2));
         remaining = Math.max(0, remaining - 1);

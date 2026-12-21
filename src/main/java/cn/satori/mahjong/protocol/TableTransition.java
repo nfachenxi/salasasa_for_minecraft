@@ -437,7 +437,7 @@ final class TableTransition {
         float rise = ease((time - .45f) / .95f);
         if (time < 2.15f) {
             for (int i = 0; i < 136; i++)
-                if (initialWall.contains(i)) frame.add(TableLayout.wall(i, -.37f * (1 - rise)));
+                if (initialWall.contains(i)) frame.add(wall.openingTile(i, -.37f * (1 - rise)));
             return List.copyOf(frame);
         }
         int[] handIndex = new int[4];
@@ -471,7 +471,7 @@ final class TableTransition {
                 if (raw <= 0) continue;
                 moving.add(slot);
                 float t = drawn && openingHasTsumo ? Math.clamp(raw, 0, 1) : ease(raw);
-                Tile origin = TableLayout.wall(slot, 0);
+                Tile origin = wall.openingTile(slot, 0);
                 frame.add(
                         tile.pose(
                                         origin.x() + (tile.x() - origin.x()) * t,
@@ -496,7 +496,7 @@ final class TableTransition {
                 frame.add(wall.rinshanSlot >= 0
                         ? Rinshan.opening(settled, wall.rinshanSlot, (time - Rinshan.START) / Rinshan.DURATION)
                         : settled);
-            } else frame.add(TableLayout.wall(i, 0));
+            } else frame.add(wall.openingTile(i, 0));
         }
         return List.copyOf(frame);
     }

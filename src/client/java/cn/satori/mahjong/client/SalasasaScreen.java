@@ -747,6 +747,16 @@ final class SalasasaScreen extends CompatScreen {
     }
 
     private Option basicOption(String key) {
+        var choices = RoomRuleSummary.shanxiChoices(key);
+        if (!choices.isEmpty()) {
+            var ids = new JsonArray();
+            var names = new JsonArray();
+            for (String choice : choices) {
+                ids.add(choice);
+                names.add(PlatformText.label(RoomRuleSummary.value(c.settings, key, new com.google.gson.JsonPrimitive(choice))));
+            }
+            return new Option(c.settings, key, PlatformText.label(RoomRuleSummary.label(key)), ids, names);
+        }
         if (key.equals("cuohe_type")) {
             var ids = new JsonArray();
             ids.add(0);

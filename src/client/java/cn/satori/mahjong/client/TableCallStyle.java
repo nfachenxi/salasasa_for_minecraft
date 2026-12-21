@@ -20,6 +20,7 @@ record TableCallStyle(String label, boolean slides) {
             entry(TableActionCatalog.DOUBLE, "double"),
             entry(TableActionCatalog.RIICHI, "riichi"),
             entry(TableActionCatalog.SHANGHAI_READY, "shanghai_ready"),
+            entry(TableActionCatalog.SHANXI_READY, "shanxi_ready"),
             entry(TableActionCatalog.TIANTING, "beijing_ready"),
             entry(TableActionCatalog.JINGDIAO, "nanchang_ready"));
 

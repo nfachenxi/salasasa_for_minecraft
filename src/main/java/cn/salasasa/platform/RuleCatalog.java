@@ -44,6 +44,7 @@ public final class RuleCatalog {
                             "room/create_Nanchang_room", "nanchang", 4, true, false, false),
                     regional("beijing", "chipengti", "Beijing", true, false),
                     regional("shanghai", "qiaoma", "Shanghai", true, true),
+                    regional("shanxi", "koudian", "Shanxi", true, false),
                     regional("wuhan", "mil2025", "Wuhan", true, false));
 
     private static final Map<String, Spec> BY_PRESET;
@@ -65,6 +66,7 @@ public final class RuleCatalog {
                     Map.entry("nanchang", Set.of("nanchang/mil2026", NANCHANG_STANDARD)),
                     Map.entry("beijing", Set.of("beijing/chipengti")),
                     Map.entry("shanghai", Set.of("shanghai/qiaoma")),
+                    Map.entry("shanxi", Set.of("shanxi/koudian")),
                     Map.entry("wuhan", Set.of("wuhan/mil2025")));
 
     static {
@@ -84,7 +86,7 @@ public final class RuleCatalog {
     public static String actionChannel(String rule) {
         return switch (rule) {
             case "guobiao", "qingque", "sichuan", "classical", "shanghai" -> "GB";
-            case "GB", "riichi", "zhongyong", "hongzhong", "nanchang", "beijing", "wuhan" -> rule;
+            case "GB", "riichi", "zhongyong", "hongzhong", "nanchang", "beijing", "shanxi", "wuhan" -> rule;
             default -> throw new IllegalArgumentException("未知操作通道：" + rule);
         };
     }

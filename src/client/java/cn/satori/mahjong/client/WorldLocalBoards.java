@@ -334,7 +334,7 @@ final class WorldLocalBoards {
             if (rule.equals("sichuan") && p.has("blood_hu_tile"))
                 list.add(SalasasaTableLayout.sichuanWinTile(seat, flowers.size(),
                         PlayBoard.face(PlayBoard.number(p, "blood_hu_tile", 0)), PlayBoard.bool(p, "blood_hu_zimo")));
-            if (stick && rule.equals("riichi")) {
+            if (stick && (rule.equals("riichi") || rule.equals("shanxi"))) {
                 list.add(TableLayout.riichiStick("world-stick-" + seat, seat));
             }
             if (!displaySeats.isEmpty())
@@ -363,7 +363,9 @@ final class WorldLocalBoards {
         }
         var projected = new ProjectedWall();
         var replacementRule = ProjectedWall.Replacement.forRule(rule, j.getAsJsonArray("players_info").size());
-        projected.restore(replacementRule, wallCount, PlayBoard.number(j, "replacement_draws", completedKans));
+        var shanxi = cn.salasasa.platform.RegionalGamePackets.info(j, "shanxi");
+        int initialCount = shanxi == null ? (playersCount == 3 ? 108 : 136) : PlayBoard.number(shanxi, "wall_size", 136);
+        projected.restore(replacementRule, wallCount, PlayBoard.number(j, "replacement_draws", completedKans), initialCount);
         var wall = projected.frame(wallCount);
         for (int i : wall.remaining) {
             Tile t = wall.tile(i);

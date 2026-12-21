@@ -58,6 +58,7 @@ final class LocalMatch {
     final ClassicalTableFlow classicalFlow;
     final HongzhongTableFlow hongzhongFlow;
     final ShanghaiTableFlow shanghaiFlow;
+    final ShanxiTableFlow shanxiFlow;
     final IndicatorTableFlow indicatorFlow;
     final WuhanTableFlow wuhanFlow;
     final boolean zhongyong;
@@ -164,6 +165,7 @@ final class LocalMatch {
         classicalFlow = rule.equals("classical") ? new ClassicalTableFlow(this) : null;
         hongzhongFlow = rule.equals("hongzhong") ? new HongzhongTableFlow(this) : null;
         shanghaiFlow = rule.equals("shanghai") ? new ShanghaiTableFlow(this) : null;
+        shanxiFlow = rule.equals("shanxi") ? new ShanxiTableFlow(this) : null;
         indicatorFlow = rule.equals("beijing") || rule.equals("nanchang")
                 ? new IndicatorTableFlow(this, spec) : null;
         wuhanFlow = rule.equals("wuhan") ? new WuhanTableFlow(this) : null;
@@ -270,6 +272,7 @@ final class LocalMatch {
                         playerCount,
                         gb && flag(config, "use_flowers", true) || shanghaiFlow != null,
                         flag(config, "red_dora", true),
+                        flag(config, "shanxi_winds", true),
                         random);
         for (var p : seats) p.reset(redealing ? p.bank : roundTime);
         var opening = RoundCheckpoint.capture(this, false);
@@ -302,6 +305,7 @@ final class LocalMatch {
             seats.get(turn).hand.add(wall.draw(false));
             seats.get(turn).drawn = !zhongyong && shanghaiFlow == null;
         }
+        if (shanxiFlow != null) shanxiFlow.begin(random);
         for (var p : seats) if (p.bot >= 0) sortBotHand(p);
         output.accept(
                 obj(
@@ -318,7 +322,7 @@ final class LocalMatch {
         else if (classicalFlow != null) classicalFlow.begin();
         else if (shanghaiFlow != null) shanghaiFlow.begin();
         else if (indicatorFlow != null) indicatorFlow.begin();
-        else if (zhongyong || hongzhongFlow != null || wuhanFlow != null) handWindow();
+        else if (shanxiFlow != null || zhongyong || hongzhongFlow != null || wuhanFlow != null) handWindow();
         else if (riichi || qingque) draw(turn, "deal_tile");
         else openingFlowers(0);
         if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening);
@@ -1060,7 +1064,7 @@ final class LocalMatch {
                 type.equals(prefix + "cut_tile")
                         ? "cut"
                         : type.equals(prefix + "riichi_cut")
-                                || shanghaiFlow != null && type.equals("gamestate/riichi/riichi_cut")
+                                || (shanghaiFlow != null || shanxiFlow != null) && type.equals("gamestate/riichi/riichi_cut")
                                 ? "riichi_cut"
                                 : type.equals(prefix + "send_action") ? str(msg, "action", "") : "";
         msg.addProperty("action", a);
@@ -1234,11 +1238,13 @@ final class LocalMatch {
                                     : firstDealerCut && i != dealer ? "地和" : "");
         }
         if (riichi) policy.decorate(ctx, i, turn);
+        if (shanxiFlow != null) shanxiFlow.decorate(ctx);
         if (indicatorFlow != null) indicatorFlow.decorate(ctx, p, self);
         return ctx;
     }
 
     boolean offeredWin(TablePlayer p, int tile, boolean self) {
+        if (shanxiFlow != null && (!p.riichi || !self && p.temporaryFuriten)) return false;
         if (wuhanFlow != null) return wuhanFlow.canWin(p, tile, self ? -1 : source);
         if (hongzhongFlow != null && !self) return false;
         if (p.wrongWin || p.won || !sichuan && p.hand.stream().anyMatch(t -> t >= 51 && t <= 58))
@@ -1261,6 +1267,7 @@ final class LocalMatch {
     }
 
     boolean canCut(TablePlayer p, int tile, int index) {
+        if (shanxiFlow != null && p.riichi && !p.drawn) return false;
         if (shanghaiFlow != null && ShanghaiScoring.flower(tile)) return false;
         if (indicatorFlow != null && indicatorFlow.locked(p)) return false;
         if (wuhanFlow != null && (wuhanFlow.sea() || wuhanFlow.special(tile) && !wuhanFlow.canKong())) return false;
@@ -1343,7 +1350,7 @@ final class LocalMatch {
                         && (!riichi || !p.riichi || Riichi.canAnkan(handContext(p), tile))
                         && postWinKongAllowed(p, "angang", tile))
                     concealed.add(tile);
-                if ((!p.riichi || shanghaiFlow != null) && p.melds.stream().anyMatch(m -> isPung(m, tile))
+                if ((!p.riichi || shanxiFlow != null || shanghaiFlow != null) && p.melds.stream().anyMatch(m -> isPung(m, tile))
                         && postWinKongAllowed(p, "jiagang", tile)) added.add(tile);
             }
         }
@@ -1364,8 +1371,8 @@ final class LocalMatch {
                 extra.add("riichi_candidate_cuts", candidates);
             }
         }
-        if (shanghaiFlow != null) {
-            JsonObject candidates = shanghaiFlow.candidates(p);
+        if (shanghaiFlow != null || shanxiFlow != null) {
+            JsonObject candidates = shanxiFlow != null ? shanxiFlow.candidates(p) : shanghaiFlow.candidates(p);
             if (!candidates.isEmpty()) {
                 actions.add("riichi_cut");
                 extra.add("riichi_candidate_cuts", candidates);
@@ -1519,6 +1526,7 @@ final class LocalMatch {
         personal.addProperty("kong_income", kongIncome(p));
         personal.add("score_context", config.deepCopy());
         if (riichi) riichiFlow.botView(personal, p, ask, actions);
+        if (shanxiFlow != null) shanxiFlow.decorate(personal);
         return personal;
     }
 
@@ -1527,7 +1535,7 @@ final class LocalMatch {
         if (hongque) return hongqueFlow.automatic(p);
         var move = BotStrategy.choose(Math.max(p.bot, 0), botView(p, asks.get(p)));
         String a = str(move, "action_type", "pass");
-        boolean pinnedDraw = xueliu && !p.flowers.isEmpty() || shanghaiFlow != null && p.riichi;
+        boolean pinnedDraw = xueliu && !p.flowers.isEmpty() || (shanghaiFlow != null || shanxiFlow != null) && p.riichi;
         if (pinnedDraw && p.drawn && a.equals("cut")) {
             move.addProperty("TileId", p.hand.getLast());
             move.addProperty("cutIndex", p.hand.size() - 1);
@@ -1634,6 +1642,8 @@ final class LocalMatch {
                 }
             }
             case CLAIM -> {
+                if (shanxiFlow != null && a.equals("pass") && choices(ask).stream().anyMatch(s -> s.startsWith("hu_")))
+                    p.temporaryFuriten = true;
                 if (shanghaiFlow != null && !p.oldRiver.isEmpty() && choices(ask).contains("peng")
                         && !a.equals("peng") && !a.equals("gang")) p.passedPungs.add(lastTile);
                 if (indicatorFlow != null && !a.startsWith("hu_")
@@ -1942,6 +1952,7 @@ final class LocalMatch {
     private void addRegionalInfo(JsonObject frame, TablePlayer viewer) {
         if (indicatorFlow != null) frame.add(indicatorFlow.infoKey(), indicatorFlow.info(viewer));
         if (wuhanFlow != null) frame.add("wuhan_info", wuhanFlow.info(viewer));
+        if (shanxiFlow != null) frame.add("shanxi_info", shanxiFlow.info());
     }
 
     private static List<Integer> publicMask(List<Integer> mask) {
@@ -2003,10 +2014,11 @@ final class LocalMatch {
         claimDelivery.begin();
         var cut = obj("cut_tile", tile, "cut_class", drawn, "cut_tile_index", slot < 0 ? i : slot,
                 "local_hand_index", i, "is_riichi_horizontal", turned);
+        if (shanxiFlow != null && declaration) shanxiFlow.declare(p);
         addRegionalInfo(cut, null);
         activity(
                 turn,
-                "cut",
+                shanxiFlow != null && declaration ? "riichi_cut" : "cut",
                 cut);
         if (riichi) flip(policy.discarded(turn, declaration, !called && p.oldRiver.size() == 1));
         if (shanghaiFlow != null) {
@@ -2103,14 +2115,14 @@ final class LocalMatch {
                     && (hongzhongFlow == null || face != HongzhongScoring.JOKER)
                     && (wuhanFlow == null || !wuhanFlow.special(face) && wall.remaining() > 0)
                     && (indicatorFlow == null || !indicatorFlow.beijing || face != indicatorFlow.special())
-                    && (!(riichi || classicalFlow != null || zhongyong || hongzhongFlow != null) || wall.remaining() > 0)) {
+                    && (!(riichi || shanxiFlow != null || classicalFlow != null || zhongyong || hongzhongFlow != null) || wall.remaining() > 0)) {
                 if (p.count(face) >= 2 && !p.passedPungs.contains(face)
                         && (indicatorFlow == null || !indicatorFlow.locked(p))
                         && (!xueliu || p.flowers.isEmpty())) actions.add("peng");
                 if (p.count(face) >= 3 && (qingque || wall.remaining() > 0) && (!riichi || canRiichiKan())
                         && postWinKongAllowed(p, "gang", face)) actions.add("gang");
                 boolean honorChow = indicatorFlow != null && !indicatorFlow.beijing && face >= 41;
-                if (!sichuan && !sanma && hongzhongFlow == null && distance == 1 && (face < 40 || honorChow)
+                if (!sichuan && !sanma && shanxiFlow == null && hongzhongFlow == null && distance == 1 && (face < 40 || honorChow)
                         && (indicatorFlow == null || !indicatorFlow.locked(p))) {
                     for (int pos = 0; pos < 3; pos++) {
                         String key = List.of("chi_left", "chi_mid", "chi_right").get(pos);
@@ -2196,7 +2208,7 @@ final class LocalMatch {
                     return;
                 }
                 if (policy.equals("head_bump")) winners.subList(1, winners.size()).clear();
-            } else if ((gb || qingque || classicalFlow != null || zhongyong || indicatorFlow != null || wuhanFlow != null)
+            } else if ((shanxiFlow != null || gb || qingque || classicalFlow != null || zhongyong || indicatorFlow != null || wuhanFlow != null)
                     && winners.size() > 1)
                 winners.subList(1, winners.size()).clear();
             win(winners, lastTile, source);
@@ -2246,6 +2258,7 @@ final class LocalMatch {
     }
 
     private boolean postWinKongAllowed(TablePlayer p, String action, int tile) {
+        if (shanxiFlow != null) return shanxiFlow.kongPreserves(p, action, tile);
         if (shanghaiFlow != null) return shanghaiFlow.kongPreserves(p, action, tile);
         if (wuhanFlow != null) return wuhanFlow.canKong() && (action.equals("angang") || !wuhanFlow.special(tile));
         if (indicatorFlow != null) return indicatorFlow.handMeldAllowed(p, tile, action);
@@ -2428,6 +2441,7 @@ final class LocalMatch {
 
     void applyKong(TablePlayer p, String a, int from, JsonObject info) {
         kongs++;
+        if (shanxiFlow != null) shanxiFlow.kong(seats.indexOf(p), lastTile, a, from, info);
         if (hongzhongFlow != null) hongzhongFlow.kong(p, a, from, info);
         if (indicatorFlow != null) indicatorFlow.kong(p, lastTile, a);
         if (!sichuan) return;
@@ -2603,7 +2617,8 @@ final class LocalMatch {
             boolean first = n == 0 && (!riichi || !riichiFlow.previousStagePaid());
             int fan = num(evaluation, "fan", 0), usedSticks = first ? sticks : 0;
             int[] deltas =
-                    shanghaiFlow != null || riichi
+                    shanxiFlow != null ? shanxiFlow.payments(i, num(evaluation, "base", 0), from)
+                            : shanghaiFlow != null || riichi
                             ? stagedPayments(i, from, evaluation, first)
                             : zhongyong
                             ? ZhongyongScoring.payments(i, fan, zhongyongPayer(i, tile, from))
@@ -2657,6 +2672,7 @@ final class LocalMatch {
             data.add("hepai_player_hand", obj("v", winningHand).get("v"));
             data.add("hepai_player_combination_mask", obj("v", p.melds).get("v"));
             if (zhongyong) data.addProperty("recycle_discard", !self && !rob);
+            if (shanxiFlow != null) shanxiFlow.result(data, from, tile, evaluation);
             if (shanghaiFlow != null) {
                 data.addProperty("recycle_discard", !self && !rob && !shanghaiFlow.hasPendingWinners());
                 if (!shanghaiFlow.partners(i).isEmpty()) data.getAsJsonArray("hu_fan").add("承包结算");
@@ -2830,6 +2846,13 @@ final class LocalMatch {
     }
 
     void drawEnd(String reason) {
+        if (shanxiFlow != null) {
+            var data = obj("hu_class", reason, "hepai_player_index", -1, "score_changes", deltaMap(new int[4]));
+            shanxiFlow.result(data, -1, 0, null);
+            result(data, null);
+            finishRound(reason);
+            return;
+        }
         if (wuhanFlow != null) {
             wuhanFlow.finish(null, 0, -1, reason);
             return;
@@ -3155,7 +3178,7 @@ final class LocalMatch {
             round++;
             int next = shanghaiFlow == null ? lastWinner : firstNextDealer;
             if (next > 0) Collections.rotate(seats, -next);
-        } else if (classicalFlow != null || zhongyong || wuhanFlow != null) {
+        } else if (shanxiFlow != null || classicalFlow != null || zhongyong || wuhanFlow != null) {
             if (zhongyong || wuhanFlow != null || lastWinner != dealer) {
                 if (round >= 4 * maxRound) {
                     finishOrConfirm();

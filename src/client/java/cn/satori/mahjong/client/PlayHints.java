@@ -66,7 +66,7 @@ final class PlayHints {
 
     void regionalFaces(List<Integer> faces) {
         regionalFaces.clear();
-        faces.stream().map(PlayBoard::face).forEach(regionalFaces::add);
+        faces.stream().filter(tile -> tile > 0).map(PlayBoard::face).forEach(regionalFaces::add);
     }
 
     void discard(int seat, int index, boolean drawn) {

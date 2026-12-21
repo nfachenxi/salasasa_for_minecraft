@@ -7,6 +7,19 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 
 final class RuleCatalogTest {
+    @Test
+    void shanxiUsesFourSeatsAndTheReadyCall() {
+        var spec = RuleCatalog.requirePreset("shanxi");
+        assertEquals("shanxi/koudian", spec.subRule());
+        assertEquals(4, spec.seatCount());
+        assertTrue(spec.hasLocalEngine());
+        assertTrue(RuleCatalog.supportsOnlinePreset(spec));
+        assertFalse(spec.hasFlowers());
+        assertEquals("shanxi", RuleCatalog.actionChannel(spec.channel()));
+        var call = TableActionCatalog.resolve("riichi_cut", spec.channel());
+        assertEquals(TableActionCatalog.SHANXI_READY, call);
+        assertEquals("call.ting", TableCallSound.voice(call, spec.channel()));
+    }
 
     @Test
     void catalogDefinesAllLocalAndOnlinePresets() {

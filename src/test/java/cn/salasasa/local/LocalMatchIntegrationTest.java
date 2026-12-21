@@ -36,6 +36,7 @@ class LocalMatchIntegrationTest {
                 "zhongyong",
                 "hongzhong",
                 "shanghai",
+                "shanxi",
                 "beijing",
                 "nanchang",
                 "nanchang_standard",
@@ -151,7 +152,7 @@ class LocalMatchIntegrationTest {
                 var options = LocalMatch.choices(ask);
                 String channel = RuleCatalog.requirePreset(preset).channel();
                 String prefix = "gamestate/" + RuleCatalog.actionChannel(channel) + "/";
-                if (seatCount == 3) assertTrue(options.stream().noneMatch(option -> option.startsWith("chi_")));
+                if (seatCount == 3 || preset.equals("shanxi")) assertTrue(options.stream().noneMatch(option -> option.startsWith("chi_")));
                 var reply =
                         obj(
                                 "gamestate_id",

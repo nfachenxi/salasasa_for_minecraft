@@ -12,7 +12,7 @@ public final class ProjectedWall {
         public static Replacement forRule(String roomRule, int players) {
             return switch (roomRule) {
                 case "GB", "guobiao", "qingque", "hongque", "classical", "zhongyong",
-                        "hongzhong", "nanchang", "beijing", "shanghai", "wuhan" -> PAIRED_TAIL;
+                        "hongzhong", "nanchang", "beijing", "shanghai", "shanxi", "wuhan" -> PAIRED_TAIL;
                 case "riichi" -> players == 3 ? SANMA_RINSHAN : RINSHAN;
                 case "sichuan" -> FRONT;
                 default -> throw new IllegalArgumentException("Unsupported wall rule " + roomRule);
@@ -41,11 +41,18 @@ public final class ProjectedWall {
     private int tailDraws;
     private int drawn = -1;
 
+    private int wallSize = 136;
+
     public void restore(Replacement rule, int count, int completedReplacements) {
+        restore(rule, count, completedReplacements, rule == Replacement.SANMA_RINSHAN ? 108 : 136);
+    }
+
+    public void restore(Replacement rule, int count, int completedReplacements, int wallSize) {
+        this.wallSize = wallSize;
         this.rule = rule;
         slots.clear();
-        count = Math.clamp(count, 0, 136);
-        int completed = rule == Replacement.FRONT ? 0 : Math.clamp(completedReplacements, 0, 136 - count);
+        count = Math.clamp(count, 0, wallSize);
+        int completed = rule == Replacement.FRONT ? 0 : Math.clamp(completedReplacements, 0, wallSize - count);
         // A stack has an even upper slot and an odd lower slot. Normal draws take the upper first.
         // The four riichi rinshan faces are serialized last-first, starting with the upper tile.
         for (int depth = count + completed; depth > 0; depth--) {
@@ -76,9 +83,9 @@ public final class ProjectedWall {
     }
 
     public TableWall frame(int authoritativeCount, boolean hongque) {
-        if (slots.size() != authoritativeCount) restore(rule, authoritativeCount, tailDraws);
+        if (slots.size() != authoritativeCount) restore(rule, authoritativeCount, tailDraws, wallSize);
         return hongque ? TableWall.projectedHongque(slots, drawn)
                 : TableWall.projected(slots, drawn, rule == Replacement.SANMA_RINSHAN ? 3 : 4,
-                        rule == Replacement.RINSHAN || rule == Replacement.SANMA_RINSHAN);
+                        rule == Replacement.RINSHAN || rule == Replacement.SANMA_RINSHAN, wallSize);
     }
 }

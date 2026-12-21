@@ -18,6 +18,7 @@ public final class TableWall {
     public final List<Indicator> indicators;
     public final int firstDraw;
     private final JsonArray drawn;
+    private final boolean shortWall;
 
     public final int rinshanSlot;
 
@@ -27,6 +28,7 @@ public final class TableWall {
 
     TableWall(JsonObject raw, boolean riichi) {
         counted=false;
+        shortWall = false;
         roller = raw.get("roller").getAsInt();
         dealing = raw.get("dealing").getAsBoolean();
         dice = ints(raw.getAsJsonArray("dice"));
@@ -80,7 +82,11 @@ public final class TableWall {
     }
 
     public static TableWall projected(List<Integer> slots, int drawnSlot, int players, boolean riichi) {
-        return new TableWall(List.copyOf(slots), drawnSlot, true, players, players == 3 ? 108 : 136, 13, riichi);
+        return projected(slots, drawnSlot, players, riichi, players == 3 ? 108 : 136);
+    }
+
+    public static TableWall projected(List<Integer> slots, int drawnSlot, int players, boolean riichi, int wallSize) {
+        return new TableWall(List.copyOf(slots), drawnSlot, true, players, wallSize, 13, riichi);
     }
 
     public static TableWall projectedHongque(List<Integer> slots, int drawnSlot) {
@@ -90,6 +96,7 @@ public final class TableWall {
     private TableWall(List<Integer> slots, int drawnSlot, boolean upperFirst, int players, int initialCount, int handSize, boolean riichi) {
         rinshanSlot = riichi && slots.contains(0) ? 0 : -1;
         counted=true;
+        shortWall = players == 4 && initialCount == 108;
         roller=0;
         dealing=false;
         dice=List.of(1,1);
@@ -119,7 +126,11 @@ public final class TableWall {
     }
 
     public TableScene.Tile tile(int slot) {
-        return slot == rinshanSlot && slot >= 0 ? Rinshan.tile(slot, 1f) : TableLayout.wall(slot, 0);
+        return slot == rinshanSlot && slot >= 0 ? Rinshan.tile(slot, 1f) : openingTile(slot, 0);
+    }
+
+    TableScene.Tile openingTile(int slot, float lift) {
+        return TableLayout.wall(slot, lift, shortWall);
     }
 
     public int drawnSlot(int seat) {

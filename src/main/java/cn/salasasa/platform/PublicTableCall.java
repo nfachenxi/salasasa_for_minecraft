@@ -16,7 +16,7 @@ public record PublicTableCall(int actor, TableActionCatalog action) {
     public static PublicTableCall meld(int actor, TableActionCatalog action) {
         if (actor < 0 || actor > 3 || action == null) return null;
         return switch (action) {
-            case CHI, PENG, GANG, ANGANG, JIAGANG, RAINBOW, DOUBLE -> new PublicTableCall(actor, action);
+            case SHANXI_READY, CHI, PENG, GANG, ANGANG, JIAGANG, RAINBOW, DOUBLE -> new PublicTableCall(actor, action);
             default -> null;
         };
     }
