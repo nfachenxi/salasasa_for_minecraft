@@ -681,8 +681,7 @@ final class PlayBoard {
                 int speaker = number(j, "voice_winner", winner);
                 calls.announceSettlement(number(j, "action_tick", -1), voiceCharacter(speaker),
                         strings(j, "voice_yaku"), text(j, "limit"),
-                        speaker >= 0 && speaker < playerCount && client.page == SalasasaClient.Page.GAME
-                                && RenderCompat.getScreen(client.mc) instanceof SalasasaScreen);
+                        speaker >= 0 && speaker < playerCount && client.tableInterfaceOpen());
             }
             int from = number(j, "ron_discarder_index", lastDiscardSeat);
             int winTile = number(j, "win_tile", number(j, "hepai_tile", 0));
@@ -2950,6 +2949,11 @@ final class PlayBoard {
         if (face > 0 && face < visible.length) visible[face]++;
     }
 
+    void tickTableAudio() {
+        calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
+                this::voiceCharacter, roundResult != null && roundResult.isReadyToShow());
+    }
+
     void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
         if (!active) return;
         syncTenhouHighlights();
@@ -2960,8 +2964,7 @@ final class PlayBoard {
             client.update();
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
-        calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
-                this::voiceCharacter, roundResult != null && roundResult.isReadyToShow());
+        tickTableAudio();
         var visibleCenter = scene.center(scene.now());
         TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);

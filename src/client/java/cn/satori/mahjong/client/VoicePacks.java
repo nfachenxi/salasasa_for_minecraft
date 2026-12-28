@@ -22,6 +22,7 @@ final class VoicePacks {
     static Map<String, String> characters() {
         var characters = new LinkedHashMap<String, String>();
         characters.put(VoiceCharacters.DEFAULT, I18n.get("salasasa.voice.ichihime"));
+        // The 1.21.1 resource stack is ordered from lowest to highest priority.
         for (var resource : Minecraft.getInstance().getResourceManager().getResourceStack(MANIFEST)) {
             try (var reader = resource.openAsReader()) {
                 VoicePackManifest.readCharacters(JsonParser.parseReader(reader), characters, I18n::exists, I18n::get);

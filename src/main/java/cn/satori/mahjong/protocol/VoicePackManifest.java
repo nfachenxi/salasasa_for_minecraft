@@ -21,8 +21,12 @@ public final class VoicePackManifest {
             if (!VoiceCharacters.validId(id) || VoiceCharacters.NONE.equals(id)) continue;
             String key = string(entry.get("name_key"));
             String name = string(entry.get("name"));
-            labels.put(id, !key.isBlank() && hasTranslation.test(key)
-                    ? translate.apply(key) : name.isBlank() ? id : name);
+            if (!key.isBlank() && hasTranslation.test(key)) {
+                String translated = translate.apply(key);
+                if (translated != null && !translated.isBlank()) name = translated;
+            }
+            if (name.isBlank()) labels.putIfAbsent(id, id);
+            else labels.put(id, name);
         }
     }
 

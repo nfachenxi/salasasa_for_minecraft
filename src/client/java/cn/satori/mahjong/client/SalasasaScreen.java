@@ -985,6 +985,7 @@ final class SalasasaScreen extends CompatScreen {
                 c.board.closeSeatMenu();
                 rebuildWidgets();
             } else {
+                c.board.stopYakuAnnouncement();
                 RenderCompat.setScreen(minecraft, new PauseScreen(true));
             }
         } else if (c.page == SEAT) RenderCompat.setScreen(minecraft, new PauseScreen(true));
@@ -997,7 +998,6 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public void removed() {
-        c.board.stopYakuAnnouncement();
         c.board.cancelHandDrag(true);
         c.board.clearHover();
         c.board.clearDiscardSelection();

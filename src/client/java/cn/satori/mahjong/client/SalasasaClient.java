@@ -8,6 +8,8 @@ import cn.satori.mahjong.*;
 import com.google.gson.*;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 
 final class SalasasaClient {
@@ -25,6 +27,7 @@ final class SalasasaClient {
     private String rejectedActionMessage = "";
     private int dismountedTicks;
     private boolean mounted;
+    private ConfirmScreen tablePrompt;
     boolean choosingLocalMode;
     Page page = Page.SEAT;
     SeatLobbyLayout seatLayout = SeatLobbyLayout.UNDER;
@@ -164,15 +167,27 @@ final class SalasasaClient {
     }
 
     private void confirmHandReveal(java.util.function.Consumer<Boolean> answer) {
-        if (RenderCompat.getScreen(mc) instanceof net.minecraft.client.gui.screens.ConfirmScreen) return;
         var parent = RenderCompat.getScreen(mc);
-        RenderCompat.setScreen(mc, new net.minecraft.client.gui.screens.ConfirmScreen(
+        if (parent instanceof ConfirmScreen) return;
+        var prompt = new ConfirmScreen(
                 accepted -> {
+                    tablePrompt = null;
                     RenderCompat.setScreen(mc, parent);
                     answer.accept(accepted);
                 },
                 net.minecraft.network.chat.Component.translatable("salasasa.share.title"),
-                net.minecraft.network.chat.Component.translatable("salasasa.share.body")));
+                net.minecraft.network.chat.Component.translatable("salasasa.share.body"));
+        tablePrompt = isTableInterface(parent) ? prompt : null;
+        RenderCompat.setScreen(mc, prompt);
+    }
+
+    boolean tableInterfaceOpen() {
+        return isTableInterface(RenderCompat.getScreen(mc));
+    }
+
+    private boolean isTableInterface(Screen screen) {
+        return page == Page.GAME && (screen instanceof SalasasaScreen || screen instanceof TableToolsScreen
+                || screen instanceof MahjongHelpScreen || screen != null && screen == tablePrompt);
     }
 
     void onGame(JsonObject j) {
@@ -217,10 +232,15 @@ final class SalasasaClient {
                         && seat.center().equals(pos);
         if (present) {
             board.tickQuickActions();
+            var screen = RenderCompat.getScreen(mc);
+            if (board.active) {
+                if (!isTableInterface(screen)) board.stopYakuAnnouncement();
+                else if (!(screen instanceof SalasasaScreen)) board.tickTableAudio();
+            }
             dismountedTicks = 0;
             mounted = true;
             // Closing Minecraft's pause menu returns to the seated table screen.
-            if (RenderCompat.getScreen(mc) == null
+            if (screen == null
                     && (page == Page.SEAT || page == Page.GAME && board.active && !board.finished())) {
                 RenderCompat.setScreen(mc, new SalasasaScreen(this));
             }
@@ -240,6 +260,7 @@ final class SalasasaClient {
     void detachTable() {
         rejectedActionMessage = "";
         tools.clearGame();
+        tablePrompt = null;
         seat = new JsonObject();
         mounted = false;
         pos = null;

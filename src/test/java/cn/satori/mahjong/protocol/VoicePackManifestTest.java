@@ -29,4 +29,40 @@ class VoicePackManifestTest {
         assertEquals(Map.of("ichihime", "一姬", "literal", "Literal", "both", "已翻译",
                 "key_only", "已翻译", "missing_key", "备用", "fallback", "fallback", "unnamed", "unnamed"), labels);
     }
+
+    @Test
+    void higherPriorityNameWinsWhenTheResourceStackIsReadInOrder() {
+        var labels = new LinkedHashMap<>(Map.of("ichihime", "预置一姬"));
+        read(labels, """
+                {"characters":[{"id":"ichihime","name":"内置一姬"}]}
+                """);
+        assertEquals("内置一姬", labels.get("ichihime"));
+        read(labels, """
+                {"characters":[{"id":"ichihime","name":"外置一姬"}]}
+                """);
+        read(labels, """
+                {"characters":[{"id":"ichihime"}]}
+                """);
+        assertEquals("外置一姬", labels.get("ichihime"));
+    }
+
+    @Test
+    void absentOrUnresolvedNamesKeepThePresetAndOnlyFillNewIds() {
+        var labels = new LinkedHashMap<>(Map.of("ichihime", "预置一姬"));
+        read(labels, """
+                {"characters":[
+                  {"id":"ichihime"},
+                  {"id":"ichihime","name_key":"unknown","name":" "},
+                  {"id":"other"},
+                  {"id":"other","name":"外置角色"},
+                  {"id":"other","name_key":"unknown"},
+                  {"id":"unnamed"}
+                ]}
+                """);
+        assertEquals(Map.of("ichihime", "预置一姬", "other", "外置角色", "unnamed", "unnamed"), labels);
+    }
+
+    private static void read(Map<String, String> labels, String manifest) {
+        VoicePackManifest.readCharacters(JsonParser.parseString(manifest), labels, key -> false, key -> key);
+    }
 }
