@@ -10,7 +10,7 @@ import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 class TableSaveDataTest {
-    private TableSnapshot savedTable() {
+    private TableSnapshot savedTable(String preset) {
         var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
         var seats = new ArrayList<RoundCheckpoint.Seat>();
         var chairs = new HashMap<UUID, Integer>();
@@ -19,22 +19,24 @@ class TableSaveDataTest {
                     i == 3 ? 2 : -1, i, 100, 5, List.of(), List.of(), 0, false));
             chairs.put(ids.get(i), 3 - i);
         }
-        var round = new RoundCheckpoint("match", "beginner", new JsonObject(), BigInteger.TEN,
+        var round = new RoundCheckpoint("match", preset, new JsonObject(), BigInteger.TEN,
                 2, 3, 0, 1, 0, 12, seats, List.of(), -1, 0, null);
         return new TableSnapshot(round, ids.getFirst(), chairs, ids,
                 Map.of(0, new TableSession.Bot(ids.getLast(), 2)), List.of(), 3, true, new JsonObject());
     }
 
     @Test void ownershipPreflightIsRepeatableAndFailedMountNeverOpensTheSession() {
-        var saved = savedTable();
+        var saved = savedTable("majsoul");
         var data = new TableSaveData();
         data.pendingMatchSnapshot = saved.encode();
         UUID owner = saved.originalMatchSeats().getFirst();
+        var inspection = TableSnapshot.inspect(data.pendingMatchSnapshot);
+        assertEquals(TableSnapshot.Status.RESTORABLE, inspection.status());
         assertThrows(IllegalArgumentException.class,
-                () -> TableSnapshot.forSeat(data.pendingMatchSnapshot, UUID.randomUUID(), 3));
+                () -> inspection.snapshot().requireSeat(UUID.randomUUID(), 3));
         assertThrows(IllegalArgumentException.class,
-                () -> TableSnapshot.forSeat(data.pendingMatchSnapshot, owner, 2));
-        assertEquals(saved, TableSnapshot.forSeat(data.pendingMatchSnapshot, owner, 3));
+                () -> inspection.snapshot().requireSeat(owner, 2));
+        assertDoesNotThrow(() -> inspection.snapshot().requireSeat(owner, 3));
 
         var mounted = new HashSet<UUID>();
         assertFalse(TableSeating.mountAndOpen(() -> false,
@@ -43,11 +45,32 @@ class TableSaveDataTest {
                 () -> mounted.add(owner), () -> { throw new IllegalStateException("无法打开牌桌"); },
                 () -> mounted.remove(owner)));
         assertTrue(mounted.isEmpty());
-        assertEquals(saved, TableSnapshot.forSeat(data.pendingMatchSnapshot, owner, 3));
+        assertEquals(saved, TableSnapshot.inspect(data.pendingMatchSnapshot).snapshot());
+    }
+
+    @Test void retiredCheckpointCannotReserveSeatsAndCanBeClearedBeforeOpeningAnotherRoom() {
+        var saved = savedTable("beginner");
+        var data = new TableSaveData();
+        data.pendingMatchSnapshot = saved.encode();
+        var inspection = TableSnapshot.inspect(data.pendingMatchSnapshot);
+        assertEquals(TableSnapshot.Status.HIDDEN, inspection.status());
+        assertNull(inspection.snapshot());
+        assertEquals(TableSnapshot.Status.CORRUPT, TableSnapshot.inspect("{broken").status());
+
+        data.clearMatch();
+        var tag = new CompoundTag();
+        data.save(tag);
+        assertFalse(tag.contains("round_checkpoint"));
+
+        UUID host = saved.originalMatchSeats().getFirst();
+        var lobby = new TableLobbyState();
+        assertTrue(TableSeating.mountAndOpen(() -> true, () -> lobby.createLocal(host, host),
+                () -> fail("候场房间可以创建时不得回滚座位")));
+        assertTrue(lobby.created());
     }
 
     @Test void persistentTagHasPrivateBoundaryAndDismantlingClearsOnlyMatchFields() {
-        var snapshot = savedTable();
+        var snapshot = savedTable("majsoul");
         var ids = snapshot.originalMatchSeats();
         var data = new TableSaveData();
         data.pendingMatchSnapshot = snapshot.encode();

@@ -119,14 +119,14 @@ public final class TableSeating {
         }
         if (!table.session.allowsSeat(player, seat)) return false;
         final int targetSeat = seat;
-        if (!furnish(level, center)) {
-            player.sendSystemMessage(Component.translatable("satori.seat.space"), true);
-            return false;
-        }
         if (player.getVehicle() instanceof TableSeatEntity existing
                 && existing.center().equals(center)
                 && existing.direction() == targetSeat) {
             return table.session.open(player);
+        }
+        if (!furnish(level, center)) {
+            player.sendSystemMessage(Component.translatable("satori.seat.space"), true);
+            return false;
         }
         BlockPos pos = chair(center, targetSeat);
         var occupied =

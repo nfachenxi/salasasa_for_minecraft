@@ -35,18 +35,34 @@ record TableSnapshot(RoundCheckpoint round, UUID host, Map<UUID, Integer> matchS
 
     @Override public JsonObject options() { return options.deepCopy(); }
 
-    /** Pure preflight, safe to repeat before a chair is created and again after mounting. */
-    static TableSnapshot forSeat(String encoded, UUID player, int chair) {
-        TableSnapshot snapshot;
+    enum Status {
+        RESTORABLE(null),
+        HIDDEN("salasasa.checkpoint.hidden"),
+        CORRUPT("salasasa.checkpoint.corrupt");
+
+        final String noticeKey;
+
+        Status(String noticeKey) { this.noticeKey = noticeKey; }
+    }
+
+    record Inspection(Status status, TableSnapshot snapshot) {}
+
+    static Inspection inspect(String encoded) {
         try {
-            snapshot = decode(encoded);
+            var snapshot = decode(encoded);
+            var spec = RuleCatalog.byPreset(snapshot.round().preset());
+            if (spec.isEmpty() || !spec.get().hasLocalEngine()) return new Inspection(Status.CORRUPT, null);
+            return RuleCatalog.isVisiblePreset(snapshot.round().preset())
+                    ? new Inspection(Status.RESTORABLE, snapshot) : new Inspection(Status.HIDDEN, null);
         } catch (RuntimeException invalid) {
-            throw new IllegalArgumentException("残局存档无法读取，已保留原存档。", invalid);
+            return new Inspection(Status.CORRUPT, null);
         }
-        if (!snapshot.owns(player, chair))
-            throw new IllegalArgumentException(snapshot.matchSeats.containsKey(player)
+    }
+
+    void requireSeat(UUID player, int chair) {
+        if (!owns(player, chair))
+            throw new IllegalArgumentException(matchSeats.containsKey(player)
                     ? "请右键自己原来的座位" : "此桌有未完成的牌局，座位已为原玩家保留。");
-        return snapshot;
     }
 
     boolean owns(UUID player, int chair) {

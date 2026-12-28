@@ -1,9 +1,12 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.SatoriMahjong;
+import cn.satori.mahjong.protocol.VoiceCharacters;
 import com.google.gson.*;
 
 import java.nio.file.*;
+import java.util.List;
+import java.util.Set;
 
 /** Client-side gameplay preferences aligned with Open Mahjong Unity ConfigManager. */
 final class PlayPreferences {
@@ -98,6 +101,8 @@ final class PlayPreferences {
     private static boolean showGiveUpButton = false;
     private static boolean replayDoraHints;
     private static boolean confirmDiscard;
+    private static String voiceCharacter = VoiceCharacters.DEFAULT;
+    private static boolean genericCallVoices;
     private static boolean loaded;
 
     private PlayPreferences() {}
@@ -127,6 +132,8 @@ final class PlayPreferences {
                 }
                 if (o.has("replay_dora_hints")) replayDoraHints = o.get("replay_dora_hints").getAsBoolean();
                 if (o.has("confirm_discard")) confirmDiscard = o.get("confirm_discard").getAsBoolean();
+                voiceCharacter = VoiceCharacters.read(o.get("voice_character"));
+                if (o.has("generic_call_voices")) genericCallVoices = o.get("generic_call_voices").getAsBoolean();
             } catch (Exception ignored) {}
         }
         ReactionTileAura.activeVariant = auraStyle.variantId;
@@ -143,8 +150,33 @@ final class PlayPreferences {
             o.addProperty("show_give_up_button", showGiveUpButton);
             o.addProperty("replay_dora_hints", replayDoraHints);
             o.addProperty("confirm_discard", confirmDiscard);
+            o.addProperty("voice_character", voiceCharacter);
+            o.addProperty("generic_call_voices", genericCallVoices);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(o) + "\n");
         } catch (Exception ignored) {}
+    }
+
+    static String voiceCharacter() {
+        ensureLoaded();
+        return voiceCharacter;
+    }
+
+    static void cycleVoiceCharacter(Set<String> available) {
+        ensureLoaded();
+        var ids = List.copyOf(available);
+        voiceCharacter = ids.get((ids.indexOf(voiceCharacter) + 1) % ids.size());
+        save();
+    }
+
+    static boolean genericCallVoices() {
+        ensureLoaded();
+        return genericCallVoices;
+    }
+
+    static void toggleGenericCallVoices() {
+        ensureLoaded();
+        genericCallVoices = !genericCallVoices;
+        save();
     }
 
     static ClaimStyle claimStyle() {

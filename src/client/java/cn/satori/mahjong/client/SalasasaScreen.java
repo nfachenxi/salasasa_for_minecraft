@@ -108,7 +108,13 @@ final class SalasasaScreen extends CompatScreen {
         return 72;
     }
 
-    void openSettings() { settingsOpen = true; voteOpen = false; }
+    private java.util.Map<String, String> voicePacks = java.util.Map.of();
+
+    void openSettings() {
+        settingsOpen = true;
+        voteOpen = false;
+        voicePacks = VoicePacks.characters();
+    }
     void openVotePopup() { voteOpen = true; settingsOpen = false; }
 
     SalasasaScreen(SalasasaClient state) {
@@ -179,9 +185,9 @@ final class SalasasaScreen extends CompatScreen {
                         int setW = font.width(settingsLabel) + 14;
                         nextRight -= setW;
                         var setBtn = button(settingsLabel, nextRight, 6, setW, () -> {
-                            settingsOpen = !settingsOpen;
-                            if (settingsOpen) {
-                                voteOpen = false;
+                            if (settingsOpen) settingsOpen = false;
+                            else {
+                                openSettings();
                                 c.board.closeSeatMenu();
                             }
                             rebuildWidgets();
@@ -367,7 +373,21 @@ final class SalasasaScreen extends CompatScreen {
                                 rebuildWidgets();
                             });
                         }
-                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 94 : 71), rightW, () -> {
+                        if (settingsTab == 1) {
+                            button(tr("salasasa.settings.voice_character", VoicePacks.label(PlayPreferences.voiceCharacter(), voicePacks)),
+                                    px + 8, bodyY + 92, rowW, () -> {
+                                        PlayPreferences.cycleVoiceCharacter(voicePacks.keySet());
+                                        c.syncVoiceCharacter();
+                                        rebuildWidgets();
+                                    });
+                            button(tr("salasasa.settings.generic_call_voices", tr(PlayPreferences.genericCallVoices()
+                                            ? "salasasa.ui.on" : "salasasa.ui.off")),
+                                    px + 8, bodyY + 115, rowW, () -> {
+                                        PlayPreferences.toggleGenericCallVoices();
+                                        rebuildWidgets();
+                                    });
+                        }
+                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 140 : 71), rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -501,7 +521,8 @@ final class SalasasaScreen extends CompatScreen {
     }
 
     void editTableRules() {
-        c.preset = str(c.seat, "preset", "beginner");
+        c.preset = str(c.seat, "preset", "majsoul");
+        if (!RuleCatalog.isVisiblePreset(c.preset)) c.preset = "majsoul";
         c.settings = LobbyRules.tableConfig(c.preset, c.seat.has("options") ? c.seat.getAsJsonObject("options") : new JsonObject());
         int rounds = c.settings.get("gameround").getAsInt();
         c.length = rounds == 4 ? "quanzhuang" : rounds == 3 ? "sanfeng" : rounds == 2 ? "banzhuang" : "dongfeng";
@@ -712,13 +733,9 @@ final class SalasasaScreen extends CompatScreen {
         refresh();
     }
 
-    void updateTierColors() {
-        rulePicker.updateTierColors(c.settings);
-    }
-
     void openRuleGuide() {
         RenderCompat.setScreen(minecraft, new MahjongHelpScreen(this,
-                LobbyRules.isSichuanPreset(c.preset) ? "sichuan" : "riichi"));
+                "shanxi".equals(c.preset) ? "shanxi" : "riichi"));
     }
 
     private boolean validSeed() {
@@ -999,7 +1016,7 @@ final class SalasasaScreen extends CompatScreen {
             if (!c.board.hasBlockingResultOverlay()) {
                 if (settingsOpen) {
                 int pw = 276;
-                int ph = settingsTab == 1 ? 151 : 128;
+                int ph = settingsTab == 1 ? 197 : 128;
                 int px = Math.max(6, width - pw - 6);
                 int py = 28;
                 int rowW = pw - 16;

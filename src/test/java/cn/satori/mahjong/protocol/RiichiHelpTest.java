@@ -30,9 +30,9 @@ class RiichiHelpTest {
     @Test
     void everyRulebookEntryHasChineseAndEnglishWithoutOrphanedOrDuplicateKeys() throws Exception {
         var keys =
-                java.util.stream.Stream.concat(
-                                RiichiHelp.translationKeys().stream(),
-                                SichuanHelp.translationKeys().stream())
+                java.util.stream.Stream.of(RiichiHelp.translationKeys(),
+                                SichuanHelp.translationKeys(), ShanxiHelp.translationKeys())
+                        .flatMap(List::stream)
                         .toList();
         assertEquals(keys.size(), new HashSet<>(keys).size());
         for (var locale : List.of("zh_cn", "en_us", "zh_hk", "zh_tw")) {

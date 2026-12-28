@@ -23,6 +23,7 @@ import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.SichuanRobbedKong;
 import cn.satori.mahjong.protocol.TableWall;
 import cn.satori.mahjong.protocol.TileGeometry;
+import cn.satori.mahjong.protocol.VoiceCharacters;
 
 import com.google.gson.*;
 
@@ -117,6 +118,7 @@ final class PlayBoard {
 
     private static final class Seat {
         String name = "";
+        String voiceCharacter = VoiceCharacters.DEFAULT;
         int uid = -1, original = -1;
         Integer localBotKind;
         String displayName() { return PlatformText.playerName(localBotKind == null ? uid : localBotKind, name); }
@@ -672,6 +674,8 @@ final class PlayBoard {
             int winner = number(j, "hepai_player_index", -1);
             String huClass = text(j, "hu_class");
             boolean isZimo = bool(j, "is_zimo") || "hu_self".equals(huClass);
+            if (channel.equals("riichi") && huClass.equals("ryuukyoku") && !bool(j, "silent"))
+                cueVoice(events, -1, "call.ryukyoku");
             int from = number(j, "ron_discarder_index", lastDiscardSeat);
             int winTile = number(j, "win_tile", number(j, "hepai_tile", 0));
             if (winTile == 0 && channel.equals("classical") && winner >= 0 && winner < playerCount) {
@@ -1421,6 +1425,7 @@ final class PlayBoard {
             if (i < 0 || i > 3) continue;
             Seat s = seats[i];
             s.name = text(p, "username");
+            s.voiceCharacter = VoiceCharacters.read(p.get("voice_character"));
             s.emptySeat = s.name.isEmpty();
             s.uid = number(p, "user_id", -1);
             if (p.has("local_bot_kind")) s.localBotKind = number(p, "local_bot_kind", -1);
@@ -1638,6 +1643,19 @@ final class PlayBoard {
         }
         s.melds.add(mask);
         s.draw = false;
+    }
+
+    void syncVoiceCharacters(JsonArray players) {
+        for (var entry : players) {
+            var player = entry.getAsJsonObject();
+            int index = number(player, "player_index", -1);
+            if (index >= 0 && index < playerCount)
+                seats[index].voiceCharacter = VoiceCharacters.read(player.get("voice_character"));
+        }
+    }
+
+    private String voiceCharacter(int actor) {
+        return actor >= 0 && actor < playerCount ? seats[actor].voiceCharacter : VoiceCharacters.DEFAULT;
     }
 
     String channel() {
@@ -2931,7 +2949,8 @@ final class PlayBoard {
             client.update();
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
-        calls.tick(soundScene(), true);
+        calls.tick(soundScene(), true, channel.equals("riichi") || PlayPreferences.genericCallVoices(),
+                this::voiceCharacter);
         var visibleCenter = scene.center(scene.now());
         TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);

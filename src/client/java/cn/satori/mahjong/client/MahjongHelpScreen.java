@@ -3,7 +3,7 @@ package cn.satori.mahjong.client;
 import cn.satori.mahjong.protocol.RiichiHelp;
 import cn.satori.mahjong.protocol.RiichiHelp.Page;
 import cn.satori.mahjong.protocol.RiichiHelpExamples;
-import cn.satori.mahjong.protocol.SichuanHelp;
+import cn.satori.mahjong.protocol.ShanxiHelp;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -33,7 +33,7 @@ final class MahjongHelpScreen extends CompatScreen {
     MahjongHelpScreen(Screen parent, String ruleMode) {
         super(Component.translatable("satori.help.title"));
         this.parent = parent;
-        this.ruleMode = ruleMode;
+        this.ruleMode = "shanxi".equals(ruleMode) ? "shanxi" : "riichi";
     }
 
     private static Component tr(String key) {
@@ -56,13 +56,14 @@ final class MahjongHelpScreen extends CompatScreen {
                         Component.literal("×"),
                         this::onClose,
                         false));
+        int modeWidth = Math.min(116, (panelWidth - 28) / 2);
         for (int i = 0; i < 2; i++) {
-            final String mode = i == 0 ? "riichi" : "sichuan";
+            final String mode = i == 0 ? "riichi" : "shanxi";
             addRenderableWidget(
                     new HelpButton(
-                            left + panelWidth - 190 + i * 76,
-                            top + 7,
-                            72,
+                            left + 12 + i * (modeWidth + 4),
+                            top + 33,
+                            modeWidth,
                             Component.translatable("satori.rules." + mode),
                             () -> {
                                 ruleMode = mode;
@@ -81,7 +82,7 @@ final class MahjongHelpScreen extends CompatScreen {
                     addRenderableWidget(
                             new HelpButton(
                                     x,
-                                    top + 34,
+                                    top + 60,
                                     end - x - 3,
                                     Component.translatable(pageTitle(p)),
                                     () -> select(p),
@@ -92,12 +93,12 @@ final class MahjongHelpScreen extends CompatScreen {
                         new EditBox(
                                 font,
                                 left + 14,
-                                top + 62,
+                                top + 88,
                                 panelWidth - 28,
                                 18,
-                                tr(ruleMode.equals("sichuan") ? "sichuan.search" : "search")));
+                                tr(ruleMode.equals("shanxi") ? "shanxi.search" : "search")));
         search.setMaxLength(100);
-        search.setHint(tr(ruleMode.equals("sichuan") ? "sichuan.search" : "search"));
+        search.setHint(tr(ruleMode.equals("shanxi") ? "shanxi.search" : "search"));
         search.setValue(query);
         search.setResponder(
                 value -> {
@@ -106,14 +107,14 @@ final class MahjongHelpScreen extends CompatScreen {
                 });
         content =
                 addRenderableWidget(
-                        new HelpText(left + 12, top + 62, panelWidth - 30, panelHeight - 90));
+                        new HelpText(left + 12, top + 88, panelWidth - 30, panelHeight - 90));
         layoutContent();
         content.scrollTo(scroll);
         setInitialFocus(content);
     }
 
     private String pageTitle(Page p) {
-        return ruleMode.equals("sichuan") ? SichuanHelp.titleKey(p) : p.titleKey();
+        return ruleMode.equals("shanxi") ? ShanxiHelp.titleKey(p) : p.titleKey();
     }
 
     private void select(Page next) {
@@ -127,7 +128,7 @@ final class MahjongHelpScreen extends CompatScreen {
     private void layoutContent() {
         GuiCompat.setVisible(search, page == Page.YAKU);
         search.active = page == Page.YAKU;
-        int y = top + (GuiCompat.isVisible(search) ? 88 : 62);
+        int y = top + (GuiCompat.isVisible(search) ? 114 : 88);
         content.setY(y);
         content.setHeight(top + panelHeight - 27 - y);
         content.rebuild();
@@ -227,7 +228,7 @@ final class MahjongHelpScreen extends CompatScreen {
             int y = 4;
             String needle = query.strip().toLowerCase(Locale.ROOT);
             for (var entry :
-                    ruleMode.equals("sichuan") ? SichuanHelp.entries(page) : page.entries()) {
+                    ruleMode.equals("shanxi") ? ShanxiHelp.entries(page) : page.entries()) {
                 var heading = Component.translatable(entry.titleKey());
                 var body = Component.translatable(entry.bodyKey());
                 var illustrations = RiichiHelpExamples.forEntry(entry);

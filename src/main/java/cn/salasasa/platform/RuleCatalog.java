@@ -47,6 +47,8 @@ public final class RuleCatalog {
                     regional("shanxi", "koudian", "Shanxi", true, false),
                     regional("wuhan", "mil2025", "Wuhan", true, false));
 
+    private static final Set<String> VISIBLE_PRESETS =
+            Set.of("majsoul", "tenhou", "mleague", "riichi_sanma", "sanma_tenhou", "shanxi");
     private static final Map<String, Spec> BY_PRESET;
     private static final Map<String, Set<String>> ONLINE_SUB_RULES =
             Map.ofEntries(
@@ -97,6 +99,14 @@ public final class RuleCatalog {
 
     public static Set<String> presetIds() {
         return BY_PRESET.keySet();
+    }
+
+    public static Set<String> visiblePresetIds() {
+        return VISIBLE_PRESETS;
+    }
+
+    public static boolean isVisiblePreset(String preset) {
+        return preset != null && VISIBLE_PRESETS.contains(preset);
     }
 
     public static Optional<Spec> byPreset(String preset) {

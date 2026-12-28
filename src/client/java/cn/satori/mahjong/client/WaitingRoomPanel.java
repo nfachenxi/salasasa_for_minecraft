@@ -49,7 +49,7 @@ final class WaitingRoomPanel {
         boolean host = flag(state, "host");
         boolean locked = flag(state, "playing");
         Long revision = state.has("roster_revision") ? state.get("roster_revision").getAsLong() : null;
-        String preset = str(c.seat, "preset", "beginner");
+        String preset = str(c.seat, "preset", "majsoul");
         JsonObject config = LobbyRules.tableConfig(preset, state.getAsJsonObject("options") == null
                 ? new JsonObject() : state.getAsJsonObject("options"));
         String roomName = str(config, "roomname", "Minecraft");

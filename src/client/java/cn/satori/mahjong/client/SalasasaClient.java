@@ -21,7 +21,7 @@ final class SalasasaClient {
     final Minecraft mc = Minecraft.getInstance();
     BlockPos pos;
     JsonObject seat = new JsonObject(), settings = new JsonObject();
-    String message = "", preset = "beginner", length = "dongfeng";
+    String message = "", preset = "majsoul", length = "dongfeng";
     private String rejectedActionMessage = "";
     private int dismountedTicks;
     private boolean mounted;
@@ -106,6 +106,8 @@ final class SalasasaClient {
         switch (type) {
             case "seat" -> {
                 seat = body.getAsJsonObject();
+                if (seat.has("players")) board.syncVoiceCharacters(seat.getAsJsonArray("players"));
+                if (packet.open()) syncVoiceCharacter();
                 // If sitting down at a freshly placed or non-playing local table (even at the same coordinates),
                 // clear any stale board/game state left over from a destroyed table.
                 if (packet.open() && !flag(seat, "playing") && board.active) {
@@ -149,6 +151,12 @@ final class SalasasaClient {
         json.addProperty("kind", kind);
         SatoriClient.sendHosted(
                 new HostedPackets.Request(mc.level.dimension(), pos, json.toString()));
+    }
+
+    void syncVoiceCharacter() {
+        var preference = new JsonObject();
+        preference.addProperty("voice_character", PlayPreferences.voiceCharacter());
+        local("voiceCharacter", preference);
     }
 
     void command(String kind) {

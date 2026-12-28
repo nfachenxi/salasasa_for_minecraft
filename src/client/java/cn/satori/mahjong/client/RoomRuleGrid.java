@@ -130,7 +130,6 @@ final class RoomRuleGrid {
                     String label = PlatformText.value(option.choices().get(ci).getAsString());
                     choiceList.add(new RoomChoiceMenu.Choice(label, () -> {
                         option.owner().add(option.key(), option.values().get(ci));
-                        screen.updateTierColors();
                         screen.refresh();
                     }));
                 }
@@ -162,7 +161,6 @@ final class RoomRuleGrid {
                     }
                     if (option.key().equals("jinluo_mode") && LobbyRules.jinluoEnabled(option.owner()))
                         screen.clearNumberError(invalid.get("hepai_limit"));
-                    screen.updateTierColors();
                     screen.refresh();
                 });
                 button.setHeight(19);
@@ -184,7 +182,6 @@ final class RoomRuleGrid {
                     try {
                         option.owner().addProperty(option.key(), Integer.parseInt(text.strip()));
                         invalid.remove(option.key());
-                        screen.updateTierColors();
                     } catch (NumberFormatException ex) {
                         invalid.put(option.key(), option.label());
                     }
