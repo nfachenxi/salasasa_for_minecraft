@@ -31,8 +31,33 @@ public final class VoiceCharacters {
 
     public static ResourceLocation resolveCall(ResourceLocation original, String id, boolean enabled,
                                                Predicate<ResourceLocation> hasAudio) {
-        if (!enabled || !CALLS.contains(original.getPath()) || !validId(id) || NONE.equals(id)) return original;
-        var voice = ResourceLocation.fromNamespaceAndPath(NAMESPACE, id + "." + original.getPath());
-        return hasAudio.test(voice) ? voice : original;
+        boolean doubleReach = original.getPath().equals("call.double_reach");
+        var fallback = doubleReach
+                ? ResourceLocation.fromNamespaceAndPath(original.getNamespace(), "call.reach") : original;
+        if (!enabled || !CALLS.contains(fallback.getPath())) return fallback;
+        var voice = characterEvent(id, original.getPath());
+        if (voice != null && hasAudio.test(voice)) return voice;
+        if (doubleReach) {
+            voice = characterEvent(id, fallback.getPath());
+            if (voice != null && hasAudio.test(voice)) return voice;
+        }
+        return fallback;
+    }
+
+    public static ResourceLocation characterEvent(String id, String event) {
+        if (!validId(id) || NONE.equals(id)) return null;
+        return ResourceLocation.tryBuild(NAMESPACE, id + "." + event);
+    }
+
+    public static String drawEvent(String reason, boolean tenpai) {
+        return switch (reason) {
+            case "ryuukyoku" -> tenpai ? "gameend.tingpai" : "gameend.noting";
+            case "four_wind_abort" -> "gameend.sifenglianda";
+            case "four_kan_abort" -> "gameend.sigangliuju";
+            case "jiuzhongjiupai" -> "gameend.jiuzhongjiupai";
+            case "four_riichi_abort" -> "gameend.sijializhi";
+            case "three_ron_abort" -> "call.ryukyoku";
+            default -> "";
+        };
     }
 }

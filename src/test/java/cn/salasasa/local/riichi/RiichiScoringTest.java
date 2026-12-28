@@ -117,6 +117,7 @@ class RiichiScoringTest {
         j.add("dora", tiles(46, 46));
         j.getAsJsonObject("config").addProperty("double_yakuman", true);
         assertEquals(64000, value(Riichi.score(j), "score"));
+        assertEquals("yiman2", Riichi.score(j).get("limit").getAsString());
         j.getAsJsonObject("config").addProperty("double_yakuman", false);
         assertEquals(32000, value(Riichi.score(j), "score"));
         j = sample("[41,41,41,42,42,42,43,43,43,45,45,45,47]", 47, false);
@@ -130,6 +131,29 @@ class RiichiScoringTest {
         assertTrue(
                 Riichi.score(j).getAsJsonArray("names").asList().stream()
                         .noneMatch(n -> n.getAsString().contains("宝牌")));
+    }
+
+    @Test
+    void settlementLimitUsesActualScoringIncludingCountedYakumanAndKiriage() {
+        var hand = sample(PINFU, 38, false);
+        hand.addProperty("riichi", true);
+        hand.add("ura", tiles(27, 27, 27, 27, 27));
+        var counted = Riichi.score(hand);
+        assertEquals(13, value(counted, "fan"));
+        assertEquals(0, value(counted, "yakuman_multiplier"));
+        assertEquals("leijiyiman", counted.get("limit").getAsString());
+        var config = hand.getAsJsonObject("config");
+        config.addProperty("kazoe_limit", "sanbaiman");
+        assertEquals("sanbeiman", Riichi.score(hand).get("limit").getAsString());
+        assertEquals("", RiichiPoints.limit(4, 30, 0, config));
+        config.addProperty("kiriage_mangan", true);
+        assertEquals("manguan", RiichiPoints.limit(4, 30, 0, config));
+        assertEquals("manguan", RiichiPoints.limit(3, 70, 0, config));
+        assertEquals("tiaoman", RiichiPoints.limit(6, 20, 0, config));
+        assertEquals("beiman", RiichiPoints.limit(8, 20, 0, config));
+        assertEquals("sanbeiman", RiichiPoints.limit(11, 20, 0, config));
+        for (int units = 1; units <= 6; units++)
+            assertEquals("yiman" + units, RiichiPoints.limit(13 * units, 25, units, config));
     }
 
     @Test

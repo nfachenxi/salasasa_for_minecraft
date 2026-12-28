@@ -103,6 +103,7 @@ final class PlayPreferences {
     private static boolean confirmDiscard;
     private static String voiceCharacter = VoiceCharacters.DEFAULT;
     private static boolean genericCallVoices;
+    private static boolean voiceYakuAnnouncer = true;
     private static boolean loaded;
 
     private PlayPreferences() {}
@@ -134,6 +135,7 @@ final class PlayPreferences {
                 if (o.has("confirm_discard")) confirmDiscard = o.get("confirm_discard").getAsBoolean();
                 voiceCharacter = VoiceCharacters.read(o.get("voice_character"));
                 if (o.has("generic_call_voices")) genericCallVoices = o.get("generic_call_voices").getAsBoolean();
+                if (o.has("voice_yaku_announcer")) voiceYakuAnnouncer = o.get("voice_yaku_announcer").getAsBoolean();
             } catch (Exception ignored) {}
         }
         ReactionTileAura.activeVariant = auraStyle.variantId;
@@ -152,6 +154,7 @@ final class PlayPreferences {
             o.addProperty("confirm_discard", confirmDiscard);
             o.addProperty("voice_character", voiceCharacter);
             o.addProperty("generic_call_voices", genericCallVoices);
+            o.addProperty("voice_yaku_announcer", voiceYakuAnnouncer);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(o) + "\n");
         } catch (Exception ignored) {}
     }
@@ -176,6 +179,17 @@ final class PlayPreferences {
     static void toggleGenericCallVoices() {
         ensureLoaded();
         genericCallVoices = !genericCallVoices;
+        save();
+    }
+
+    static boolean voiceYakuAnnouncer() {
+        ensureLoaded();
+        return voiceYakuAnnouncer;
+    }
+
+    static void toggleVoiceYakuAnnouncer() {
+        ensureLoaded();
+        voiceYakuAnnouncer = !voiceYakuAnnouncer;
         save();
     }
 

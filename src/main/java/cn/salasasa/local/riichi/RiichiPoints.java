@@ -47,6 +47,17 @@ public final class RiichiPoints {
         return Math.min(2000, unrounded);
     }
 
+    static String limit(int han, int fu, int units, JsonObject config) {
+        if (units > 0) return "yiman" + Math.min(6, units);
+        return switch (base(han, fu, units, config)) {
+            case 2000 -> "manguan";
+            case 3000 -> "tiaoman";
+            case 4000 -> "beiman";
+            case 6000 -> "sanbeiman";
+            default -> han >= 13 ? "leijiyiman" : "";
+        };
+    }
+
     static int ron(int fan, int fu, int units, boolean dealer, JsonObject config) {
         return rounded((dealer ? 6 : 4) * base(fan, fu, units, config));
     }

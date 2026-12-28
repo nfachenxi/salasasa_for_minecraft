@@ -252,6 +252,9 @@ final class TableTransition {
         for (Cue cue : cues) {
             if (cue.silent) continue;
             if (cue.type.equals("start_kyoku")) {
+                if (!cue.voice.isEmpty())
+                    sounds.add(new TableScene.Sound(0, cue.voice, cue.actor,
+                            start + Math.round(cue.start * 1_000_000_000.0)));
                 long offset = wall == null ? 0 : wall.extraRollMillis() * 1_000_000L;
                 int seats = wall != null && wall.deal.size() == 39 ? 3 : 4;
                 for (int r = 0; r < 4; r++) {

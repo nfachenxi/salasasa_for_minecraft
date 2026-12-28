@@ -331,7 +331,12 @@ final class LocalMatch {
                         "seating",
                         "players",
                         seats.stream().map(p -> p.id.toString()).toList()));
-        for (var p : seats) send(p, snapshot(p));
+        boolean matchOpening = riichi && !redealing && round == 1 && honba == 0 && serial == 1;
+        for (var p : seats) {
+            var openingPacket = snapshot(p);
+            if (matchOpening) openingPacket.addProperty("match_opening", true);
+            send(p, openingPacket);
+        }
         emitWorldView(!redealing);
         long holdMs = riichi ? TableDice.openingMillis(wall.openingDice.size()) : 3850;
         openingHoldUntil = realClock && !(riichi && redealing)
@@ -2042,13 +2047,18 @@ final class LocalMatch {
         claimDelivery.begin();
         var cut = obj("cut_tile", tile, "cut_class", drawn, "cut_tile_index", slot < 0 ? i : slot,
                 "local_hand_index", i, "is_riichi_horizontal", turned);
+        int doraFlips = 0;
+        if (riichi) {
+            doraFlips = policy.discarded(turn, declaration, !called && p.oldRiver.size() == 1);
+            if (declaration) cut.addProperty("double_riichi", policy.doubleRiichi(turn));
+        }
         if (shanxiFlow != null && declaration) shanxiFlow.declare(p);
         addRegionalInfo(cut, null);
         activity(
                 turn,
                 shanxiFlow != null && declaration ? "riichi_cut" : "cut",
                 cut);
-        if (riichi) flip(policy.discarded(turn, declaration, !called && p.oldRiver.size() == 1));
+        if (riichi) flip(doraFlips);
         if (shanghaiFlow != null) {
             if (declaration) shanghaiFlow.declared(p);
             for (int offset = 1; offset <= 3; offset++)

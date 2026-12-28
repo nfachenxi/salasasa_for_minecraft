@@ -81,6 +81,7 @@ public final class Riichi {
             out.addProperty("score", result.base());
             out.addProperty("no_yaku", result.yakuHan() == 0);
             out.addProperty("yakuman_multiplier", result.units());
+            out.addProperty("limit", RiichiPoints.limit(result.fan(), result.fu(), result.units(), hand.config));
             JsonObject components = new JsonObject();
             result.yakuman().forEach(components::addProperty);
             out.add("yakuman_components", components);

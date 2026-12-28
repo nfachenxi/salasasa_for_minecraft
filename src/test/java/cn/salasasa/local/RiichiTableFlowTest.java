@@ -92,6 +92,8 @@ class RiichiTableFlowTest {
         var r = results(g).getFirst();
         assertEquals(2, num(r, "riichi_sticks_collected", -1));
         assertEquals(2, r.getAsJsonObject("simultaneous_hu_hands").size());
+        assertTrue(r.getAsJsonArray("voice_yaku").contains(new com.google.gson.JsonPrimitive("fan_pinghu")));
+        assertEquals(0, num(r, "yakuman_multiplier", -1));
         assertEquals(29300, first.score);
         assertEquals(25000, second.score);
         var confirmed = checkpoints.getLast();
@@ -344,5 +346,43 @@ class RiichiTableFlowTest {
         assertTrue(
                 RiichiTableFlow.canDiscardAfterCall(
                         List.of(13, 14, 105, 11), List.of(13, 14), "chi_left", 15));
+    }
+
+    @Test
+    void settlementCombinesAllThreeDoraCountsAndClampsTheVoice() {
+        var g = table("majsoul", new JsonObject());
+        var flow = new RiichiTableFlow(g);
+        var result = new JsonObject();
+        flow.enrichWin(result, obj("fan", 18, "fu", 30, "yakuman_multiplier", 0, "limit", "leijiyiman",
+                "names", List.of("双立直", "宝牌*5", "里宝牌*6", "赤宝牌*3")),
+                g.seats.getFirst(), 0);
+        assertEquals(5, num(result, "dora_count", -1));
+        assertEquals(6, num(result, "ura_dora_count", -1));
+        assertEquals(3, num(result, "aka_count", -1));
+        assertEquals(List.of("fan_drich", "fan_dora13"), result.getAsJsonArray("voice_yaku")
+                .asList().stream().map(com.google.gson.JsonElement::getAsString).toList());
+        assertEquals("leijiyiman", str(result, "limit", ""));
+        assertEquals(0, num(result, "yakuman_multiplier", -1));
+    }
+
+    @Test
+    void declarationDiscardCarriesDoubleRiichiOnlyOnAnUninterruptedFirstTurn() {
+        for (boolean uninterrupted : List.of(true, false)) {
+            var g = table("majsoul", new JsonObject());
+            var player = g.seats.getFirst();
+            waiting(player);
+            player.hand.add(38);
+            player.drawn = true;
+            if (!uninterrupted) player.oldRiver.add(19);
+            g.discard(player, player.hand.size() - 1, -1, true);
+            var declaration = packets.stream().filter(e -> e.has("packet"))
+                    .map(e -> e.getAsJsonObject("packet"))
+                    .filter(packet -> packet.has("do_action_info"))
+                    .map(packet -> packet.getAsJsonObject("do_action_info"))
+                    .filter(action -> action.has("double_riichi"))
+                    .findFirst().orElseThrow();
+            assertTrue(declaration.get("is_riichi_horizontal").getAsBoolean());
+            assertEquals(uninterrupted, declaration.get("double_riichi").getAsBoolean());
+        }
     }
 }

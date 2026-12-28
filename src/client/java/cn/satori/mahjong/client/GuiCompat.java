@@ -112,9 +112,11 @@ public final class GuiCompat {
         g.renderTooltip(font, text, mx, my);
     }
 
-    static void playUiSound(ResourceLocation id, float pitch, float volume) {
+    static SimpleSoundInstance playUiSound(ResourceLocation id, float pitch, float volume) {
         var event = SoundEvent.createVariableRangeEvent(id);
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(event, pitch, volume));
+        var sound = SimpleSoundInstance.forUI(event, pitch, volume);
+        Minecraft.getInstance().getSoundManager().play(sound);
+        return sound;
     }
 
     static void clientMessage(Minecraft mc, Component message) {

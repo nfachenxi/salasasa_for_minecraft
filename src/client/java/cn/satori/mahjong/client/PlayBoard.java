@@ -252,6 +252,7 @@ final class PlayBoard {
     }
 
     private void clearRound() {
+        calls.leaveRound();
         openingControlsHidden = false;
         clearDiscardSelection();
         dragStartIndex = -1;
@@ -414,6 +415,8 @@ final class PlayBoard {
                     lastDealtKey = dealKey;
                     JsonObject startCue = cue(events, "start_kyoku", 0, -1);
                     if (channel.equals("GB")) startCue.addProperty("jump_deal", true);
+                    if (channel.equals("riichi") && bool(packet, "match_opening"))
+                        startCue.addProperty("voice", "game.start");
                 }
             }
         }
@@ -519,10 +522,17 @@ final class PlayBoard {
                                         null; // The result packet owns the confirmed win animation and sound.
                                 default -> null;
                             };
-                    if (operation.equals("riichi_cut")) {
+                    boolean declaredRiichi = operation.equals("riichi_cut")
+                            || channel.equals("riichi") && operation.equals("cut") && bool(action, "is_riichi_horizontal");
+                    if (declaredRiichi) {
                         if (!bool(action, "silent")) {
                             if (channel.equals("shanghai") || channel.equals("shanxi")) cueCall(events, actor, actionVisual(operation));
-                            else markCall(cue(events, "reach", actor, -1), actionVisual(operation));
+                            else {
+                                var reach = cue(events, "reach", actor, -1);
+                                markCall(reach, actionVisual("riichi_cut"));
+                                if (channel.equals("riichi") && bool(action, "double_riichi"))
+                                    reach.addProperty("voice", "call.double_reach");
+                            }
                         }
                     }
                     if (event != null) {
@@ -533,7 +543,7 @@ final class PlayBoard {
                                         number(action, "action_player", -1),
                                         number(action, "cut_from_player", -1));
                         if (bool(action, "silent")) e.addProperty("silent", true);
-                        if (!operation.equals("riichi_cut") || !channel.equals("shanxi"))
+                        if (!operation.equals("riichi_cut") || !channel.equals("shanxi") && !channel.equals("riichi"))
                             markCall(e, actionVisual(operation));
                         if (event.equals("dahai")) {
                             int discardActor = number(action, "action_player", -1);
@@ -662,8 +672,18 @@ final class PlayBoard {
             int winner = number(j, "hepai_player_index", -1);
             String huClass = text(j, "hu_class");
             boolean isZimo = bool(j, "is_zimo") || "hu_self".equals(huClass);
-            if (channel.equals("riichi") && huClass.equals("ryuukyoku") && !bool(j, "silent"))
-                cueVoice(events, -1, "call.ryukyoku");
+            if (channel.equals("riichi")) {
+                var tenpai = HongqueWire.object(j, "tenpai_hands");
+                String drawVoice = VoiceCharacters.drawEvent(huClass,
+                        tenpai != null && tenpai.has(Integer.toString(viewer)));
+                if (!drawVoice.isEmpty() && !bool(j, "silent"))
+                    cueVoice(events, viewer, drawVoice);
+                int speaker = number(j, "voice_winner", winner);
+                calls.announceSettlement(number(j, "action_tick", -1), voiceCharacter(speaker),
+                        strings(j, "voice_yaku"), text(j, "limit"),
+                        speaker >= 0 && speaker < playerCount && client.page == SalasasaClient.Page.GAME
+                                && RenderCompat.getScreen(client.mc) instanceof SalasasaScreen);
+            }
             int from = number(j, "ron_discarder_index", lastDiscardSeat);
             int winTile = number(j, "win_tile", number(j, "hepai_tile", 0));
             if (winTile == 0 && channel.equals("classical") && winner >= 0 && winner < playerCount) {
@@ -728,6 +748,7 @@ final class PlayBoard {
             if (!options.contains("ready")) options = List.of();
         }
         if (type.endsWith("/game_end")) {
+            calls.leaveRound();
             ended = true;
             options = List.of();
             status = tr("salasasa.ui.match_over");
@@ -1144,6 +1165,12 @@ final class PlayBoard {
     }
 
     TableScene soundScene() { return scene; }
+
+    void stopYakuAnnouncement() { calls.clearSettlement(); }
+
+    boolean hasRiichiResult() {
+        return channel.equals("riichi") && roundResult != null && finalRanks.isEmpty();
+    }
 
     List<TableAnnouncements.Call> visibleCalls(long now) { return soundScene().announcements(now); }
 
@@ -2933,8 +2960,8 @@ final class PlayBoard {
             client.update();
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
-        calls.tick(soundScene(), true, channel.equals("riichi") || PlayPreferences.genericCallVoices(),
-                this::voiceCharacter);
+        calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
+                this::voiceCharacter, roundResult != null && roundResult.isReadyToShow());
         var visibleCenter = scene.center(scene.now());
         TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);

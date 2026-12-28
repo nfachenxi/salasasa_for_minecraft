@@ -37,6 +37,8 @@ class RiichiOpeningTest {
     @ParameterizedTest @ValueSource(ints = {3, 4})
     void initialRotationIsStableThroughDisconnectAndCheckpoint(int count) {
         var game = open(count);
+        assertEquals(count, events.stream().filter(e -> e.has("packet")
+                && e.getAsJsonObject("packet").has("match_opening")).count());
         assertEquals(2, saved.openingDice().size());
         var first = saved.openingDice().getFirst();
         int k = (first.getFirst() + first.getLast() - 1) % count;
@@ -62,6 +64,8 @@ class RiichiOpeningTest {
         assertEquals(1, events.stream().filter(e -> e.get("event").getAsString().equals("seating")).count());
         assertTrue(events.stream().anyMatch(e -> e.has("packet")
                 && e.getAsJsonObject("packet").has("restore_hand")));
+        assertEquals(count, events.stream().filter(e -> e.has("packet")
+                && e.getAsJsonObject("packet").has("match_opening")).count());
         assertEquals(wall.openingDice, game.wall.openingDice);
         game.suspendForSave();
         var gson = new Gson();
@@ -69,6 +73,8 @@ class RiichiOpeningTest {
         var resumed = LocalMatch.restore(clock, events::add, copy, () -> clock.now, false);
         resumed.checkpoints = checkpoint -> saved = checkpoint;
         resumed.start();
+        assertEquals(count, events.stream().filter(e -> e.has("packet")
+                && e.getAsJsonObject("packet").has("match_opening")).count());
         assertEquals(copy.seats(), saved.seats());
         assertEquals(hands, resumed.seats.stream().map(p -> List.copyOf(p.hand)).toList());
         assertEquals(info.get("wall"), resumed.publicSnapshot().get("wall"));

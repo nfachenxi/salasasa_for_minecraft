@@ -174,7 +174,14 @@ final class SalasasaScreen extends CompatScreen {
                     break;
                 }
                 c.board.widgets(this);
-                if (c.board.hasBlockingResultOverlay()) break;
+                if (c.board.hasBlockingResultOverlay()) {
+                    if (c.board.hasRiichiResult()) {
+                        String label = yakuAnnouncerLabel();
+                        int buttonWidth = font.width(label) + 14;
+                        button(label, width - buttonWidth - 6, 6, buttonWidth, this::toggleYakuAnnouncer);
+                    }
+                    break;
+                }
                 String menu = c.tools.menuLabel();
                 button(menu, 6, 22, font.width(menu) + 14, c.tools::open);
                 if (c.board.active) {
@@ -386,8 +393,9 @@ final class SalasasaScreen extends CompatScreen {
                                         PlayPreferences.toggleGenericCallVoices();
                                         rebuildWidgets();
                                     });
+                            button(yakuAnnouncerLabel(), px + 8, bodyY + 138, rowW, this::toggleYakuAnnouncer);
                         }
-                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 140 : 71), rightW, () -> {
+                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 163 : 71), rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -989,6 +997,7 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public void removed() {
+        c.board.stopYakuAnnouncement();
         c.board.cancelHandDrag(true);
         c.board.clearHover();
         c.board.clearDiscardSelection();
@@ -997,6 +1006,17 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mx, int my, float t) {}
+
+    private String yakuAnnouncerLabel() {
+        return tr("mahjong_voices.settings.yaku_announcer",
+                tr(PlayPreferences.voiceYakuAnnouncer() ? "salasasa.ui.on" : "salasasa.ui.off"));
+    }
+
+    private void toggleYakuAnnouncer() {
+        PlayPreferences.toggleVoiceYakuAnnouncer();
+        if (!PlayPreferences.voiceYakuAnnouncer()) c.board.stopYakuAnnouncement();
+        rebuildWidgets();
+    }
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float t) {
@@ -1016,7 +1036,7 @@ final class SalasasaScreen extends CompatScreen {
             if (!c.board.hasBlockingResultOverlay()) {
                 if (settingsOpen) {
                 int pw = 276;
-                int ph = settingsTab == 1 ? 197 : 128;
+                int ph = settingsTab == 1 ? 220 : 128;
                 int px = Math.max(6, width - pw - 6);
                 int py = 28;
                 int rowW = pw - 16;

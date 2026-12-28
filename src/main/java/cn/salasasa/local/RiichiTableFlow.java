@@ -136,6 +136,8 @@ final class RiichiTableFlow {
         int fan = num(evaluation, "fan", 0);
         result.addProperty("han", fan);
         result.addProperty("fu", num(evaluation, "fu", 0));
+        result.addProperty("yakuman_multiplier", num(evaluation, "yakuman_multiplier", 0));
+        result.addProperty("limit", str(evaluation, "limit", ""));
         result.addProperty("honba", game.honba);
         result.addProperty("riichi_sticks_collected", depositCount);
         result.add("dora_indicators", obj("v", game.wall.indicators(false)).get("v"));
@@ -147,17 +149,21 @@ final class RiichiTableFlow {
                 ura.addAll(indicators.subList(1, indicators.size()));
         }
         result.add("ura_dora_indicators", obj("v", ura).get("v"));
+        var names = evaluation.getAsJsonArray("names");
+        long totalDora = 0;
         for (var entry :
                 Map.of("宝牌", "dora_count", "里宝牌", "ura_dora_count", "赤宝牌", "aka_count")
                         .entrySet()) {
             int count = 0;
-            for (var name : evaluation.getAsJsonArray("names")) {
+            for (var name : names) {
                 String text = name.getAsString(), prefix = entry.getKey() + "*";
                 if (text.startsWith(prefix))
                     count += Integer.parseInt(text.substring(prefix.length()));
             }
             result.addProperty(entry.getValue(), count);
+            totalDora += count;
         }
+        result.add("voice_yaku", RiichiVoiceYaku.events(names, totalDora));
         if (evaluation.has("daiminkan_pao_liable")) {
             result.add("pao_liable_player_index", evaluation.get("daiminkan_pao_liable"));
             result.addProperty("pao_type", "大明杠岭上包付");
@@ -313,7 +319,7 @@ final class RiichiTableFlow {
         var changes = RiichiPoints.drawPayments(game.tenpai, nagashi, 0, game.config);
         for (int i = 0; i < game.playerCount; i++) delta[i] = changes.get(i).getAsInt();
         game.adjust(delta);
-        return obj(
+        var result = obj(
                 "hu_class",
                 "ryuukyoku",
                 "hepai_player_index",
@@ -328,5 +334,11 @@ final class RiichiTableFlow {
                 nagashi,
                 "score_changes",
                 originalDeltas(delta));
+        if (!nagashi.isEmpty()) {
+            result.addProperty("voice_winner", nagashi.getFirst());
+            result.add("voice_yaku", RiichiVoiceYaku.events(obj("names", List.of("流局满贯")).getAsJsonArray("names"), 0));
+            result.addProperty("limit", "manguan");
+        }
+        return result;
     }
 }
