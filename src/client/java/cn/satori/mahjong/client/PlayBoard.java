@@ -60,6 +60,7 @@ final class PlayBoard {
     private int honba, sticks, dealer;
     private TableScene scene = new TableScene();
     private final ProjectedWall wall = new ProjectedWall();
+    private TableWall physicalWall;
     private boolean firstActionAfterSnapshot;
     private final TableCalls calls = new TableCalls();
 
@@ -293,20 +294,7 @@ final class PlayBoard {
 
     static int face(int tile) {
         if (tile >= 1000 && HongqueTiles.code(tile) != null) return tile;
-        if (tile >= 51 && tile <= 58) return tile - 13;
-        if (tile >= 11 && tile <= 19) return tile - 11;
-        if (tile >= 21 && tile <= 29) return tile - 12;
-        if (tile >= 31 && tile <= 39) return tile - 13;
-        return switch (tile) {
-            case 41, 42, 43, 44 -> tile - 14;
-            case 45 -> 33;
-            case 46 -> 31;
-            case 47 -> 32;
-            case 105 -> 34;
-            case 205 -> 35;
-            case 305 -> 36;
-            default -> 37;
-        };
+        return TableWall.face(tile);
     }
 
     static int normal(int t) {
@@ -776,6 +764,7 @@ final class PlayBoard {
             }
         }
         if (type.endsWith("/update_dora") || packet.has("dora_info") || packet.has("kan_dora_indicators")) {
+            if (packet.has("wall")) physicalWall = readWall(packet);
             List<Integer> nextDora = new ArrayList<>();
             if (packet.has("dora_indicators")) nextDora.addAll(ints(packet, "dora_indicators"));
             else if (packet.has("kan_dora_indicators") && !dora.isEmpty()) nextDora.add(dora.getFirst());
@@ -1118,7 +1107,7 @@ final class PlayBoard {
     }
 
     private void updateScene(TableCenter center, JsonArray events, long now, boolean snapshot) {
-        TableWall wallFrame = wall.frame(wallSize(), channel.equals("hongque"));
+        TableWall wallFrame = physicalWall != null ? physicalWall : wall.frame(wallSize(), channel.equals("hongque"));
         scene.catchUpLive(now);
         scene.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
                 ++version, layout(wallFrame), center, reactionDiscardKey(), wallFrame, events, now, snapshot);
@@ -1462,7 +1451,8 @@ final class PlayBoard {
                 }
         }
         if (j.has("unlimited_info")) updateUnlimited(j.getAsJsonObject("unlimited_info"));
-        restoreWall(number(j, "replacement_draws", completedReplacements()));
+        physicalWall = channel.equals("riichi") && j.has("wall") ? readWall(j) : null;
+        if (physicalWall == null) restoreWall(number(j, "replacement_draws", completedReplacements()));
         firstActionAfterSnapshot = !j.has("replacement_draws");
         if (turn == viewer && separateDraw(seats[viewer]))
             waitingForAskSince = System.nanoTime();
@@ -1475,6 +1465,11 @@ final class PlayBoard {
             for (List<Integer> meld : seat.melds) if (meld.size() == 8) total++;
         }
         return total;
+    }
+
+    private TableWall readWall(JsonObject data) {
+        int rotation = physicalChairs.isEmpty() ? 0 : (viewer + physicalChairs.get(viewer)) % 4;
+        return new TableWall(data.getAsJsonObject("wall"), true, physicalChairs, rotation);
     }
 
     private void restoreWall(int replacements) {
@@ -1570,7 +1565,8 @@ final class PlayBoard {
                         requestHandSync();
                         break;
                     }
-                    wall.draw(!act.equals("deal_tile"));
+                    if (j.has("wall")) physicalWall = readWall(j);
+                    else wall.draw(!act.equals("deal_tile"));
                     s.appendHandTile(tile);
                     s.draw = !bool(j, "opening_buhua");
                     if (channel.equals("wuhan")) {
@@ -1795,20 +1791,8 @@ final class PlayBoard {
                 for (int i = firstTile; i < list.size(); i++) list.set(i, TableLayout.rotateSeat(list.get(i), displayed));
             }
         }
-        for (int i : wallFrame.remaining) {
-            Tile tile = wallFrame.tile(i);
-            int indicator = (i - 4) / 2;
-            if (channel.equals("riichi") && i >= 4 && i % 2 == 0 && indicator < dora.size())
-                tile =
-                        tile.pose(
-                                tile.x(),
-                                tile.y(),
-                                tile.z(),
-                                tile.yaw(),
-                                -90,
-                                face(dora.get(indicator)));
-            list.add(tile);
-        }
+        for (int i : wallFrame.visibleSlots)
+            list.add(wallFrame.displayTile(i, channel.equals("riichi") ? dora : List.of()));
         return list;
     }
 
@@ -2829,7 +2813,7 @@ final class PlayBoard {
     }
 
     private boolean openingDealPending() {
-        return "GB".equals(channel) && scene.openingDealPending(scene.now());
+        return ("GB".equals(channel) || "riichi".equals(channel)) && scene.openingDealPending(scene.now());
     }
 
     private static net.minecraft.client.gui.components.Button actionButton(SalasasaScreen screen, Choice item,

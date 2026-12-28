@@ -9,7 +9,15 @@ public record RoundCheckpoint(
         String matchId, String preset, JsonObject options, BigInteger seed,
         int round, int serial, int dealer, int honba, int sticks, int tick,
         List<Seat> seats, List<Integer> teamRoundDifferences, int previousGold,
-        int withdrawalRevision, Settlement settlement) {
+        int withdrawalRevision, Settlement settlement, List<List<Integer>> openingDice) {
+    public RoundCheckpoint(String matchId, String preset, JsonObject options, BigInteger seed,
+                           int round, int serial, int dealer, int honba, int sticks, int tick,
+                           List<Seat> seats, List<Integer> teamRoundDifferences, int previousGold,
+                           int withdrawalRevision, Settlement settlement) {
+        this(matchId, preset, options, seed, round, serial, dealer, honba, sticks, tick, seats,
+                teamRoundDifferences, previousGold, withdrawalRevision, settlement, List.of());
+    }
+
     public record Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
                        List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn) {
         public Seat {
@@ -31,6 +39,10 @@ public record RoundCheckpoint(
     }
 
     public RoundCheckpoint {
+        openingDice = openingDice == null ? List.of() : openingDice.stream().map(List::copyOf).toList();
+        if (openingDice.size() > 2 || openingDice.stream().anyMatch(pair ->
+                pair.size() != 2 || pair.stream().anyMatch(value -> value < 1 || value > 6)))
+            throw new IllegalArgumentException("无效的开局骰子");
         options = options.deepCopy();
         seats = List.copyOf(seats);
         teamRoundDifferences = List.copyOf(teamRoundDifferences);
@@ -51,7 +63,7 @@ public record RoundCheckpoint(
                 game.roundWinners, game.tenpai) : null;
         return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
                 game.dealer, game.honba, game.sticks, game.tick, seats, game.teamRoundDifferences,
-                game.wuhanFlow == null ? -1 : game.wuhanFlow.previousGold, game.withdrawalRevision, result);
+                game.wuhanFlow == null ? -1 : game.wuhanFlow.previousGold, game.withdrawalRevision, result, game.wall.openingDice);
     }
 
     static RoundCheckpoint confirmed(LocalMatch game, List<Integer> winners, int[] unpaid) {
@@ -69,7 +81,7 @@ public record RoundCheckpoint(
         var result = new Settlement("win", game.firstNextDealer, winners.getLast(), winners, game.tenpai);
         return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
                 game.dealer, game.honba, game.sticks, game.tick, seats, game.teamRoundDifferences,
-                -1, game.withdrawalRevision, result);
+                -1, game.withdrawalRevision, result, game.wall.openingDice);
     }
 
     // Changing a bot must never persist points, deposits or clocks from the middle of a hand.
@@ -80,7 +92,7 @@ public record RoundCheckpoint(
             updated.add(seats.get(i).withOwner(player, game.withdrawn.contains(player)));
         }
         return new RoundCheckpoint(matchId, preset, options, seed, round, serial, dealer, honba, sticks,
-                tick, updated, teamRoundDifferences, previousGold, game.withdrawalRevision, settlement);
+                tick, updated, teamRoundDifferences, previousGold, game.withdrawalRevision, settlement, openingDice);
     }
 
     void restoreInto(LocalMatch game) {

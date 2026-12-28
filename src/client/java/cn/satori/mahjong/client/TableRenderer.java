@@ -111,7 +111,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.center = scene.center(now);
             state.shutter = scene.shutter(now);
             state.indicatorPulse = scene.indicatorPulse(now);
-            state.dice = salasasa.board.dice(now);
+            state.dice = salasasa.board.channel().equals("sichuan") ? salasasa.board.dice(now) : scene.dice(now);
             state.rotation =
                     TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
             state.rackViewer = salasasa.board.viewer;
@@ -126,6 +126,11 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         var localWorld = WorldLocalBoards.forTable(table);
         if (localWorld != null) {
             state.tiles = localWorld.renderTiles();
+            var opening = localWorld.opening();
+            if (opening != null) {
+                state.dice = opening.dice(opening.now());
+                state.shutter = opening.shutter(opening.now());
+            }
             state.center = localWorld.center();
             state.indicatorPulse = 0.5f + 0.5f * (float) Math.cos(state.time * (2.0 * Math.PI / 1.4));
             state.rotation = localWorld.rotation();

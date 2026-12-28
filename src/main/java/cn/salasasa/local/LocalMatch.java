@@ -16,6 +16,7 @@ import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.PublicTableCall;
 import cn.salasasa.platform.TurtleSticker;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
+import cn.satori.mahjong.protocol.TableDice;
 
 import com.google.gson.*;
 
@@ -220,7 +221,7 @@ final class LocalMatch {
         if (seats.stream().noneMatch(p -> p.bot < 0))
             throw new IllegalArgumentException("至少需要一位真人玩家");
         if (indicatorFlow != null && indicatorFlow.nanchangStandard) new TableRandom(seed).shuffle(seats);
-        else if (!hongque) Collections.rotate(seats, -new TableRandom(seed).below(playerCount));
+        else if (!hongque && !riichi) Collections.rotate(seats, -new TableRandom(seed).below(playerCount));
         for (int i = 0; i < playerCount; i++) seats.get(i).original = i;
     }
 
@@ -239,6 +240,17 @@ final class LocalMatch {
 
     private void publishOwners() {
         if (boundary != null && phase != Phase.FINISHED) publish(boundary.withOwners(this));
+    }
+
+    private List<List<Integer>> openingDice(boolean redealing) {
+        if (!riichi) return List.of();
+        // The stored order is already dealer-first. Pre-dice saves also keep their existing dealer.
+        if (redealing && !boundary.openingDice().isEmpty()) return boundary.openingDice();
+        var rolls = new TableRandom(TableRandom.derive(seed, "riichi-dice-" + serial));
+        if (redealing || round != 1 || honba != 0 || serial != 1) return List.of(LocalWall.roll(rolls));
+        var first = LocalWall.roll(rolls);
+        Collections.rotate(seats, -LocalWall.side(first, playerCount));
+        return List.of(first, LocalWall.roll(rolls));
     }
 
     void beginRound() {
@@ -273,7 +285,7 @@ final class LocalMatch {
                         gb && flag(config, "use_flowers", true) || shanghaiFlow != null,
                         flag(config, "red_dora", true),
                         flag(config, "shanxi_winds", true),
-                        random);
+                        random, openingDice(redealing));
         for (var p : seats) p.reset(redealing ? p.bank : roundTime);
         var opening = RoundCheckpoint.capture(this, false);
         if (hongque) {
@@ -283,7 +295,13 @@ final class LocalMatch {
             if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening);
             return;
         }
-        if (wuhanFlow != null) {
+        if (riichi) {
+            for (var tile : wall.deal) seats.get(tile.seat()).hand.add(wall.draw(false));
+            var east = seats.getFirst();
+            east.hand.add(wall.draw(false, 0));
+            east.drawn = true;
+            tick++;
+        } else if (wuhanFlow != null) {
             wuhanFlow.deal();
         } else if (indicatorFlow != null) {
             indicatorFlow.deal(random);
@@ -314,16 +332,20 @@ final class LocalMatch {
                         "players",
                         seats.stream().map(p -> p.id.toString()).toList()));
         for (var p : seats) send(p, snapshot(p));
-        emitWorldView(true);
-        // Hold bots until the 3.9s opening deal animation completes on clients in real matches.
-        openingHoldUntil = realClock ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(3850) : 0L;
+        emitWorldView(!redealing);
+        long holdMs = riichi ? TableDice.openingMillis(wall.openingDice.size()) : 3850;
+        openingHoldUntil = realClock && !(riichi && redealing)
+                ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(holdMs) : 0L;
         if (sichuan && !doubles) opening(exchange ? Phase.EXCHANGE : Phase.VOID);
         else if (doubles) handWindow();
         else if (classicalFlow != null) classicalFlow.begin();
         else if (shanghaiFlow != null) shanghaiFlow.begin();
         else if (indicatorFlow != null) indicatorFlow.begin();
         else if (shanxiFlow != null || zhongyong || hongzhongFlow != null || wuhanFlow != null) handWindow();
-        else if (riichi || qingque) draw(turn, "deal_tile");
+        else if (riichi) {
+            riichiFlow.publicTags(-1);
+            handWindow();
+        } else if (qingque) draw(turn, "deal_tile");
         else openingFlowers(0);
         if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening);
     }
@@ -414,6 +436,7 @@ final class LocalMatch {
                 "dora_indicators", baseDora,
                 "kan_dora_indicators", kanDora,
                 "players_info", rows);
+        if (wall != null) wall.addSnapshot(snapshot, phase == null);
         addRegionalInfo(snapshot, null);
         return snapshot;
     }
@@ -537,6 +560,7 @@ final class LocalMatch {
                                 "sbr_exchange_direction",
                                 direction)
                         .entrySet()) info.add(e.getKey(), e.getValue());
+        wall.addSnapshot(info, phase == null);
         var msg = packet("game_start", "game_info", info);
         msg.addProperty("timeout_auto_moqie", p.hosted);
         if (!settlements.isEmpty()) msg.add("settlement_restore", obj("v", settlements).get("v"));
@@ -912,7 +936,7 @@ final class LocalMatch {
         // earlier automatic move without replacing the deadline the returning player owns.
         deadlines.put(p, deadline);
         long waitNs = Math.max(0, deadline - now);
-        if (p.bot >= 0 && openingHoldUntil > now) {
+        if (!riichi && p.bot >= 0 && openingHoldUntil > now) {
             waitNs = Math.max(waitNs, openingHoldUntil - now);
         }
         if (hongque && phase == Phase.CLAIM && p.bot >= 0) {
@@ -922,6 +946,7 @@ final class LocalMatch {
         if (substitutes.contains(p)) waitNs = TimeUnit.MILLISECONDS.toNanos(50);
         else if (p.hosted || p.bot < 0 && p.name.isEmpty())
             waitNs = Math.min(waitNs, TimeUnit.MILLISECONDS.toNanos(50));
+        if (riichi && openingHoldUntil > now) waitNs = Math.max(waitNs, openingHoldUntil - now);
         boolean graceTimedOut =
                 recheck
                         && (p.bot >= 0
@@ -1878,7 +1903,7 @@ final class LocalMatch {
         if (!riichi || str(detail, "furiten_clear", "draw").equals("draw"))
             p.temporaryFuriten = false;
         if (indicatorFlow != null) indicatorFlow.beforeDraw(!type.equals("deal_tile"), p);
-        int tile = wall.draw(!type.equals("deal_tile"));
+        int tile = wall.draw(!type.equals("deal_tile"), seat);
         p.hand.add(tile);
         p.drawn = true;
         if (riichi) riichiFlow.publicTags(-1);
@@ -1890,6 +1915,8 @@ final class LocalMatch {
     void broadcastDraw(int seat, String type, int tile, boolean openingFlower) {
         var p = seats.get(seat);
         tick++;
+        var projection = new JsonObject();
+        wall.addSnapshot(projection, false);
         for (var viewer : seats) {
             var data =
                     obj(
@@ -1901,6 +1928,7 @@ final class LocalMatch {
                             tick,
                             "tile_count",
                             wuhanFlow == null ? wall.remaining() : wuhanFlow.playable());
+            projection.entrySet().forEach(e -> data.add(e.getKey(), e.getValue()));
             if (openingFlower) data.addProperty("opening_buhua", true);
             addRegionalInfo(data, viewer == p ? p : null);
             if (viewer == p || casual) {
@@ -2415,6 +2443,7 @@ final class LocalMatch {
                         indicators.subList(0, 1),
                         "kan_dora_indicators",
                         indicators.subList(1, indicators.size()));
+        wall.addSnapshot(packet, false);
         broadcast(packet);
     }
 

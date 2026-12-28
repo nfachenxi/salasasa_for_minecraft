@@ -11,7 +11,10 @@ public final class Rinshan {
     private Rinshan() {}
 
     public static Tile tile(int slot, float progress) {
-        Tile top = TableLayout.wall(slot, 0);
+        return tile(TableLayout.wall(slot, 0), progress);
+    }
+
+    static Tile tile(Tile top, float progress) {
         if (progress <= 0) return top;
         // Slide clear of the lower tile before descending, including at a corner break.
         float slide = TableTransition.ease(progress / .56f);
@@ -24,9 +27,14 @@ public final class Rinshan {
     }
 
     public static Tile opening(Tile target, int slot, float progress) {
+        return opening(target, slot, progress, null);
+    }
+
+    static Tile opening(Tile target, int slot, float progress, TableWall wall) {
         if (progress >= 1) return target;
-        if (target.key().equals("wall-" + slot)) return tile(slot, progress);
-        if (target.face() < 0 || !target.key().equals("wall-" + ((slot + 4) % 136))) return target;
+        int size = wall == null ? 136 : wall.wallSize;
+        if (target.key().equals("wall-" + slot)) return wall == null ? tile(slot, progress) : tile(wall.openingTile(slot, 0), progress);
+        if (target.face() < 0 || !target.key().equals("wall-" + ((slot + 4) % size))) return target;
         float turn = TableTransition.ease(progress);
         float lift = (float) Math.sin(turn * Math.PI) * TileGeometry.HEIGHT * target.scale() * .48f;
         return target.pose(target.x(), target.y() + lift, target.z(), target.yaw(),

@@ -221,7 +221,7 @@ public final class TableLayout {
             }
         }
         if (!Set.of("waiting_players", "ready", "cancelled").contains(view.status())) {
-            for (int i : view.wall().remaining) {
+            for (int i : view.wall().visibleSlots) {
                 Tile wall = view.wall().tile(i);
                 for (var indicator : view.wall().indicators)
                     if (i == indicator.slot())
@@ -270,7 +270,11 @@ public final class TableLayout {
     }
 
     static Tile wall(int i, float lift, boolean shortWall) {
-        // A four-seat 108-tile wall alternates 14 and 13 two-tile stacks.
+        return wall(i, i, lift, shortWall);
+    }
+
+    static Tile wall(int slot, int i, float lift, boolean shortWall) {
+        // A 108-tile wall alternates 14 and 13 two-tile stacks.
         int half = shortWall ? 54 : 68;
         int firstSide = shortWall ? 28 : 34;
         int withinHalf = i % half;
@@ -280,7 +284,7 @@ public final class TableLayout {
         int stacks = (second ? half - firstSide : firstSide) / 2;
         Tile tile =
                 tile(
-                        "wall-" + i,
+                        "wall-" + slot,
                         seat,
                         -1,
                         (pair - (stacks - 1) * .5f) * TileGeometry.PITCH * TileGeometry.WALL_SCALE,

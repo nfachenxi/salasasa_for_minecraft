@@ -806,6 +806,9 @@ public final class TableSession implements AutoCloseable {
         broadcast();
         retainChunk();
         String selected = preset;
+        // Riichi assigns original indices before the provisional dealer rolls.
+        if (RuleCatalog.requirePreset(selected).roomRule().equals("riichi"))
+            originalMatchSeats.addAll(names.keySet());
         JsonObject config = LobbyRules.tableConfig(preset, options);
         config.add("game_round", config.remove("gameround"));
         config.remove("stepTimerValue");

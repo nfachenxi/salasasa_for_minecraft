@@ -59,7 +59,7 @@ final class TableTransition {
             String type = event.get("type").getAsString();
             float length =
                     switch (type) {
-                        case "start_kyoku" -> 3.9f;
+                        case "start_kyoku" -> TableDice.openingMillis(wall == null ? 0 : wall.openingDice.size()) / 1000f;
                         case "exchange_three_completed" -> ExchangeTileMotion.DURATION;
                         case "tsumo", "dahai" -> .144f;
                         case "chi", "pon", "daiminkan", "ankan", "kakan" -> .72f;
@@ -99,7 +99,7 @@ final class TableTransition {
         openingHasDrawn = opening && after.stream().anyMatch(t -> t.key().endsWith("-drawn"));
         int[] openingHandSizes = new int[4];
         if (opening) for (Tile tile : after) {
-            if (tile.key().startsWith("hand-")) openingHandSizes[tile.seat()]++;
+            if (openingHand(tile)) openingHandSizes[tile.seat()]++;
         }
         openingHasExtraDeal = openingHasDrawn || Arrays.stream(openingHandSizes).anyMatch(size -> size > 13);
         if (opening || exchange != null) {
@@ -224,6 +224,7 @@ final class TableTransition {
     }
 
     long endsAt() {
+        if (opening) return start + Math.round(duration * 1000) * 1_000_000L;
         return start + (long) (duration * 1_000_000_000L);
     }
 
@@ -251,18 +252,18 @@ final class TableTransition {
         for (Cue cue : cues) {
             if (cue.silent) continue;
             if (cue.type.equals("start_kyoku")) {
-                // Option C (4-round deal bursts, no wall-rise sound)
-                float[] rounds = {2.15f, 2.45f, 2.75f, 3.05f};
-                for (int r = 0; r < rounds.length; r++) {
-                    float base = cue.start + rounds[r];
-                    sounds.add(new TableScene.Sound(0, "tile.draw", r % 4, start + Math.round(base * 1_000_000_000.0)));
-                    sounds.add(new TableScene.Sound(0, "tile.draw", (r + 1) % 4, start + Math.round((base + .055f) * 1_000_000_000.0)));
+                long offset = wall == null ? 0 : wall.extraRollMillis() * 1_000_000L;
+                int seats = wall != null && wall.deal.size() == 39 ? 3 : 4;
+                for (int r = 0; r < 4; r++) {
+                    float base = cue.start + 2.15f + r * seats * .075f;
+                    sounds.add(new TableScene.Sound(0, "tile.draw", r % seats, start + offset + Math.round(base * 1_000_000_000.0)));
+                    sounds.add(new TableScene.Sound(0, "tile.draw", (r + 1) % seats, start + offset + Math.round((base + .055f) * 1_000_000_000.0)));
                 }
                 if (!jumpDeal && !openingHasTsumo && openingHasDrawn) {
-                    sounds.add(new TableScene.Sound(0, "tile.draw", 0, start + Math.round((cue.start + 3.67f) * 1_000_000_000.0)));
+                    sounds.add(new TableScene.Sound(0, "tile.draw", 0, start + offset + Math.round((cue.start + 3.67f) * 1_000_000_000.0)));
                 }
                 if (wall != null && wall.rinshanSlot >= 0)
-                    sounds.add(new TableScene.Sound(0, "tile.rinshan", -1, start + Rinshan.CONTACT_NS));
+                    sounds.add(new TableScene.Sound(0, "tile.rinshan", -1, start + offset + Rinshan.CONTACT_NS));
                 continue;
             }
             String name =
@@ -427,16 +428,21 @@ final class TableTransition {
                 .projected(TileViewTransform.blend(a.viewTransform(), b.viewTransform(), progress));
     }
 
+    private static boolean openingHand(Tile tile) {
+        return tile.key().startsWith("hand-") || tile.key().startsWith("world-hand-");
+    }
+
     private List<Tile> opening(float time, UnaryOperator<Tile> viewTransform) {
         List<Tile> frame = new ArrayList<>();
         // Include the extra opening tile even when it joins the dealer's standing hand.
-        Set<Integer> remaining = new HashSet<>(wall.remaining);
+        Set<Integer> remaining = new HashSet<>(wall.visibleSlots);
         Set<Integer> initialWall = new HashSet<>(remaining);
         for (var d : wall.deal) initialWall.add(d.slot());
-        if (openingHasExtraDeal && wall.firstDraw >= 0 && wall.firstDraw < 136) initialWall.add(wall.firstDraw);
+        if (openingHasExtraDeal && wall.firstDraw >= 0 && wall.firstDraw < wall.wallSize) initialWall.add(wall.firstDraw);
         float rise = ease((time - .45f) / .95f);
+        time -= wall.extraRollMillis() / 1000f;
         if (time < 2.15f) {
-            for (int i = 0; i < 136; i++)
+            for (int i = 0; i < wall.wallSize; i++)
                 if (initialWall.contains(i)) frame.add(wall.openingTile(i, -.37f * (1 - rise)));
             return List.copyOf(frame);
         }
@@ -444,7 +450,7 @@ final class TableTransition {
         Set<Integer> moving = new HashSet<>();
         for (Tile original : target) {
             Tile tile = viewTransform.apply(original);
-            if (tile.key().startsWith("hand")) {
+            if (openingHand(tile)) {
                 int index = handIndex[tile.seat()]++;
                 boolean drawn = tile.key().endsWith("-drawn");
                 var deal = wall.deal.stream()
@@ -456,7 +462,7 @@ final class TableTransition {
                     continue;
                 }
                 int slot = extra ? wall.firstDraw : deal.slot();
-                if (slot < 0 || slot >= 136) {
+                if (slot < 0 || slot >= wall.wallSize) {
                     frame.add(tile);
                     continue;
                 }
@@ -488,13 +494,13 @@ final class TableTransition {
                                 .projected(TileViewTransform.blend(null, tile.viewTransform(), t)));
             } else if (!tile.key().startsWith("wall-")) frame.add(tile);
         }
-        for (int i = 0; i < 136; i++) {
+        for (int i = 0; i < wall.wallSize; i++) {
             if (!initialWall.contains(i) || moving.contains(i)) continue;
             if (remaining.contains(i)) {
                 final int slot = i;
                 Tile settled = target.stream().filter(t -> t.key().equals("wall-" + slot)).findFirst().orElseThrow();
                 frame.add(wall.rinshanSlot >= 0
-                        ? Rinshan.opening(settled, wall.rinshanSlot, (time - Rinshan.START) / Rinshan.DURATION)
+                        ? Rinshan.opening(settled, wall.rinshanSlot, (time - Rinshan.START) / Rinshan.DURATION, wall)
                         : settled);
             } else frame.add(wall.openingTile(i, 0));
         }
@@ -502,7 +508,7 @@ final class TableTransition {
     }
 
     List<TableDice.Die> dice(long now) {
-        return opening ? TableDice.sample(wall.roller, wall.dice, elapsed(now)) : List.of();
+        return opening ? TableDice.sample(wall, elapsed(now)) : List.of();
     }
 
     private static float shortest(float angle) {

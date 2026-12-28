@@ -4,12 +4,17 @@ import com.google.gson.*;
 
 import java.util.*;
 
-/** Physical slots supplied by Rust; this class contains no wall-opening rules. */
+/** Immutable physical wall projection. Only exposed indicators carry tile identities. */
 public final class TableWall {
     public record Deal(int seat, int index, int slot, int packet) {}
 
     public record Indicator(int slot, int face) {}
 
+    public final int wallSize;
+    public final List<List<Integer>> openingDice;
+    public final List<Integer> visibleSlots;
+    private final List<Integer> chairs;
+    private final int rotation, slotOffset;
     final boolean counted;
     public final int roller;
     public final boolean dealing;
@@ -27,13 +32,29 @@ public final class TableWall {
     }
 
     TableWall(JsonObject raw, boolean riichi) {
-        counted=false;
-        shortWall = false;
+        this(raw, riichi, List.of(), 0);
+    }
+
+    public TableWall(JsonObject raw, boolean riichi, List<Integer> physicalChairs, int rotation) {
+        counted = false;
+        int players = raw.getAsJsonArray("drawn_slots").size();
+        wallSize = raw.has("wall_size") ? raw.get("wall_size").getAsInt() : players == 3 ? 108 : 136;
+        shortWall = wallSize == 108;
+        chairs = players == 3 && physicalChairs.size() == 3 ? List.copyOf(physicalChairs) : List.of();
+        this.rotation = rotation;
         roller = raw.get("roller").getAsInt();
         dealing = raw.get("dealing").getAsBoolean();
         dice = ints(raw.getAsJsonArray("dice"));
+        var rolls = new ArrayList<List<Integer>>();
+        if (raw.has("opening_dice"))
+            for (var pair : raw.getAsJsonArray("opening_dice")) rolls.add(ints(pair.getAsJsonArray()));
+        else rolls.add(dice);
+        openingDice = List.copyOf(rolls);
         remaining = ints(raw.getAsJsonArray("remaining"));
         deadWall = ints(raw.getAsJsonArray("dead_wall"));
+        var visible = new LinkedHashSet<>(remaining);
+        visible.addAll(deadWall); // Legacy frames included the reserve in remaining.
+        visibleSlots = List.copyOf(visible);
         firstDraw = raw.get("first_draw").getAsInt();
         drawn = raw.getAsJsonArray("drawn_slots").deepCopy();
         var deals = new ArrayList<Deal>();
@@ -53,18 +74,27 @@ public final class TableWall {
             markers.add(new Indicator(d.get("slot").getAsInt(), d.get("face").getAsInt()));
         }
         indicators = List.copyOf(markers);
-        // Satori's break can be on any side. The initial indicator is two stacks in
-        // from the end, even after the dead wall has been replenished by a kan.
-        int end = riichi && !indicators.isEmpty() ? Math.floorMod(indicators.getFirst().slot() - 4, 136) : -1;
-        rinshanSlot = deadWall.contains(end) && remaining.contains(end) ? end : -1;
-        if (roller < 0
-                || roller > 3
-                || dice.size() != 2
-                || dice.stream().anyMatch(v -> v < 1 || v > 6)
-                || deal.size() != 52
+        if (players != 3 && players != 4 || wallSize != (players == 3 ? 108 : 136)
+                || roller < 0 || roller >= players
+                || rolls.isEmpty() || rolls.size() > 2 || !rolls.getLast().equals(dice)
+                || rolls.stream().anyMatch(pair -> pair.size() != 2 || pair.stream().anyMatch(v -> v < 1 || v > 6))
+                || deal.size() != 13 * players || firstDraw < 0 || firstDraw >= wallSize
+                || deal.stream().anyMatch(d -> d.seat < 0 || d.seat >= players || d.index < 0
+                        || d.index >= 13 || d.slot < 0 || d.slot >= wallSize)
                 || new HashSet<>(remaining).size() != remaining.size()
-                || remaining.stream().anyMatch(v -> v < 0 || v > 135)
-                || drawn.size() != 4) throw new IllegalArgumentException("invalid_wall_display");
+                || new HashSet<>(deadWall).size() != deadWall.size()
+                || visible.stream().anyMatch(v -> v < 0 || v >= wallSize)
+                || indicators.stream().anyMatch(i -> !visible.contains(i.slot))
+                || drawn.asList().stream().anyMatch(v -> !v.isJsonNull()
+                        && (v.getAsInt() < 0 || v.getAsInt() >= wallSize)))
+            throw new IllegalArgumentException("invalid_wall_display");
+        int end = riichi && !indicators.isEmpty() ? Math.floorMod(indicators.getFirst().slot - 4, wallSize) : -1;
+        rinshanSlot = deadWall.contains(end) ? end : -1;
+        // A vacant chair in sanma may precede the selected wall. Align its right end in world
+        // coordinates before rotating the whole 14/13/14/13 layout into the viewer's frame.
+        int side = (dice.getFirst() + dice.getLast() - 1) % players;
+        int[] edges = {28, 54, 82, 108};
+        slotOffset = chairs.isEmpty() ? 0 : edges[TableOrientation.cloudSeat(chairs.get(side))] - edges[side];
     }
 
     /** Cosmetic slot allocation for protocols that expose only a wall count. No tile identities are inferred. */
@@ -96,7 +126,12 @@ public final class TableWall {
     private TableWall(List<Integer> slots, int drawnSlot, boolean upperFirst, int players, int initialCount, int handSize, boolean riichi) {
         rinshanSlot = riichi && slots.contains(0) ? 0 : -1;
         counted=true;
-        shortWall = players == 4 && initialCount == 108;
+        wallSize = initialCount;
+        shortWall = initialCount == 108;
+        visibleSlots = slots;
+        chairs = List.of();
+        rotation = slotOffset = 0;
+        openingDice = List.of();
         roller=0;
         dealing=false;
         dice=List.of(1,1);
@@ -125,12 +160,50 @@ public final class TableWall {
         return List.copyOf(result);
     }
 
+    int displaySeat(int seat) {
+        return chairs.isEmpty() ? seat : Math.floorMod(rotation - chairs.get(seat), 4);
+    }
+
+    public long extraRollMillis() {
+        return TableDice.openingMillis(openingDice.size()) - TableDice.openingMillis(1);
+    }
+
+    public static int face(int tile) {
+        if (tile >= 51 && tile <= 58) return tile - 13;
+        if (tile >= 11 && tile <= 19) return tile - 11;
+        if (tile >= 21 && tile <= 29) return tile - 12;
+        if (tile >= 31 && tile <= 39) return tile - 13;
+        return switch (tile) {
+            case 41, 42, 43, 44 -> tile - 14;
+            case 45 -> 33;
+            case 46 -> 31;
+            case 47 -> 32;
+            case 105 -> 34;
+            case 205 -> 35;
+            case 305 -> 36;
+            default -> 37;
+        };
+    }
+
     public TableScene.Tile tile(int slot) {
-        return slot == rinshanSlot && slot >= 0 ? Rinshan.tile(slot, 1f) : openingTile(slot, 0);
+        var tile = openingTile(slot, 0);
+        return slot == rinshanSlot && slot >= 0 ? Rinshan.tile(tile, 1f) : tile;
+    }
+
+    public TableScene.Tile displayTile(int slot, List<Integer> dora) {
+        var tile = tile(slot);
+        if (!counted) {
+            for (var marker : indicators) if (marker.slot == slot)
+                return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), -90, marker.face);
+        } else if (slot >= 4 && slot % 2 == 0 && (slot - 4) / 2 < dora.size()) {
+            return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), -90, face(dora.get((slot - 4) / 2)));
+        }
+        return tile;
     }
 
     TableScene.Tile openingTile(int slot, float lift) {
-        return TableLayout.wall(slot, lift, shortWall);
+        var tile = TableLayout.wall(slot, Math.floorMod(slot + slotOffset, wallSize), lift, shortWall);
+        return rotation == 0 ? tile : TableLayout.rotateSeat(tile, tile.seat() + rotation);
     }
 
     public int drawnSlot(int seat) {
