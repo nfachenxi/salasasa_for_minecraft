@@ -55,6 +55,7 @@ final class LocalMatch {
     final BigInteger seed;
     final int maxRound, stepTime, roundTime, minimum, delay, playerCount;
     final boolean gb, riichi, sichuan, sanma, qingque, hongque, doubles, exchange, xueliu, casual, untimed;
+    final boolean washizu, washizuRedOpaque;
     final HongqueTableFlow hongqueFlow;
     final ClassicalTableFlow classicalFlow;
     final HongzhongTableFlow hongzhongFlow;
@@ -177,6 +178,8 @@ final class LocalMatch {
         exchange = preset.equals("sichuan_exchange") || xueliu;
         channel = spec.channel();
         config = LobbyRules.tableConfig(preset, options);
+        washizu = spec.subRule().equals("riichi/washizu");
+        washizuRedOpaque = washizu && flag(config, "washizu_red_opaque", true);
         detail = riichi ? config.getAsJsonObject("detailed_config") : config;
         policy = new RiichiMatchPolicy(config);
         maxRound = num(config, "gameround", 1);
@@ -285,7 +288,7 @@ final class LocalMatch {
                         gb && flag(config, "use_flowers", true) || shanghaiFlow != null,
                         flag(config, "red_dora", true),
                         flag(config, "shanxi_winds", true),
-                        random, openingDice(redealing));
+                        random, openingDice(redealing), washizu, washizuRedOpaque);
         for (var p : seats) p.reset(redealing ? p.bank : roundTime);
         var opening = RoundCheckpoint.capture(this, false);
         if (hongque) {
@@ -399,14 +402,16 @@ final class LocalMatch {
             var exposed = exposedHands.get(other.id);
             boolean revealed = exposed != null && !other.disconnected && exposed.equals(other.hand);
             if (exposed != null && !revealed) exposedHands.remove(other.id);
-            var row = other.view(i, casual || sichuanHandsRevealed);
+            var row = other.view(i, casual || sichuanHandsRevealed, washizu && !(casual || sichuanHandsRevealed));
             if (!casual) row.remove("local_hand_layout");
             else row.getAsJsonObject("local_hand_layout").add("copy_ids", obj("v", other.hand.copyIds()).get("v"));
             if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (sichuanHandsRevealed) row.addProperty("settlement_revealed", true);
             if (!casual && !sichuanHandsRevealed) {
                 var blanks = new JsonArray();
-                for (int tile : other.hand) blanks.add(revealed ? tile : 0);
+                for (int tile : other.hand)
+                    blanks.add(revealed || washizu && cn.satori.mahjong.protocol.WashizuTiles.isTransparent(tile)
+                            ? tile : 0);
                 row.add("hand_tiles", blanks);
                 if (revealed) row.addProperty("hand_revealed", true);
                 if (hideConcealedKongs()) {
@@ -485,7 +490,7 @@ final class LocalMatch {
 
     private JsonObject finalReadySnapshot(TablePlayer viewer) {
         var rows = new JsonArray();
-        for (int i = 0; i < playerCount; i++) rows.add(seats.get(i).view(i, false));
+        for (int i = 0; i < playerCount; i++) rows.add(seats.get(i).view(i, false, washizu));
         var info = obj("gamestate_id", id, "room_rule", rule, "room_type", "custom",
                 "sub_rule", str(config, "sub_rule", ""), "current_round", round, "hand_serial", serial,
                 "max_round", maxRound, "dealer_index", dealer, "view_player_index", seats.indexOf(viewer),
@@ -503,7 +508,7 @@ final class LocalMatch {
         var rows = new JsonArray();
         for (int i = 0; i < playerCount; i++) {
             var other = seats.get(i);
-            var row = other.view(i, other == p || casual);
+            var row = other.view(i, other == p || casual, washizu && other != p && !casual);
             if (hideConcealedKongs() && other != p) {
                 row.add(
                         "combination_mask",
@@ -1219,7 +1224,7 @@ final class LocalMatch {
         int i = seats.indexOf(p);
         int publicCopies = 0;
         for (var s : seats) {
-            publicCopies += Collections.frequency(s.river, tile);
+            publicCopies += (int) s.river.stream().filter(t -> normal(t) == normal(tile)).count();
             for (var m : s.melds)
                 if (!gb || s == p || !concealed(m))
                     for (int n = 1; n < m.size(); n += 2)

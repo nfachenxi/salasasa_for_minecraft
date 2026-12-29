@@ -111,6 +111,7 @@ final class RoomRulePicker {
     private static String presetLabel(String preset) {
         return switch (preset) {
             case "mleague" -> "M.League";
+            case "riichi_washizu" -> tr("salasasa.rule.riichi.washizu");
             case "riichi_sanma" -> tr("salasasa.form.majsoul");
             case "sanma_tenhou" -> tr("salasasa.form.tenhou");
             default -> tr("salasasa.form." + preset);

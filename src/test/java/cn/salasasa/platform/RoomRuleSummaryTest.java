@@ -105,6 +105,24 @@ class RoomRuleSummaryTest {
         assertTrue(summary.contains(new RoomRuleSummary.Row("局时", "20 秒")));
     }
 
+    @Test void washizuRedOpaqueOptionOnlyShowsForWashizuRooms() {
+        var washizu = LobbyRules.tableConfig("riichi_washizu", new JsonObject());
+        assertTrue(RoomRuleSummary.showsOption(washizu, "washizu_red_opaque"));
+        assertTrue(RoomRuleSummary.showsEditorOption(washizu, "washizu_red_opaque"));
+        var rows = RoomRuleSummary.rows(washizu, "鹫巢麻将");
+        assertTrue(rows.contains(new RoomRuleSummary.Row("赤五固定为实体牌", "开启")));
+        washizu.addProperty("washizu_red_opaque", false);
+        assertTrue(RoomRuleSummary.rows(washizu, "鹫巢麻将")
+                .contains(new RoomRuleSummary.Row("赤五固定为实体牌", "关闭")));
+        for (String preset : List.of("majsoul", "tenhou", "riichi_sanma")) {
+            var other = LobbyRules.tableConfig(preset, new JsonObject());
+            assertFalse(RoomRuleSummary.showsOption(other, "washizu_red_opaque"), preset);
+            assertFalse(RoomRuleSummary.showsEditorOption(other, "washizu_red_opaque"), preset);
+            assertFalse(RoomRuleSummary.rows(other, "立直麻将").stream()
+                    .anyMatch(row -> row.label().equals("赤五固定为实体牌")), preset);
+        }
+    }
+
     @Test void otherRulesKeepTheirOwnDetailsAndPrivateRoomDataIsNeverRendered() {
         var room = LobbyRules.createSichuan("桌", "sichuan_exchange");
         room.addProperty("password", "not-for-display");

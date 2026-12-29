@@ -18,7 +18,7 @@ public final class RoomRuleSummary {
             "joker_multi_wait", "no_joker_bonus", "black_flower_progressive",
             "blood_battle", "open_cuohe", "cuohe_type", "tactical_call", "tactical_grace_seconds", "real_time",
             "claim_protection", "hepai_limit", "starting_score", "red_dora", "allow_kuikae", "open_xiru",
-            "open_tobi", "hepai_way", "count_tips", "pointer_tips", "dora_tips",
+            "open_tobi", "hepai_way", "washizu_red_opaque", "count_tips", "pointer_tips", "dora_tips",
             "has_password", "tourist_limit", "allow_spectator", "bot_speed");
     private static final Set<String> COMMON_EDITOR_FIELDS = Set.of(
             "roundTimerValue", "stepTimerValue", "tips", "count_tips", "pointer_tips",
@@ -34,6 +34,7 @@ public final class RoomRuleSummary {
             return false;
         if (rule.startsWith("sichuan") && Set.of("blood_battle", "real_time", "tactical_grace_seconds").contains(key))
             return false;
+        if ("washizu_red_opaque".equals(key)) return rule.equals("riichi/washizu");
         if ("jinluo_weather".equals(key)) return Boolean.parseBoolean(text(config, "jinluo_mode"));
         if ("cuohe_type".equals(key)) return Boolean.parseBoolean(text(config, "open_cuohe"));
         if ("tactical_grace_seconds".equals(key)) return Boolean.parseBoolean(text(config, "tactical_call"));
@@ -43,6 +44,7 @@ public final class RoomRuleSummary {
     public static boolean showsEditorOption(JsonObject config, String key) {
         if (!showsOption(config, key)) return false;
         if (COMMON_EDITOR_FIELDS.contains(key)) return true;
+        if ("washizu_red_opaque".equals(key)) return "riichi/washizu".equals(text(config, "sub_rule"));
         String rule = text(config, "sub_rule").split("/", 2)[0];
         return switch (rule) {
             case "guobiao" -> Set.of("claim_protection", "use_flowers", "tian_di_ren_he", "jinluo_mode",
@@ -192,6 +194,7 @@ public final class RoomRuleSummary {
             case "open_xiru" -> "西入";
             case "open_tobi" -> "击飞";
             case "hepai_way" -> "多人荣和处理";
+            case "washizu_red_opaque" -> "赤五固定为实体牌";
             case "dora_tips" -> "宝牌提示";
             case "bot_speed" -> "机器人速度";
             default -> key;

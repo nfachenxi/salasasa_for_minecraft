@@ -179,6 +179,6 @@ public final class RiichiEfficiency {
     }
 
     private static boolean red(int tile) {
-        return tile == 105 || tile == 205 || tile == 305;
+        return cn.satori.mahjong.protocol.WashizuTiles.isRed(tile);
     }
 }

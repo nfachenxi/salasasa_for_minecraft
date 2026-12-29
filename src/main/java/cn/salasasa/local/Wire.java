@@ -34,11 +34,12 @@ final class Wire {
     }
 
     static int normal(int tile) {
-        return switch (tile) {
+        int base = cn.satori.mahjong.protocol.WashizuTiles.baseFace(tile);
+        return switch (base) {
             case 105 -> 15;
             case 205 -> 25;
             case 305 -> 35;
-            default -> tile;
+            default -> base;
         };
     }
 }

@@ -4,7 +4,9 @@ import static cn.salasasa.local.Wire.obj;
 
 import java.util.*;
 import com.google.gson.JsonObject;
+import cn.salasasa.local.shape.HandShape;
 import cn.satori.mahjong.protocol.TableWall;
+import cn.satori.mahjong.protocol.WashizuTiles;
 import cn.salasasa.platform.ProjectedWall;
 import cn.salasasa.platform.ProjectedWall.Replacement;
 
@@ -20,6 +22,8 @@ final class LocalWall {
     private final Integer[] drawnSlots;
     int firstDraw;
     private final boolean riichi;
+    private final boolean washizu;
+    private final boolean redOpaque;
     private int reservedTiles;
     private final Replacement replacementRule;
     private int replacements;
@@ -48,9 +52,16 @@ final class LocalWall {
 
     LocalWall(String rule, int players, boolean flowers, boolean red, boolean winds,
               TableRandom random, List<List<Integer>> openingDice) {
+        this(rule, players, flowers, red, winds, random, openingDice, false, true);
+    }
+
+    LocalWall(String rule, int players, boolean flowers, boolean red, boolean winds,
+              TableRandom random, List<List<Integer>> openingDice, boolean washizu, boolean redOpaque) {
         this.openingDice = openingDice;
         drawnSlots = new Integer[players];
         riichi = rule.equals("riichi");
+        this.washizu = washizu && riichi;
+        this.redOpaque = redOpaque;
         boolean sichuan = rule.equals("sichuan");
         reservedTiles = ProjectedWall.reservedTiles(rule);
         replacementRule = Replacement.forRule(rule, players);
@@ -79,9 +90,38 @@ final class LocalWall {
                 tiles.remove(Integer.valueOf(i * 10 + 5));
                 tiles.add(i * 100 + 5);
             }
+        if (this.washizu) applyWashizuTransparency();
         random.shuffle(tiles);
         wallSize = tiles.size();
         if (riichi) open(players);
+    }
+
+    /** Each of the 34 tile faces keeps exactly one opaque copy; the other three become transparent. */
+    private void applyWashizuTransparency() {
+        Map<Integer, List<Integer>> groups = new LinkedHashMap<>();
+        for (int i = 0; i < tiles.size(); i++)
+            groups.computeIfAbsent(HandShape.normal(tiles.get(i)), ignored -> new ArrayList<>()).add(i);
+        for (var group : groups.values()) {
+            int opaque = -1;
+            if (redOpaque) {
+                for (int index : group)
+                    if (WashizuTiles.isRed(tiles.get(index))) {
+                        opaque = index;
+                        break;
+                    }
+            }
+            if (opaque < 0) {
+                for (int index : group)
+                    if (!WashizuTiles.isRed(tiles.get(index))) {
+                        opaque = index;
+                        break;
+                    }
+            }
+            if (opaque < 0) opaque = group.getFirst();
+            for (int index : group)
+                if (index != opaque)
+                    tiles.set(index, WashizuTiles.withTransparent(tiles.get(index), true));
+        }
     }
 
     private void open(int players) {

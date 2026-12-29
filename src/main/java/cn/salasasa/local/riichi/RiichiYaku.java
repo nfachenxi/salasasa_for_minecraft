@@ -31,7 +31,7 @@ final class RiichiYaku {
         boolean outside = true, simple = true, green = true, honor = false;
         int red = 0;
         for (int t : every) {
-            if (t == 105 || t == 205 || t == 305) red++;
+            if (cn.satori.mahjong.protocol.WashizuTiles.isRed(t)) red++;
             t = HandShape.normal(t);
             if (t >= 41) honor = true;
             else suits.add(t / 10);

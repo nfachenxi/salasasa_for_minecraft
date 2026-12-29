@@ -1147,6 +1147,7 @@
   "salasasa.rule.riichi.washizu": "鷲巣麻雀",
   "salasasa.rule.riichi.washizu_realtime": "鷲巣麻雀（リアルタイム手牌）",
   "salasasa.rule.riichi.washizu_doubles": "鷲巣麻雀（ダブルス）",
+  "salasasa.rule.washizu_red_opaque": "赤五を実体牌に固定",
   "salasasa.rule.free": "自由モード",
   "salasasa.rule.free.standard": "自由モード",
   "salasasa.rule.nanchang": "南昌麻雀",

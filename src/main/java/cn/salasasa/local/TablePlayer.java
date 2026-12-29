@@ -2,6 +2,7 @@ package cn.salasasa.local;
 
 import static cn.salasasa.local.Wire.*;
 
+import cn.satori.mahjong.protocol.WashizuTiles;
 import com.google.gson.*;
 
 import java.util.*;
@@ -85,6 +86,10 @@ final class TablePlayer {
     }
 
     JsonObject view(int index, boolean own) {
+        return view(index, own, false);
+    }
+
+    JsonObject view(int index, boolean own, boolean washizu) {
         var row =
                 obj(
                         "user_id",
@@ -129,6 +134,11 @@ final class TablePlayer {
                         tagList());
         if (own) row.add("hand_tiles", obj("v", hand).get("v"));
         if (own) row.add("local_hand_layout", handLayout());
+        if (!own && washizu) {
+            var tiles = new JsonArray();
+            for (int tile : hand) tiles.add(WashizuTiles.isTransparent(tile) ? tile : 0);
+            row.add("hand_tiles", tiles);
+        }
         return row;
     }
 

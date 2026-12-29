@@ -290,7 +290,8 @@ public final class BotStrategy {
         int found = 0;
         // Preserve red fives if a normal copy can perform the same call.
         for (int i = 0; i < tiles.size() && found < n; )
-            if (tiles.get(i) == normalized) {
+            if (!cn.satori.mahjong.protocol.WashizuTiles.isRed(tiles.get(i))
+                    && HandShape.normal(tiles.get(i)) == normalized) {
                 tiles.remove(i);
                 found++;
             } else i++;

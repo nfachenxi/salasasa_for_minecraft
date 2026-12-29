@@ -95,6 +95,7 @@ public record TableStatus(String phase, String mode, String tier, String rule, S
             case "sichuan/standard" -> "血战到底";
             case RuleCatalog.NANCHANG_STANDARD -> "标准";
             case "nanchang/mil2026" -> "地方规";
+            case "riichi/washizu" -> "鹫巢麻将";
             default -> "";
         };
     }
@@ -107,6 +108,7 @@ public record TableStatus(String phase, String mode, String tier, String rule, S
             case "advanced" -> "高级场";
             case "mcrpl" -> "MCRPL";
             case "majsoul", "riichi_sanma" -> "雀魂规";
+            case "riichi_washizu" -> "鹫巢麻将";
             case "tenhou", "sanma_tenhou" -> "天凤规";
             case "mleague" -> "M.League";
             default -> variant(spec.subRule());

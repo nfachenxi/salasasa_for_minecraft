@@ -45,6 +45,23 @@ class LocalRoomSettingsTest {
         assertTrue(label.contains("耗子模式 无耗子"));
     }
 
+    @Test void washizuCreationFormRoundTripsTheRedOpaqueSwitch() {
+        var form = LobbyRules.tableConfig("riichi_washizu", new JsonObject());
+        form.addProperty("roomname", "鹫巢练习");
+        assertTrue(LocalRoomSettings.read("riichi_washizu", form).get("washizu_red_opaque").getAsBoolean());
+        form.addProperty("washizu_red_opaque", false);
+        var edited = LocalRoomSettings.read("riichi_washizu", form);
+        assertEquals("riichi/washizu", edited.get("sub_rule").getAsString());
+        assertFalse(edited.get("washizu_red_opaque").getAsBoolean());
+        for (var invalid : List.of(new com.google.gson.JsonPrimitive("yes"),
+                new com.google.gson.JsonPrimitive(1), new com.google.gson.JsonPrimitive("true"))) {
+            var bad = new JsonObject();
+            bad.addProperty("roomname", "坏设置");
+            bad.add("washizu_red_opaque", invalid);
+            assertThrows(IllegalArgumentException.class, () -> LocalRoomSettings.read("riichi_washizu", bad), invalid.toString());
+        }
+    }
+
     @Test void invalidSettingsAreRejectedBeforeCreatingARoom() {
         var form = new JsonObject();
         form.addProperty("roundTimerValue", -1);

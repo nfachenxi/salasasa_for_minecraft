@@ -185,6 +185,7 @@ public final class TableWall {
     }
 
     public static int face(int tile) {
+        tile = WashizuTiles.baseFace(tile);
         if (tile >= 51 && tile <= 58) return tile - 13;
         if (tile >= 11 && tile <= 19) return tile - 11;
         if (tile >= 21 && tile <= 29) return tile - 12;

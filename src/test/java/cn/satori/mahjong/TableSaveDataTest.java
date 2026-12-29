@@ -58,6 +58,26 @@ class TableSaveDataTest {
         assertEquals(saved, TableSnapshot.inspect(data.pendingMatchSnapshot).snapshot());
     }
 
+    @Test void washizuCheckpointIsRestorableAndKeepsRedOpaqueOption() {
+        var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        var seats = new ArrayList<RoundCheckpoint.Seat>();
+        var chairs = new HashMap<UUID, Integer>();
+        for (int i = 0; i < 4; i++) {
+            seats.add(new RoundCheckpoint.Seat(ids.get(i), 101 + i, "座位" + i, -1, i, 25000, 5,
+                    List.of(), List.of(), 0, false));
+            chairs.put(ids.get(i), i);
+        }
+        var options = new JsonObject();
+        options.addProperty("washizu_red_opaque", false);
+        var round = new RoundCheckpoint("match", "riichi_washizu", options, BigInteger.TEN,
+                1, 1, 0, 0, 0, 0, seats, List.of(), -1, 0, null);
+        var saved = new TableSnapshot(round, ids.getFirst(), chairs, ids, Map.of(), List.of(), 0, true, options);
+        var inspected = TableSnapshot.inspect(saved.encode());
+        assertEquals(TableSnapshot.Status.RESTORABLE, inspected.status());
+        assertFalse(inspected.snapshot().options().get("washizu_red_opaque").getAsBoolean());
+        assertFalse(inspected.snapshot().round().options().get("washizu_red_opaque").getAsBoolean());
+    }
+
     @Test void retiredCheckpointCannotReserveSeatsAndCanBeClearedBeforeOpeningAnotherRoom() {
         var saved = savedTable("beginner");
         var data = new TableSaveData();

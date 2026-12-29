@@ -1147,6 +1147,7 @@
   "salasasa.rule.riichi.washizu": "鹫巢麻将",
   "salasasa.rule.riichi.washizu_realtime": "鹫巢麻将（实时手牌）",
   "salasasa.rule.riichi.washizu_doubles": "鹫巢麻将（双打）",
+  "salasasa.rule.washizu_red_opaque": "赤五固定为实体牌",
   "salasasa.rule.free": "自由模式",
   "salasasa.rule.free.standard": "自由模式",
   "salasasa.rule.nanchang": "南昌麻将",

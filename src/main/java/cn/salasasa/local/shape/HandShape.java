@@ -18,7 +18,8 @@ public final class HandShape {
     public record Division(int pair, List<Group> groups) {}
 
     public static int normal(int tile) {
-        return tile == 105 ? 15 : tile == 205 ? 25 : tile == 305 ? 35 : tile;
+        int base = cn.satori.mahjong.protocol.WashizuTiles.baseFace(tile);
+        return base == 105 ? 15 : base == 205 ? 25 : base == 305 ? 35 : base;
     }
 
     public static int index(int raw) {

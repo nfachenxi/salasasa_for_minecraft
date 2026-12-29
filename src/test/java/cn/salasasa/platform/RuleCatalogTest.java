@@ -54,6 +54,31 @@ final class RuleCatalogTest {
     }
 
     @Test
+    void washizuIsALocalRiichiPresetButNeverAnOnlineRule() {
+        var spec = RuleCatalog.requirePreset("riichi_washizu");
+        assertEquals("riichi", spec.roomRule());
+        assertEquals("riichi/washizu", spec.subRule());
+        assertTrue(spec.hasLocalEngine());
+        assertTrue(spec.hasDora());
+        assertFalse(spec.hasFlowers());
+        assertEquals(4, spec.seatCount());
+        assertEquals("room/create_Riichi_room", spec.createType());
+        assertEquals("riichi", RuleCatalog.actionChannel(spec.channel()));
+        assertTrue(RuleCatalog.isVisiblePreset("riichi_washizu"));
+        assertTrue(RuleCatalog.supportsLocalEngine("riichi_washizu"));
+        assertFalse(RuleCatalog.supportsOnlinePreset(spec));
+        var online = new JsonObject();
+        online.addProperty("room_rule", "riichi");
+        online.addProperty("sub_rule", "riichi/washizu");
+        online.addProperty("max_player", 4);
+        assertFalse(RuleCatalog.supportsOnlineRoom(online));
+        var room = LobbyRules.tableConfig("riichi_washizu", new JsonObject());
+        assertEquals("riichi/washizu", room.get("sub_rule").getAsString());
+        assertTrue(room.get("washizu_red_opaque").getAsBoolean());
+        assertEquals("riichi/washizu", LobbyRules.defaults("riichi_washizu", "dongfeng").get("sub_rule").getAsString());
+    }
+
+    @Test
     void nanchangStandardUsesItsOwnFixedProfile() {
         var spec = RuleCatalog.requirePreset("nanchang_standard");
         assertTrue(spec.hasLocalEngine());

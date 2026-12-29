@@ -170,7 +170,15 @@ public final class LobbyRules {
             case "sichuan" -> createSichuan("Minecraft", preset);
             case "qingque" -> createQingque("Minecraft");
             case "hongque" -> createHongque("Minecraft");
-            case "riichi" -> createRiichi("Minecraft", preset.equals("riichi_sanma") ? "sanma_majsoul" : preset);
+            case "riichi" -> {
+                if (preset.equals("riichi_washizu")) {
+                    JsonObject room = createRiichi("Minecraft", "majsoul");
+                    room.addProperty("sub_rule", "riichi/washizu");
+                    room.addProperty("washizu_red_opaque", true);
+                    yield room;
+                }
+                yield createRiichi("Minecraft", preset.equals("riichi_sanma") ? "sanma_majsoul" : preset);
+            }
             default -> createRegional("Minecraft", spec);
         };
     }

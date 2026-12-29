@@ -25,6 +25,7 @@ import cn.satori.mahjong.protocol.SichuanRobbedKong;
 import cn.satori.mahjong.protocol.TableWall;
 import cn.satori.mahjong.protocol.TileGeometry;
 import cn.satori.mahjong.protocol.VoiceCharacters;
+import cn.satori.mahjong.protocol.WashizuTiles;
 
 import com.google.gson.*;
 
@@ -51,7 +52,7 @@ final class PlayBoard {
     int viewer;
     private int playerCount = 4;
     private List<Integer> physicalChairs = List.of();
-    private boolean qingque, unlimited, withdrew;
+    private boolean qingque, unlimited, withdrew, washizu;
     private boolean endingUnlimited;
     private int unlimitedRevision = -1;
     private int hongqueVersion = -1, hongqueEvent = -1, hongqueResultRound = -1;
@@ -273,6 +274,7 @@ final class PlayBoard {
         lastDecisionSoundTick = -1;
         presentation.tenhouState(false, -1, List.of(), List.of());
         ended = false;
+        washizu = false;
         id = "";
         options = List.of();
         status = "";
@@ -300,11 +302,12 @@ final class PlayBoard {
     }
 
     static int normal(int t) {
-        return switch (t) {
+        int base = WashizuTiles.baseFace(t);
+        return switch (base) {
             case 105 -> 15;
             case 205 -> 25;
             case 305 -> 35;
-            default -> t;
+            default -> base;
         };
     }
 
@@ -315,6 +318,7 @@ final class PlayBoard {
     }
 
     static String label(int tile) {
+        tile = WashizuTiles.baseFace(tile);
         String rainbow = tile >= 1000 ? HongqueTiles.code(tile) : null;
         if (rainbow != null) return rainbow;
         if (tile >= 11 && tile <= 39)
@@ -1413,6 +1417,7 @@ final class PlayBoard {
         if (!incomingId.equals(id)) unlimitedRevision = -1;
         id = incomingId;
         qingque = roomRule.equals("qingque");
+        washizu = text(j, "sub_rule").equals("riichi/washizu");
         playerCount = text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
         var chairs = ints(j, "physical_chairs");
         physicalChairs = playerCount == 3 && chairs.size() == playerCount
@@ -1521,20 +1526,27 @@ final class PlayBoard {
         wall.restore(ProjectedWall.Replacement.forRule(channel, playerCount), wallSize(), replacements, initialCount);
     }
 
-    private static void remove(Seat s, int tile, boolean fromDraw) {
+    private void remove(Seat s, int tile, boolean fromDraw) {
         if (s.hand.isEmpty()) return;
-        if (fromDraw || s.hand.get(0) == 0) {
+        if (fromDraw || !washizu && s.hand.get(0) == 0) {
             s.removeHandTile(s.hand.size() - 1);
             return;
         }
         int exact = s.hand.indexOf(tile);
-        if (exact >= 0) s.removeHandTile(exact);
-        else
-            for (int i = 0; i < s.hand.size(); i++)
-                if (normal(s.hand.get(i)) == normal(tile)) {
-                    s.removeHandTile(i);
-                    break;
-                }
+        if (exact >= 0) {
+            s.removeHandTile(exact);
+            return;
+        }
+        for (int i = 0; i < s.hand.size(); i++)
+            if (normal(s.hand.get(i)) == normal(tile)) {
+                s.removeHandTile(i);
+                return;
+            }
+        if (washizu) {
+            // The opponent discarded a masked opaque tile: drop one unknown placeholder.
+            int masked = s.hand.indexOf(0);
+            if (masked >= 0) s.removeHandTile(masked);
+        }
     }
 
     private int discardSource(JsonObject action) {

@@ -182,7 +182,7 @@ public final class RiichiHeuristic {
     }
 
     private static boolean red(int t) {
-        return t == 105 || t == 205 || t == 305;
+        return cn.satori.mahjong.protocol.WashizuTiles.isRed(t);
     }
 
     private static int flush(List<Meld> melds, List<Integer> discards) {
@@ -264,7 +264,7 @@ public final class RiichiHeuristic {
     static boolean removeFace(List<Integer> list, int face) {
         // As with the platform, consume the ordinary five before its red copy.
         for (int i = 0; i < list.size(); i++)
-            if (list.get(i) == face) {
+            if (!red(list.get(i)) && HandShape.normal(list.get(i)) == face) {
                 list.remove(i);
                 return true;
             }

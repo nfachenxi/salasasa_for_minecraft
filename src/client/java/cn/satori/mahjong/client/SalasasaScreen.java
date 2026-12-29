@@ -436,6 +436,7 @@ final class SalasasaScreen extends CompatScreen {
     static String presetName(String preset) {
         if (preset.equals("qingque") || preset.equals("hongque")) return tr("salasasa.ranked." + preset);
         if (preset.equals("mleague")) return tr("salasasa.ui.riichi") + " · M.League";
+        if (preset.equals("riichi_washizu")) return tr("salasasa.rule.riichi.washizu");
         if (preset.equals("sichuan_doubles")) return tr("salasasa.social.rule.sichuan_doubles");
         if (preset.equals("sichuan_xueliu_exchange")) return tr("salasasa.rule.sichuan.xueliu_exchange");
         if (RuleCatalog.seatCountForPreset(preset) == 3)
@@ -656,6 +657,7 @@ final class SalasasaScreen extends CompatScreen {
             if (riichiAdvancedOpen) {
                 for (var raw : LobbyRules.riichiOptions()) {
                     var o = raw.getAsJsonObject();
+                    if (!RoomRuleSummary.showsOption(c.settings, str(o, "key", ""))) continue;
                     options.add(
                             new Option(
                                     c.settings.getAsJsonObject("detailed_config"),

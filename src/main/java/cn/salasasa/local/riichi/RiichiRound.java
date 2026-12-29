@@ -41,8 +41,9 @@ public final class RiichiRound {
                 || !flag(detail(config, "four_winds_abort"), "four_winds_abort", true)
                 || originalRivers.size() != 4
                 || originalRivers.stream().anyMatch(r -> r.size() != 1)) return false;
-        int t = originalRivers.getFirst().getFirst();
-        return t >= 41 && t <= 44 && originalRivers.stream().allMatch(r -> r.getFirst() == t);
+        int t = HandShape.normal(originalRivers.getFirst().getFirst());
+        return t >= 41 && t <= 44
+                && originalRivers.stream().allMatch(r -> HandShape.normal(r.getFirst()) == t);
     }
 
     public static boolean fourKans(int[] kongCounts, JsonObject config) {
@@ -124,6 +125,7 @@ public final class RiichiRound {
             JsonObject config) {
         JsonObject result = current.deepCopy();
         if (!flag(detail(config, "pao"), "pao", true)) return result;
+        tile = HandShape.normal(tile);
         JsonObject sample = new JsonObject();
         sample.add("melds", masks);
         var hand = new RiichiHand(sample);
