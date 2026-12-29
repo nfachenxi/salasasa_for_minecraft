@@ -34,11 +34,16 @@ public final class SettlementTimeline {
             last = step;
         }
         fanTotalNs = cumulative;
-        extraStepNs = durations.size() > count
-                ? stepFor(durations, count, gapNs)
-                : count == 0 ? baseStepNs : last;
+        extraStepNs = extraStepNs(durations, count, gapNs, last);
         summaryAtNs = fanTotalNs + extraStepNs;
         lastStepNs = extraStepNs;
+    }
+
+    private long extraStepNs(List<Double> durations, int count, long gapNs, long last) {
+        if (durations.size() <= count) return count == 0 ? baseStepNs : last;
+        long extra = 0L;
+        for (int i = count; i < durations.size(); i++) extra += stepFor(durations, i, gapNs);
+        return extra;
     }
 
     private long stepFor(List<Double> durations, int index, long gapNs) {
@@ -66,7 +71,8 @@ public final class SettlementTimeline {
 
     /** Time since popup when fan {@code index} starts fading in; index 0 is the first fan. */
     public long fanRevealAtNs(int index) {
-        return fanRevealAtNs[Math.clamp(index, 0, Math.max(0, fanRevealAtNs.length - 1))];
+        if (fanRevealAtNs.length == 0) return 0L;
+        return fanRevealAtNs[Math.clamp(index, 0, fanRevealAtNs.length - 1)];
     }
 
     public int visibleFans(long sincePopupNs) {

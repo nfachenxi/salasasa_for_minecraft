@@ -359,7 +359,7 @@ public final class TableScene {
         advance(now);
         if (queue.isEmpty()) return 0L;
         long priorEnd = queue.getLast().motion().endsAt();
-        if (priorEnd - now <= backlogLimitNs()) return priorEnd - now;
+        if (priorEnd - now <= backlogLimitNs()) return Math.max(0L, priorEnd - now);
         advance(priorEnd);
         firstDiscard = null;
         foldPendingAudio(now);

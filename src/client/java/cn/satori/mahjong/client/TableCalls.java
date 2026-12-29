@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.SatoriMahjong;
+import cn.satori.mahjong.protocol.SettlementVoicePlan;
 import cn.satori.mahjong.protocol.TableScene;
 import cn.satori.mahjong.protocol.VoiceCharacters;
 import cn.satori.mahjong.protocol.VoiceQueue;
@@ -18,7 +19,8 @@ final class TableCalls {
     private static final float CALL_VOLUME = 1.0f;
     private static final float TILE_VOLUME = 1.0f;
 
-    private record PendingSettlement(int actionTick, String character, List<String> yaku, String limit) {}
+    private record PendingSettlement(int actionTick, String character, List<String> yaku,
+                                    List<String> fanEvents, String limit) {}
 
     private TableScene scene;
     private long last = Long.MIN_VALUE;
@@ -35,7 +37,8 @@ final class TableCalls {
         if (scene != current) {
             scene = current;
             last = Long.MIN_VALUE;
-            seatVoices.clear();
+            stopSeatVoices();
+            resetSettlement();
         }
         long now = current.now();
         for (var sound : current.sounds(last, now)) {
@@ -45,7 +48,8 @@ final class TableCalls {
                 ResourceLocation chosen = resolveVoice(name, voiceAtSeat.apply(sound.actor()), characterVoices);
                 if (chosen != null) {
                     var voice = GuiCompat.playUiSound(chosen, 1.0f, CALL_VOLUME);
-                    seatVoices.put(sound.actor(), voice);
+                    var previous = seatVoices.put(sound.actor(), voice);
+                    if (previous != null) stopSound(previous);
                 }
             } else play(name, TILE_VOLUME);
         }
@@ -79,13 +83,15 @@ final class TableCalls {
         return event != null && event.getWeight() > 0;
     }
 
-    void announceSettlement(int actionTick, String character, List<String> yaku, String limit, boolean visible) {
+    void announceSettlement(int actionTick, String character, List<String> yaku, List<String> fanEvents, String limit,
+                            boolean visible) {
         if (actionTick >= 0 && actionTick <= lastSettlement) return;
         lastSettlement = actionTick;
         clearSettlement();
         pendingSettlement = new PendingSettlement(actionTick,
                 character == null ? VoiceCharacters.NONE : character,
                 yaku == null ? List.of() : List.copyOf(yaku),
+                fanEvents == null ? List.of() : List.copyOf(fanEvents),
                 limit == null ? "" : limit);
         settlementStarted = false;
         plannedDurations = planDurations(pendingSettlement);
@@ -102,12 +108,12 @@ final class TableCalls {
                 || !PlayPreferences.voiceYakuAnnouncer()) return List.of();
         durations = VoicePacks.durations();
         var result = new ArrayList<Double>();
-        for (var event : pending.yaku()) {
+        for (var event : SettlementVoicePlan.eventSlots(pending.fanEvents(), pending.yaku(), pending.limit())) {
+            if (event == null || event.isEmpty()) {
+                result.add(0.0);
+                continue;
+            }
             var id = VoiceCharacters.characterEvent(pending.character(), event);
-            result.add(hasAudio(id) ? durationOrDefault(id) : 0.0);
-        }
-        if (!pending.limit().isEmpty()) {
-            var id = VoiceCharacters.characterEvent(pending.character(), "gameend." + pending.limit());
             result.add(hasAudio(id) ? durationOrDefault(id) : 0.0);
         }
         return List.copyOf(result);
@@ -155,8 +161,16 @@ final class TableCalls {
 
     void leaveRound() {
         resetSettlement();
-        for (var voice : seatVoices.all()) Minecraft.getInstance().getSoundManager().stop(voice);
+        stopSeatVoices();
+    }
+
+    private void stopSeatVoices() {
+        for (var voice : seatVoices.all()) stopSound(voice);
         seatVoices.clear();
+    }
+
+    private static void stopSound(SoundInstance voice) {
+        if (voice != null) Minecraft.getInstance().getSoundManager().stop(voice);
     }
 
     private VoiceQueue.Playback playSettlementClip(ResourceLocation event) {

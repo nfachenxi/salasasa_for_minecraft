@@ -33,6 +33,9 @@ class OpeningDiceHudTest {
         assertEquals(5, first.total());
         assertFalse(first.totalReady());
         assertEquals(1f, first.alpha(), .0001f);
+        var rollingSecond = OpeningDiceHud.sample(rolls, TableDice.SECOND_ROLL_START + .1f);
+        assertTrue(rollingSecond.hasSecond());
+        assertFalse(rollingSecond.totalReady(), "Total waits until the second throw settles");
         var second = OpeningDiceHud.sample(rolls, 4.1f);
         assertTrue(second.visible());
         assertEquals(List.of(2, 3), second.first());
@@ -54,6 +57,7 @@ class OpeningDiceHudTest {
         var rolling = OpeningDiceHud.sample(rolls, TableDice.ROLL_START + .1f);
         assertTrue(rolling.visible());
         assertTrue(rolling.alpha() > .4f && rolling.alpha() < .6f);
+        assertFalse(rolling.totalReady(), "Total waits until the single throw settles");
         var settled = OpeningDiceHud.sample(rolls, TableDice.SINGLE_DEAL_START - .01f);
         assertTrue(settled.visible());
         assertEquals(1, settled.throwsCount());

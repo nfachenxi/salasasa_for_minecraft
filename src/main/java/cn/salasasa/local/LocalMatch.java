@@ -791,6 +791,8 @@ final class LocalMatch {
     }
 
     void ask(TablePlayer p, List<String> choices, JsonObject extra) {
+        long now = now();
+        long holdMs = openingHoldMillis(p, now);
         var ask =
                 obj(
                         "action_list",
@@ -804,7 +806,11 @@ final class LocalMatch {
                         "remaining_time",
                         p.bank,
                         "step_remaining",
-                        stepTime);
+                        stepTime + (holdMs + 999L) / 1000L,
+                        "remaining_time_ms",
+                        TimeUnit.SECONDS.toMillis(p.bank),
+                        "step_remaining_ms",
+                        TimeUnit.SECONDS.toMillis(stepTime) + holdMs);
         for (var e : extra.entrySet()) ask.add(e.getKey(), e.getValue());
         asks.put(p, ask);
         if (!hongque && wall != null) send(p, askPacket(p, ask));
@@ -934,6 +940,18 @@ final class LocalMatch {
     }
     long now() { return nanoTime.getAsLong(); }
 
+    /** Opening throws hold player clocks for GB and other rules too, not only riichi/bots. */
+    private boolean openingHoldApplies(TablePlayer p, long now) {
+        if (openingHoldUntil <= now) return false;
+        return !(untimed && humanSeat(p) && !p.hosted && !p.disconnected);
+    }
+
+    private long openingHoldMillis(TablePlayer p, long now) {
+        if (!openingHoldApplies(p, now)) return 0L;
+        long left = openingHoldUntil - now;
+        return left <= 0L ? 0L : (left + 999_999L) / 1_000_000L;
+    }
+
     void arm(TablePlayer p) {
         var old = alarms.remove(p);
         if (old != null) old.cancel(false);
@@ -950,7 +968,7 @@ final class LocalMatch {
         Long frozenNs = frozenClocks.remove(p);
         // Opening throws are an unskippable presentation hold: keep it off the player's clock
         // so neither humans nor bots are timed out or act before the deal finishes.
-        boolean openingHeld = openingHoldUntil > now && (riichi || p.bot >= 0);
+        boolean openingHeld = openingHoldApplies(p, now);
         long openingHoldNs = openingHeld ? openingHoldUntil - now : 0L;
         Long existing = deadlines.get(p);
         long deadline = frozenNs != null ? now + frozenNs

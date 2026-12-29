@@ -83,6 +83,11 @@ final class RoundResultPanel {
         return System.nanoTime() - createdAt >= delay();
     }
 
+    /** Voices and the first fan row begin once the popup scale/fade animation has finished. */
+    boolean isVoiceReady() {
+        return System.nanoTime() - createdAt >= delay() + popupNs();
+    }
+
     boolean needsWidgetRefresh() {
         if (!widgetsRevealed && isReadyToShow()) {
             widgetsRevealed = true;

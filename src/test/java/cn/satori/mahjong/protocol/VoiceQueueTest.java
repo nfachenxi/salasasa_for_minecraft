@@ -88,6 +88,40 @@ class VoiceQueueTest {
     }
 
     @Test
+    void cleanupStopsActiveTailAfterKnownDurationAdvances() {
+        var queue = new VoiceQueue();
+        var played = new ArrayList<ResourceLocation>();
+        var playback = new ArrayList<Playback>();
+        Function<ResourceLocation, VoiceQueue.Playback> play = event -> {
+            played.add(event);
+            var sound = new Playback();
+            sound.duration = .4;
+            playback.add(sound);
+            return sound;
+        };
+        queue.replace(List.of(YAKU, LIMIT));
+        queue.tick(0, play);
+        queue.tick(480 * MS, play);
+        assertEquals(List.of(YAKU, LIMIT), played);
+        assertTrue(playback.getFirst().active, "A known-duration clip is not cut early");
+        queue.clear();
+        assertTrue(playback.getFirst().stopped, "The retired tail must still be stopped on cleanup");
+        assertTrue(playback.getLast().stopped, "The current clip is stopped on cleanup");
+
+        played.clear();
+        playback.clear();
+        queue.replace(List.of(YAKU, LIMIT));
+        queue.tick(1_000 * MS, play);
+        queue.tick(1_480 * MS, play);
+        assertTrue(playback.getFirst().active);
+        queue.replace(List.of(OTHER));
+        assertTrue(playback.getFirst().stopped, "Replacement stops an active retired tail too");
+        assertTrue(playback.getLast().stopped, "Replacement stops the current clip");
+        queue.tick(2_000 * MS, play);
+        assertEquals(List.of(YAKU, LIMIT, OTHER), played);
+    }
+
+    @Test
     void activeClipCanOverrunAndReplacementOrLeavingStopsItAndDropsPendingClips() {
         var queue = new VoiceQueue();
         var played = new ArrayList<ResourceLocation>();

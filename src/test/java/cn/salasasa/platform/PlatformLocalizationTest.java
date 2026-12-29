@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -45,6 +46,36 @@ class PlatformLocalizationTest {
             if (!key.startsWith("salasasa.")) continue;
             assertEquals(zh.get(key).getAsString().split("%s", -1).length,
                     en.get(key).getAsString().split("%s", -1).length, key);
+        }
+    }
+
+    private JsonObject clientLocale(String language) throws Exception {
+        String name = "/assets/salasasa_for_minecraft/lang/" + language + ".json";
+        try (var in = getClass().getResourceAsStream(name)) {
+            assertNotNull(in, name);
+            return JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+    }
+
+    @Test void animationSpeedAndVoiceGapSettingsAlignAcrossThreeLanguages() throws Exception {
+        var tables = List.of(clientLocale("zh_cn"), clientLocale("en_us"), clientLocale("ja_jp"));
+        assertEquals(tables.get(0).keySet(), tables.get(1).keySet());
+        assertEquals(tables.get(0).keySet(), tables.get(2).keySet());
+        for (String key : List.of("salasasa.settings.animation_speed", "salasasa.settings.voice_gap_ms")) {
+            for (var table : tables) {
+                assertTrue(table.has(key), key);
+                assertFalse(table.get(key).getAsString().isBlank(), key);
+                assertTrue(table.get(key).getAsString().contains("%s"), key);
+            }
+            assertEquals(1, tables.stream()
+                    .map(table -> table.get(key).getAsString().split("%s", -1).length).distinct().count(), key);
+            for (var table : tables)
+                assertEquals(2, table.get(key).getAsString().split("%s", -1).length, key);
+        }
+        for (String key : tables.get(0).keySet()) {
+            if (!key.startsWith("salasasa.")) continue;
+            long placeholders = tables.get(0).get(key).getAsString().split("%s", -1).length;
+            for (var table : tables) assertEquals(placeholders, table.get(key).getAsString().split("%s", -1).length, key);
         }
     }
 }

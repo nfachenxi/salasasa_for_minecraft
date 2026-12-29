@@ -361,6 +361,9 @@ class RiichiTableFlowTest {
         assertEquals(3, num(result, "aka_count", -1));
         assertEquals(List.of("fan_drich", "fan_dora13"), result.getAsJsonArray("voice_yaku")
                 .asList().stream().map(com.google.gson.JsonElement::getAsString).toList());
+        assertEquals(List.of("fan_drich", "", "", "fan_dora13"),
+                result.getAsJsonArray("voice_yaku_fan")
+                        .asList().stream().map(com.google.gson.JsonElement::getAsString).toList());
         assertEquals("leijiyiman", str(result, "limit", ""));
         assertEquals(0, num(result, "yakuman_multiplier", -1));
     }

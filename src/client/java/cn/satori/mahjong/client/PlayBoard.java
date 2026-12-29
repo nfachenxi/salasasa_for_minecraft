@@ -680,10 +680,15 @@ final class PlayBoard {
                 if (!drawVoice.isEmpty() && !bool(j, "silent"))
                     cueVoice(events, viewer, drawVoice);
                 int speaker = number(j, "voice_winner", winner);
-                if (speaker >= 0 && speaker < playerCount)
+                if (speaker >= 0 && speaker < playerCount) {
+                    var voiceYaku = strings(j, "voice_yaku");
+                    var fanNames = strings(j, "hu_fan");
+                    var fanEvents = strings(j, "voice_yaku_fan");
+                    if (fanEvents.size() != fanNames.size())
+                        fanEvents = cn.satori.mahjong.protocol.VoiceYakuEvents.alignToFans(fanNames, voiceYaku);
                     calls.announceSettlement(number(j, "action_tick", -1), voiceCharacter(speaker),
-                            strings(j, "voice_yaku"), text(j, "limit"), false);
-                else calls.resetSettlement();
+                            voiceYaku, fanEvents, text(j, "limit"), false);
+                } else calls.resetSettlement();
             }
             int from = number(j, "ron_discarder_index", lastDiscardSeat);
             int winTile = number(j, "win_tile", number(j, "hepai_tile", 0));
@@ -3011,7 +3016,7 @@ final class PlayBoard {
     void tickTableAudio() {
         scene.setAnimationSpeed(PlayPreferences.animationSpeed());
         calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
-                this::voiceCharacter, roundResult != null && roundResult.isReadyToShow() && !roundResult.hidden);
+                this::voiceCharacter, roundResult != null && roundResult.isVoiceReady() && !roundResult.hidden);
     }
 
     void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {

@@ -58,7 +58,8 @@ final class SichuanBoard {
     }
 
     List<TableDice.Die> dice(int dealer, long now) {
-        return dice.isEmpty() ? List.of() : TableDice.sample(dealer, dice, 1.45f + (now - diceAt) / 1.0e9f);
+        return dice.isEmpty() ? List.of() : TableDice.sample(dealer, dice,
+                (now - diceAt) / 1.0e9f * PlayPreferences.animationSpeed());
     }
 
     private static List<Integer> sourcePositions(List<Integer> outgoing, List<Integer> hand,

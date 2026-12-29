@@ -153,7 +153,7 @@ final class TableTransition {
             if (origin == null) origin = next;
             if (!origin.equals(next)) changedTiles.add(next.key());
             if ((cue.type.equals("hu") || cue.type.equals("hora")) && origin.key().startsWith("river-"))
-                cue = new Cue(cue.type, cue.actor, cue.target, cue.start, .20f);
+                cue = new Cue(cue.type, cue.actor, cue.target, cue.start, .20f / speed);
             used.add(origin.key());
             float distance = Math.abs(origin.x() - next.x()) + Math.abs(origin.z() - next.z());
             boolean slidingRiver =
@@ -170,7 +170,7 @@ final class TableTransition {
             boolean liftInsert = insertDrawn && distance > rightmostGap
                     && origin.face() != 37 && next.face() != 37;
             if (handSurvivor && cue.type.equals("dahai"))
-                cue = new Cue("tidy", next.seat(), -1, cue.start + cue.duration, .26f);
+                cue = new Cue("tidy", next.seat(), -1, cue.start + cue.duration, .26f / speed);
             if (insertDrawn)
                 cue =
                         new Cue(
@@ -178,7 +178,7 @@ final class TableTransition {
                                 next.seat(),
                                 -1,
                                 cue.start,
-                                liftInsert ? .48f : .24f);
+                                (liftInsert ? .48f : .24f) / speed);
             end = Math.max(end, cue.start + cue.duration);
             boolean direct = cue.type.equals("tsumo") || cue.type.equals("dahai");
             paths.add(
@@ -186,7 +186,7 @@ final class TableTransition {
                             origin,
                             next,
                             cue.start,
-                            direct ? .120f : cue.duration,
+                            direct ? .120f / speed : cue.duration,
                             !direct
                                             && !handSurvivor
                                             && !slidingRiver
@@ -215,7 +215,7 @@ final class TableTransition {
                     && origin != null
                     && cue.target == tile.seat()
                     && Set.of("chi", "pon", "daiminkan").contains(cue.type))
-                return new Cue("compact_river", cue.target, -1, cue.start, .24f);
+                return new Cue("compact_river", cue.target, -1, cue.start, .24f / speed);
             if (tile.key().startsWith("wall")
                     && tile.face() >= 0
                     && (origin == null || origin.face() != tile.face())
@@ -223,7 +223,7 @@ final class TableTransition {
             if (cue.actor != tile.seat() && cue.actor != -1) continue;
             if (tile.key().startsWith("sichuan-win-") && cue.type.equals("sichuan_hu")
                     || tile.key().startsWith("flower-") && cue.type.equals("sichuan_flow_hu"))
-                return new Cue(cue.type, cue.actor, cue.target, cue.start, .20f);
+                return new Cue(cue.type, cue.actor, cue.target, cue.start, .20f / speed);
             if (tile.key().startsWith("river") && origin == null && cue.type.equals("dahai"))
                 return cue;
             if (tile.key().startsWith("flower") && origin == null && cue.type.equals("buhua"))
@@ -234,7 +234,7 @@ final class TableTransition {
             if (tile.key().startsWith("stick") && cue.type.startsWith("reach")) return cue;
             if (tile.key().startsWith("hand")
                     && (cue.type.equals("hora") || cue.type.equals("hu")))
-                return new Cue(cue.type, cue.actor, cue.target, cue.start, .55f);
+                return new Cue(cue.type, cue.actor, cue.target, cue.start, .55f / speed);
             if (tile.key().startsWith("hand")
                     && (origin == null ? cue.type.equals("tsumo") : !cue.type.startsWith("reach")))
                 return cue;
@@ -444,7 +444,7 @@ final class TableTransition {
         if (exchange != null) return exchange.sample(time, viewTransform);
         List<Tile> frame = new ArrayList<>();
         for (Path path : paths) frame.add(pose(path, time, viewTransform));
-        if (time < Math.min(.16f, duration / 2))
+        if (time < Math.min(.16f / speed, duration / 2))
             frame.addAll(removed.stream().map(viewTransform).toList());
         return List.copyOf(frame);
     }

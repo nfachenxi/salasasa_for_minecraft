@@ -63,6 +63,17 @@ class TableSceneTimingTest {
     }
 
     @Test
+    void prepareSettlementNeverReturnsANegativeTail() {
+        var scene = new TableScene();
+        long start = 10_000_000_000L;
+        scene.update(view(1), new JsonArray(), 0);
+        scene.append(view(2), events("[{\"type\":\"dahai\",\"actor\":0}]"), start);
+        long tail = scene.prepareSettlement(start + 5_000_000_000L);
+        assertEquals(0L, tail);
+        assertFalse(scene.animating(start + 5_000_000_000L));
+    }
+
+    @Test
     void prepareSettlementFoldsStaleAudioAndReturnsRealTailForRecentMotion() {
         var scene = new TableScene();
         long now = 5_000_000_000L;
@@ -95,9 +106,9 @@ class TableSceneTimingTest {
         scene.setAnimationSpeed(2f);
         scene.update(view(1), new JsonArray(), 0);
         scene.append(view(2), events("[{\"type\":\"dahai\",\"actor\":0}]"), start);
-        // .144s discard + .26s tidy hand reflow, both halved at 2x speed.
-        assertTrue(scene.animating(start + 331_000_000L));
-        assertFalse(scene.animating(start + 333_000_000L));
-        assertEquals(TableScene.layout(view(2)), scene.sample(start + 333_000_000L));
+        // .144s discard + .26s tidy hand reflow, both halved at 2x speed -> 202ms total.
+        assertTrue(scene.animating(start + 201_000_000L));
+        assertFalse(scene.animating(start + 203_000_000L));
+        assertEquals(TableScene.layout(view(2)), scene.sample(start + 203_000_000L));
     }
 }

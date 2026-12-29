@@ -10,12 +10,12 @@ public final class OpeningDiceHud {
             int total,
             int throwsCount,
             float alpha,
-            boolean visible) {
+            boolean visible,
+            boolean totalReady) {
         public boolean hasSecond() { return !second.isEmpty(); }
-        public boolean totalReady() { return throwsCount == 1 || !second.isEmpty(); }
     }
 
-    public static final State HIDDEN = new State(List.of(), List.of(), 0, 0, 0f, false);
+    public static final State HIDDEN = new State(List.of(), List.of(), 0, 0, 0f, false, false);
 
     private static final float FADE_IN = .20f;
 
@@ -42,13 +42,15 @@ public final class OpeningDiceHud {
         if (alpha <= .001f) return HIDDEN;
         var first = List.copyOf(rolls.getFirst());
         if (throwsCount == 1) {
-            return new State(first, List.of(), sum(first), 1, alpha, true);
+            return new State(first, List.of(), sum(first), 1, alpha, true,
+                    time >= TableDice.FIRST_ROLL_SETTLE);
         }
         if (time < TableDice.SECOND_ROLL_START) {
-            return new State(first, List.of(), sum(first), 2, alpha, true);
+            return new State(first, List.of(), sum(first), 2, alpha, true, false);
         }
         var second = List.copyOf(rolls.get(1));
-        return new State(first, second, sum(first) + sum(second), 2, alpha, true);
+        return new State(first, second, sum(first) + sum(second), 2, alpha, true,
+                time >= TableDice.SECOND_ROLL_SETTLE);
     }
 
     private static int sum(List<Integer> values) {

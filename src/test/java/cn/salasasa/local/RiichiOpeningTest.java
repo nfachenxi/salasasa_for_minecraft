@@ -1,6 +1,8 @@
 package cn.salasasa.local;
 
+import static cn.salasasa.local.Wire.num;
 import static cn.salasasa.local.Wire.obj;
+import static cn.salasasa.local.Wire.str;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.satori.mahjong.protocol.*;
@@ -276,6 +278,35 @@ class RiichiOpeningTest {
         clock.advance(clock.now + TimeUnit.MILLISECONDS.toNanos(hold) - 1);
         assertSame(ask, human.asks.get(dealer));
         assertTrue(human.seats.getFirst().consecutiveTimeouts == 0);
+    }
+
+    @Test
+    void gbHumanOpeningHoldDefersDeadlineAndReportsTheDeferredAskTime() throws Exception {
+        var players = new LinkedHashMap<UUID, String>();
+        for (int i = 0; i < 4; i++) players.put(new UUID(0, i), "玩家" + i);
+        var game = new LocalMatch(clock, events::add, "beginner", players, Map.of(),
+                obj("random_seed", "12345"), () -> clock.now, true);
+        game.start();
+        long hold = TableDice.openingMillis(0);
+        assertTrue(hold > 0);
+        var player = game.asks.keySet().stream().filter(p -> p.bot < 0).findFirst().orElseThrow();
+        long base = Math.max(300L, (player.bank + game.stepTime) * 1000L);
+        assertEquals(hold + base, TimeUnit.NANOSECONDS.toMillis(game.deadlines.get(player) - clock.now));
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(hold + base),
+                game.alarms.get(player).getDelay(TimeUnit.NANOSECONDS));
+        var packet = events.stream()
+                .filter(e -> e.has("packet") && player.id.toString().equals(str(e, "player", "")))
+                .map(e -> e.getAsJsonObject("packet"))
+                .filter(p -> p.has("ask_hand_action_info") || p.has("ask_other_action_info"))
+                .reduce((first, second) -> second)
+                .orElseThrow();
+        var ask = packet.has("ask_hand_action_info")
+                ? packet.getAsJsonObject("ask_hand_action_info")
+                : packet.getAsJsonObject("ask_other_action_info");
+        long reported = num(ask, "remaining_time_ms", -1) + num(ask, "step_remaining_ms", -1);
+        assertEquals(hold + base, reported, "Initial ask must not spend the bank during the dice hold");
+        clock.advance(clock.now + TimeUnit.MILLISECONDS.toNanos(hold + 1_000L));
+        assertEquals(base - 1_000L, TimeUnit.NANOSECONDS.toMillis(game.deadlines.get(player) - clock.now));
     }
 
     @Test

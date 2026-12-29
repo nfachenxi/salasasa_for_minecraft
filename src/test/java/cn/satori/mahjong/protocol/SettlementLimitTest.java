@@ -87,6 +87,22 @@ class SettlementLimitTest {
     }
 
     @Test
+    void kazoeLimitFallbackTokensStayCompatibleWithScoringOptions() {
+        // kazoe_limit=sanbaiman scoring emits the sanbeiman token; packet parser must keep it as sanbaiman.
+        assertValue(SettlementLimit.resolve("riichi", packetWith("limit", "sanbeiman")),
+                SettlementLimit.Rank.SANBAIMAN, 1);
+        var legacy = packet();
+        legacy.addProperty("han", 13);
+        legacy.addProperty("fu", 30);
+        assertValue(SettlementLimit.resolve("riichi", legacy), SettlementLimit.Rank.KAZOE_YAKUMAN, 1);
+        assertTrue(SettlementLimit.triggersWinGong(SettlementLimit.resolve("riichi", legacy)));
+        var oldCounted = packet();
+        oldCounted.addProperty("han", 13);
+        oldCounted.addProperty("fu", 20);
+        assertValue(SettlementLimit.resolve("riichi", oldCounted), SettlementLimit.Rank.KAZOE_YAKUMAN, 1);
+    }
+
+    @Test
     void oldPacketWithoutLimitFallsBackToHanAndFu() {
         assertLimit(5, 20, SettlementLimit.Rank.MANGAN, 1);
         assertLimit(6, 20, SettlementLimit.Rank.HANEMAN, 1);

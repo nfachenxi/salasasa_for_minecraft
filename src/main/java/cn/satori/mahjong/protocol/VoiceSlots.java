@@ -14,12 +14,13 @@ public final class VoiceSlots<T> {
         return actor >= 0 && actor < SEATS ? actor : SEATS;
     }
 
-    public void put(int actor, T voice) {
-        if (voice == null) {
-            slots[slot(actor)] = null;
-            return;
-        }
-        slots[slot(actor)] = voice;
+    /** Stores a seat voice and returns the previous one so callers can stop it explicitly. */
+    public T put(int actor, T voice) {
+        int index = slot(actor);
+        @SuppressWarnings("unchecked")
+        T previous = (T) slots[index];
+        slots[index] = voice;
+        return previous;
     }
 
     @SuppressWarnings("unchecked")

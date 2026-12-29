@@ -164,6 +164,7 @@ final class RiichiTableFlow {
             totalDora += count;
         }
         result.add("voice_yaku", RiichiVoiceYaku.events(names, totalDora));
+        result.add("voice_yaku_fan", RiichiVoiceYaku.aligned(names, totalDora));
         if (evaluation.has("daiminkan_pao_liable")) {
             result.add("pao_liable_player_index", evaluation.get("daiminkan_pao_liable"));
             result.addProperty("pao_type", "大明杠岭上包付");
