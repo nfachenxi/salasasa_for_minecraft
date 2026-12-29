@@ -187,8 +187,9 @@ final class LocalMatch {
         washizuStartingScore = num(config, "starting_score", 25000);
         if (washizu) {
             for (var key : List.of(LobbyRules.WASHIZU_BLOOD_RULES, LobbyRules.WASHIZU_BLOOD_LIMIT,
-                    LobbyRules.WASHIZU_TRANSPARENT_COUNT))
+                    LobbyRules.WASHIZU_TRANSPARENCY_MODE))
                 this.options.add(key, config.get(key).deepCopy());
+            this.options.remove(LobbyRules.WASHIZU_TRANSPARENT_COUNT);
         }
         detail = riichi ? config.getAsJsonObject("detailed_config") : config;
         policy = new RiichiMatchPolicy(config);
@@ -2620,12 +2621,24 @@ final class LocalMatch {
     private void checkpointMultipleWins(List<TablePlayer> confirmed, int tile, int from) {
         if (confirmed.size() < 2 || phase != Phase.READY) return;
         int[] unpaid = new int[playerCount];
+        var settledWinners = new ArrayList<Integer>();
+        settledWinners.add(seats.indexOf(confirmed.getFirst()));
+        RiichiTableFlow.Chombo chombo = null;
         for (var winner : confirmed.subList(1, confirmed.size())) {
             var evaluation = LocalScoring.score(rule, context(winner, tile, false));
-            int[] delta = stagedPayments(seats.indexOf(winner), from, evaluation, false);
+            if (riichi && !flag(evaluation, "legal", false)) {
+                if (flag(config, "open_cuohe", false) && flag(evaluation, "win", false)) {
+                    chombo = riichiFlow.chombo(winner);
+                    for (int i = 0; i < playerCount; i++) unpaid[i] += chombo.changes()[i];
+                }
+                break;
+            }
+            int seat = seats.indexOf(winner);
+            int[] delta = stagedPayments(seat, from, evaluation, false);
             for (int i = 0; i < playerCount; i++) unpaid[i] += delta[i];
+            settledWinners.add(seat);
         }
-        publish(RoundCheckpoint.confirmed(this, confirmed.stream().map(seats::indexOf).toList(), unpaid));
+        publish(RoundCheckpoint.confirmed(this, settledWinners, unpaid, chombo));
     }
 
     void win(List<TablePlayer> winners, int tile, int from) {
@@ -2894,7 +2907,7 @@ final class LocalMatch {
             data.addProperty("silent", true);
         data.addProperty("action_tick", ++tick);
         data.add("player_to_score", bySeat(p -> p.score));
-        if (washizuBloodRules && !riichiFlow.hasPendingWinner()) riichiFlow.settleBlood(data);
+        if (washizuBloodRules) riichiFlow.settleBlood(data);
         if (!riichi && data.has("score_changes")) {
             var changes = data.getAsJsonObject("score_changes");
             var original = new JsonObject();
@@ -3371,6 +3384,7 @@ final class LocalMatch {
         if (riichi) riichiFlow.settleConfirmedWins();
         if (shanghaiFlow != null) while (shanghaiFlow.presentNextWinner()) { /* Apply confirmed payments. */ }
         if (sichuan) settleDeferred(true);
+        boolean bloodEnded = riichiFlow.bloodLimitReached();
         var standings = new JsonObject();
         List<TablePlayer> entry =
                 seats.stream().sorted(Comparator.comparingInt(s -> s.original)).toList();
@@ -3386,6 +3400,7 @@ final class LocalMatch {
             pts = fin.getAsJsonArray("points");
             for (int i = 0; i < playerCount; i++)
                 entry.get(i).score = fin.getAsJsonArray("scores").get(i).getAsInt();
+            if (washizuBloodRules) for (var p : entry) p.settleFinalBlood(washizuStartingScore);
         }
         var sorted =
                 entry.stream()
@@ -3425,7 +3440,8 @@ final class LocalMatch {
             standings.add("" + seats.indexOf(p), row);
         }
         var info = obj("player_final_data", standings);
-        if (riichiFlow.bloodLimitReached()) info.addProperty("match_end_reason", "washizu_blood_limit");
+        if (bloodEnded) info.addProperty("match_end_reason", "washizu_blood_limit");
+        if (washizuBloodRules) output.accept(obj("event", "worldView", "casual", casual, "packet", publicSnapshot()));
         if (!competitiveWashizu) info.addProperty("master_seed", seed.toString());
         broadcast(packet("game_end", "game_end_info", info));
         publish(null);

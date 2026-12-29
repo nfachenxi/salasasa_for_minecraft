@@ -77,7 +77,8 @@ public record RoundCheckpoint(
                 game.wuhanFlow == null ? -1 : game.wuhanFlow.previousGold, game.withdrawalRevision, result, game.wall.openingDice);
     }
 
-    static RoundCheckpoint confirmed(LocalMatch game, List<Integer> winners, int[] unpaid) {
+    static RoundCheckpoint confirmed(LocalMatch game, List<Integer> winners, int[] unpaid,
+                                     RiichiTableFlow.Chombo chombo) {
         var seats = new ArrayList<Seat>();
         for (int i = 0; i < game.playerCount; i++) {
             var p = game.seats.get(i);
@@ -87,13 +88,17 @@ public record RoundCheckpoint(
             history.add(score - p.baseScore);
             rounds.add(game.round);
             Integer blood = game.washizuBloodRules ? TablePlayer.bloodLoss(game.washizuStartingScore, score) : null;
+            int penalty = game.riichiFlow.resultPenalty(p);
+            if (chombo != null && chombo.seat() == i) penalty += chombo.matchPenalty();
             seats.add(new Seat(p.id, p.uid, p.name, p.bot, p.original, score, p.bank, history, rounds,
-                    game.riichiFlow.resultPenalty(p), game.withdrawn.contains(p), blood,
-                    blood == null ? null : p.bloodLimitCc, blood == null ? 0 : blood - p.bloodCc));
+                    penalty, game.withdrawn.contains(p), blood, blood == null ? null : p.bloodLimitCc,
+                    blood == null ? 0 : p.roundBloodDelta(game.washizuStartingScore, score)));
         }
-        var result = new Settlement("win", game.firstNextDealer, winners.getLast(), winners, game.tenpai);
+        int remainingSticks = game.sticks - (chombo == null ? 0 : chombo.refunded());
+        var result = new Settlement(chombo == null ? "win" : "cuohe", game.firstNextDealer,
+                winners.isEmpty() ? game.lastWinner : winners.getLast(), winners, game.tenpai);
         return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
-                game.dealer, game.honba, game.sticks, game.tick, seats, game.teamRoundDifferences,
+                game.dealer, game.honba, remainingSticks, game.tick, seats, game.teamRoundDifferences,
                 -1, game.withdrawalRevision, result, game.wall.openingDice);
     }
 
@@ -125,9 +130,8 @@ public record RoundCheckpoint(
             p.bank = seat.bank;
             if (game.washizuBloodRules) {
                 p.bloodLimitCc = game.washizuBloodLimit;
-                p.bloodCc = seat.bloodCc == null ? TablePlayer.bloodLoss(game.washizuStartingScore, seat.score)
-                        : Math.max(0, seat.bloodCc);
-                p.bloodDeltaCc = seat.bloodDeltaCc;
+                p.bloodCc = TablePlayer.bloodLoss(game.washizuStartingScore, seat.score);
+                p.bloodDeltaCc = seat.bloodDeltaCc + (seat.bloodCc == null ? 0 : p.bloodCc - seat.bloodCc);
             }
             p.history.addAll(seat.history);
             p.rounds.addAll(seat.rounds);

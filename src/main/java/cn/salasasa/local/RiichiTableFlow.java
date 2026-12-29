@@ -182,15 +182,27 @@ final class RiichiTableFlow {
         }
     }
 
-    void wrongWin(TablePlayer player, boolean self, int winTile) {
+    record Chombo(int seat, int[] changes, int refunded, int matchPenalty) {}
+
+    Chombo chombo(TablePlayer player) {
         boolean[] paid = new boolean[game.playerCount];
-        for (int i = 0; i < game.playerCount; i++) paid[i] = game.seats.get(i).riichi;
-        int i = game.seats.indexOf(player);
-        var penalty = RiichiRound.chombo(i, 0, paid, game.config);
+        // Once a ron panel has paid the pot, those deposits cannot also be refunded.
+        if (game.roundWinners.isEmpty())
+            for (int i = 0; i < game.playerCount; i++) paid[i] = game.seats.get(i).riichi;
+        int seat = game.seats.indexOf(player);
+        var penalty = RiichiRound.chombo(seat, 0, paid, game.config);
         int[] delta = ints(penalty.getAsJsonArray("changes")).stream().mapToInt(v -> v).toArray();
+        return new Chombo(seat, delta, num(penalty, "refunded", 0), num(penalty, "resultPenalty", 0));
+    }
+
+    void wrongWin(TablePlayer player, boolean self, int winTile) {
+        var penalty = chombo(player);
+        int i = penalty.seat();
+        int[] delta = penalty.changes();
         game.adjust(delta);
-        game.sticks -= num(penalty, "refunded", 0);
-        endPenalties.merge(player, num(penalty, "resultPenalty", 0), Integer::sum);
+        game.sticks -= penalty.refunded();
+        endPenalties.merge(player, penalty.matchPenalty(), Integer::sum);
+        multiple = List.of();
         game.result(
                 obj(
                         "hu_class",
@@ -218,7 +230,6 @@ final class RiichiTableFlow {
                         "score_changes",
                         originalDeltas(delta)),
                 null);
-        multiple = List.of();
         game.declaring = game.rob = false;
         game.finishRound("cuohe");
     }
@@ -292,7 +303,8 @@ final class RiichiTableFlow {
         result.addProperty("blood_limit_cc", game.washizuBloodLimit);
         result.add("blood_cc", game.bySeat(p -> p.bloodCc));
         result.add("blood_delta_cc", game.bySeat(p -> p.bloodDeltaCc));
-        if (bloodLimitReached()) result.addProperty("match_end_reason", "washizu_blood_limit");
+        if (!hasPendingWinner() && bloodLimitReached())
+            result.addProperty("match_end_reason", "washizu_blood_limit");
     }
 
     boolean bloodLimitReached() {

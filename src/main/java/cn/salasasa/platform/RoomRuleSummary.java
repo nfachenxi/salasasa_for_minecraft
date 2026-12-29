@@ -18,7 +18,7 @@ public final class RoomRuleSummary {
             "joker_multi_wait", "no_joker_bonus", "black_flower_progressive",
             "blood_battle", "open_cuohe", "cuohe_type", "tactical_call", "tactical_grace_seconds", "real_time",
             "claim_protection", "hepai_limit", "starting_score", "red_dora", "allow_kuikae", "open_xiru",
-            "open_tobi", "hepai_way", LobbyRules.WASHIZU_TRANSPARENT_COUNT, "washizu_red_opaque",
+            "open_tobi", "hepai_way", LobbyRules.WASHIZU_TRANSPARENCY_MODE, "washizu_red_opaque",
             LobbyRules.WASHIZU_BLOOD_RULES, LobbyRules.WASHIZU_BLOOD_LIMIT, "count_tips", "pointer_tips", "dora_tips",
             "has_password", "tourist_limit", "allow_spectator", "bot_speed");
     private static final Set<String> COMMON_EDITOR_FIELDS = Set.of(
@@ -138,7 +138,7 @@ public final class RoomRuleSummary {
                 case "double" -> "庄家翻倍";
                 default -> "不带庄";
             };
-            case LobbyRules.WASHIZU_TRANSPARENT_COUNT -> switch (v) {
+            case LobbyRules.WASHIZU_TRANSPARENCY_MODE -> switch (v) {
                 case "2" -> "2透2实";
                 case "4" -> "全透明";
                 default -> "3透1实";
@@ -212,7 +212,7 @@ public final class RoomRuleSummary {
             case "washizu_red_opaque" -> "赤五固定为实体牌";
             case LobbyRules.WASHIZU_BLOOD_RULES -> "抽血计分";
             case LobbyRules.WASHIZU_BLOOD_LIMIT -> "抽血上限";
-            case LobbyRules.WASHIZU_TRANSPARENT_COUNT -> "透明牌比例";
+            case LobbyRules.WASHIZU_TRANSPARENCY_MODE -> "透明牌比例";
             case "dora_tips" -> "宝牌提示";
             case "bot_speed" -> "机器人速度";
             default -> key;

@@ -73,10 +73,19 @@ final class TablePlayer {
         return (int) Math.max(0L, ((long) startingScore - currentScore) / 10);
     }
 
+    int roundBloodDelta(int startingScore, int settledScore) {
+        return bloodLoss(startingScore, settledScore) - bloodLoss(startingScore, baseScore);
+    }
+
     void settleBlood(int startingScore) {
-        int current = bloodLoss(startingScore, score);
-        bloodDeltaCc = current - bloodCc;
-        bloodCc = current;
+        bloodCc = bloodLoss(startingScore, score);
+        bloodDeltaCc = roundBloodDelta(startingScore, score);
+    }
+
+    void settleFinalBlood(int startingScore) {
+        int finalBlood = bloodLoss(startingScore, score);
+        bloodDeltaCc += finalBlood - bloodCc;
+        bloodCc = finalBlood;
     }
 
     void addBloodView(JsonObject row) {

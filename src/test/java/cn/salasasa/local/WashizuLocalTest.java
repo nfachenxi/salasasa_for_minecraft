@@ -670,7 +670,7 @@ class WashizuLocalTest {
         for (int clear : List.of(3, 2, 4)) {
             for (boolean red : List.of(false, true)) {
                 for (boolean redOpaque : List.of(false, true)) {
-                    var game = dealt("riichi_washizu", obj("washizu_transparent_count", clear,
+                    var game = dealt("riichi_washizu", obj("washizu_transparency_mode", clear,
                             "red_dora", red, "washizu_red_opaque", redOpaque));
                     var tiles = allTiles(game);
                     assertEquals(136, tiles.size());
@@ -688,6 +688,7 @@ class WashizuLocalTest {
                     var owner = game.seats.getFirst();
                     var info = game.snapshot(owner).getAsJsonObject("game_info");
                     assertFalse(info.has("wallSeed"));
+                    assertEquals(clear, info.get("washizu_transparency_mode").getAsInt());
                     var rival = game.seats.get(1);
                     var rivalView = info.getAsJsonArray("players_info").get(1).getAsJsonObject();
                     assertEquals(WashizuTiles.publicHand(rival.hand, rival.drawn),
@@ -737,8 +738,8 @@ class WashizuLocalTest {
         assertEquals(2000, restoredPayer.bloodDeltaCc);
         var info = restored.snapshot(restoredPayer).getAsJsonObject("game_info");
         assertEquals(2000, info.getAsJsonArray("players_info").get(0).getAsJsonObject().get("blood_cc").getAsInt());
-        assertEquals(2, restored.options.get("washizu_transparent_count").getAsInt());
-        for (var key : List.of("washizu_blood_rules", "washizu_blood_limit_cc", "washizu_transparent_count"))
+        assertEquals(2, restored.options.get("washizu_transparency_mode").getAsInt());
+        for (var key : List.of("washizu_blood_rules", "washizu_blood_limit_cc", "washizu_transparency_mode"))
             tree.getAsJsonObject("options").remove(key);
         for (var seat : tree.getAsJsonArray("seats")) {
             for (var key : List.of("blood_cc", "blood_limit_cc", "blood_delta_cc"))
@@ -747,7 +748,7 @@ class WashizuLocalTest {
         var legacy = LocalMatch.restore(loop, packets::add, gson.fromJson(tree, RoundCheckpoint.class),
                 () -> loop.now, false);
         assertEquals(2000, legacy.seats.getFirst().bloodCc);
-        assertEquals(3, legacy.options.get("washizu_transparent_count").getAsInt());
+        assertEquals(3, legacy.options.get("washizu_transparency_mode").getAsInt());
         assertEquals(2000, legacy.washizuBloodLimit);
 
         game.nextRound();

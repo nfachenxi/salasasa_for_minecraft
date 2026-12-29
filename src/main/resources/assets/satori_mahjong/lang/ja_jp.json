@@ -1149,7 +1149,7 @@
   "salasasa.rule.riichi.washizu_doubles": "鷲巣麻雀（ダブルス）",
   "salasasa.rule.washizu_blood_rules": "採血ルール",
   "salasasa.rule.washizu_blood_limit_cc": "採血上限",
-  "salasasa.rule.washizu_transparent_count": "透明牌の割合",
+  "salasasa.rule.washizu_transparency_mode": "透明牌の割合",
   "salasasa.washizu.transparency.3": "透明3・実体1",
   "salasasa.washizu.transparency.2": "透明2・実体2",
   "salasasa.washizu.transparency.4": "すべて透明",

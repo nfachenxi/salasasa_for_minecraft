@@ -108,6 +108,7 @@ public final class LobbyRules {
 
     public static final String WASHIZU_BLOOD_RULES = "washizu_blood_rules";
     public static final String WASHIZU_BLOOD_LIMIT = "washizu_blood_limit_cc";
+    public static final String WASHIZU_TRANSPARENCY_MODE = "washizu_transparency_mode";
     public static final String WASHIZU_TRANSPARENT_COUNT = "washizu_transparent_count";
     public static final List<Integer> WASHIZU_BLOOD_LIMITS = List.of(1500, 2000, 2500, 3000);
     public static final List<Integer> WASHIZU_TRANSPARENT_COUNTS = List.of(3, 2, 4);
@@ -124,6 +125,15 @@ public final class LobbyRules {
     }
 
     public static int washizuTransparentCount(JsonObject room) {
+        var mode = room.get(WASHIZU_TRANSPARENCY_MODE);
+        if (mode != null && mode.isJsonPrimitive()) {
+            return switch (mode.getAsString()) {
+                case "3", "three_transparent" -> 3;
+                case "2", "two_transparent" -> 2;
+                case "4", "all_transparent" -> 4;
+                default -> washizuChoice(mode, WASHIZU_TRANSPARENT_COUNTS, 3);
+            };
+        }
         return washizuChoice(room.get(WASHIZU_TRANSPARENT_COUNT), WASHIZU_TRANSPARENT_COUNTS, 3);
     }
 
@@ -140,7 +150,8 @@ public final class LobbyRules {
     private static void applyWashizuOptions(JsonObject target, JsonObject source) {
         target.addProperty(WASHIZU_BLOOD_RULES, washizuBloodRules(source));
         target.addProperty(WASHIZU_BLOOD_LIMIT, washizuBloodLimit(source));
-        target.addProperty(WASHIZU_TRANSPARENT_COUNT, washizuTransparentCount(source));
+        target.addProperty(WASHIZU_TRANSPARENCY_MODE, washizuTransparentCount(source));
+        target.remove(WASHIZU_TRANSPARENT_COUNT);
     }
 
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
@@ -295,6 +306,8 @@ public final class LobbyRules {
                 room.add(key, entry.getValue().deepCopy());
             }
         }
+        if (room.has(WASHIZU_TRANSPARENCY_MODE))
+            room.addProperty(WASHIZU_TRANSPARENCY_MODE, washizuTransparentCount(options));
         return effectiveRoom(room);
     }
 

@@ -77,7 +77,7 @@ class LocalRoomSettingsTest {
         var edited = LocalRoomSettings.read("riichi_washizu", form);
         assertFalse(edited.get("washizu_blood_rules").getAsBoolean());
         assertEquals(3000, edited.get("washizu_blood_limit_cc").getAsInt());
-        assertEquals(2, edited.get("washizu_transparent_count").getAsInt());
+        assertEquals(2, edited.get("washizu_transparency_mode").getAsInt());
         assertTrue(TableRoomLabel.describe("riichi_washizu", edited, false).contains("2透2实"));
         assertFalse(TableRoomLabel.describe("riichi_washizu", edited, false).contains("抽血上限"));
         assertFalse(LocalRoomSettings.read("majsoul", form).has("washizu_blood_rules"));
@@ -86,7 +86,19 @@ class LocalRoomSettingsTest {
         form.addProperty("washizu_transparent_count", 2.5);
         var safe = LocalRoomSettings.read("riichi_washizu", form);
         assertEquals(2000, safe.get("washizu_blood_limit_cc").getAsInt());
-        assertEquals(3, safe.get("washizu_transparent_count").getAsInt());
+        assertEquals(3, safe.get("washizu_transparency_mode").getAsInt());
+
+        for (var mode : List.of("two_transparent", "all_transparent")) {
+            form.addProperty("washizu_transparency_mode", mode);
+            var editedMode = LocalRoomSettings.read("riichi_washizu", form);
+            int expected = mode.equals("two_transparent") ? 2 : 4;
+            assertEquals(expected, editedMode.get("washizu_transparency_mode").getAsInt());
+            assertFalse(editedMode.has("washizu_transparent_count"));
+            assertEquals(expected, LocalRoomSettings.visibleOptions("riichi_washizu", editedMode)
+                    .get("washizu_transparency_mode").getAsInt());
+            assertTrue(TableRoomLabel.describe("riichi_washizu", editedMode, false)
+                    .contains(expected == 2 ? "2透2实" : "全透明"));
+        }
     }
 
     @Test void invalidSettingsAreRejectedBeforeCreatingARoom() {

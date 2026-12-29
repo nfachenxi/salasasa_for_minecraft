@@ -1149,7 +1149,7 @@
   "salasasa.rule.riichi.washizu_doubles": "鹫巢麻将（双打）",
   "salasasa.rule.washizu_blood_rules": "抽血计分",
   "salasasa.rule.washizu_blood_limit_cc": "抽血上限",
-  "salasasa.rule.washizu_transparent_count": "透明牌比例",
+  "salasasa.rule.washizu_transparency_mode": "透明牌比例",
   "salasasa.washizu.transparency.3": "3透1实",
   "salasasa.washizu.transparency.2": "2透2实",
   "salasasa.washizu.transparency.4": "全透明",

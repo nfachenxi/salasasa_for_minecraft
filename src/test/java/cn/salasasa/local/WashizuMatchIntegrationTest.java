@@ -39,6 +39,10 @@ class WashizuMatchIntegrationTest {
     }
 
     private LocalMatch create(boolean redOpaque, Map<UUID, Integer> bots, int rounds) {
+        return create(redOpaque, bots, rounds, new JsonObject());
+    }
+
+    private LocalMatch create(boolean redOpaque, Map<UUID, Integer> bots, int rounds, JsonObject overrides) {
         events.clear();
         checkpoints.clear();
         var people = new LinkedHashMap<UUID, String>();
@@ -54,6 +58,7 @@ class WashizuMatchIntegrationTest {
                         "local_mode", "competitive",
                         "open_tobi", false,
                         "open_xiru", false);
+        overrides.entrySet().forEach(entry -> options.add(entry.getKey(), entry.getValue()));
         // Reuse a server checkpoint for deterministic rule scenarios. The competitive creation
         // path, exercised separately below, never accepts a configured wall seed.
         var practiceOptions = options.deepCopy();
@@ -1027,6 +1032,135 @@ class WashizuMatchIntegrationTest {
         assertTrue(game.riichiFlow.bloodLimitReached());
         game.nextRound();
         assertEquals(LocalMatch.Phase.FINISHED, game.phase);
+    }
+
+    @Test
+    void multiRonChomboPaysAndSavesTheSameBloodBeforeEndingTheMatch() {
+        var game = create(true, Map.of(), 1, obj("open_cuohe", true, "hepai_way", "multi_ron",
+                "detailed_config", obj("open_tanyao", false, "chombo_penalty", "fixed_9000")));
+        var source = game.seats.get(0);
+        var winner = game.seats.get(1);
+        var offender = game.seats.get(2);
+        var deposited = game.seats.get(3);
+        var hands = new LinkedHashMap<TablePlayer, List<Want>>();
+        hands.put(source, List.of(any(38)));
+        hands.put(winner, waitingRiichiHand());
+        hands.put(offender, List.of(any(12), any(13), any(14), any(22), any(23), any(24),
+                any(33), any(34), any(35), any(36), any(37), any(16), any(16)));
+        game.clearWindow();
+        arrangeHands(game, hands, 0);
+        offender.melds.add(openPungOrChow(offender, 12, 13, 14));
+        game.called = true;
+        game.adjust(new int[] {14500, 0, -14500, -1000});
+        deposited.riichi = true;
+        game.sticks = 1;
+        game.handWindow();
+        cutFace(game, source, 38);
+        for (var p : List.copyOf(game.asks.keySet()))
+            sendAction(game, p, p == winner ? "hu_first" : p == offender ? "hu_second" : "pass", 0);
+
+        assertEquals(LocalMatch.Phase.READY, game.phase);
+        var first = results(events).getLast();
+        assertEquals("hu_first", str(first, "hu_class", ""));
+        assertBloodMatchesResult(game, first);
+        assertFalse(first.has("match_end_reason"));
+        var projected = checkpoints.getLast();
+        assertEquals("cuohe", projected.settlement().outcome());
+        assertEquals(List.of(1), projected.settlement().winners());
+        assertEquals(2350, projected.seats().get(2).bloodCc());
+        assertEquals(0, projected.sticks());
+
+        for (var p : List.copyOf(game.asks.keySet())) sendAction(game, p, "ready", 0);
+        var chombo = results(events).getLast();
+        assertEquals("cuohe", str(chombo, "hu_class", ""));
+        assertBloodMatchesResult(game, chombo);
+        assertEquals(2350, offender.bloodCc);
+        assertEquals(2350, chombo.getAsJsonObject("blood_delta_cc").get("2").getAsInt());
+        assertEquals("washizu_blood_limit", str(chombo, "match_end_reason", ""));
+        var finalSave = checkpoints.getLast();
+        assertEquals(projected.seats(), finalSave.seats());
+        assertEquals(projected.settlement(), finalSave.settlement());
+        assertEquals(100000, game.seats.stream().mapToInt(p -> p.score).sum());
+
+        for (var p : List.copyOf(game.asks.keySet())) sendAction(game, p, "ready", 0);
+        assertEquals(LocalMatch.Phase.FINISHED, game.phase);
+        assertEquals("washizu_blood_limit", str(gameEnd(events), "match_end_reason", ""));
+    }
+
+    @Test
+    void dragonResponsibilityPaymentIsReflectedInBloodAndCheckpoint() {
+        var game = create(true, Map.of(), 1, obj("detailed_config", obj("pao", true)));
+        var winner = game.seats.get(1);
+        var payer = game.seats.get(2);
+        game.clearWindow();
+        arrangeHands(game, Map.of(
+                winner, List.of(any(45), any(45), any(45), any(46), any(46), any(46),
+                        any(47), any(47), any(21), any(22), any(24), any(24), any(29)),
+                payer, List.of(any(47), any(23))),
+                Map.of(game.seats.getFirst(), 13, payer, 14), 2);
+        winner.melds.add(openPungOrChow(winner, 45, 45, 45));
+        winner.melds.add(openPungOrChow(winner, 46, 46, 46));
+        game.called = true;
+        game.turn = 2;
+        game.handWindow();
+        cutFace(game, payer, 47);
+        for (var p : List.copyOf(game.asks.keySet())) sendAction(game, p, p == winner ? "peng" : "pass", 0);
+        cutFace(game, winner, 29);
+        if (game.phase == LocalMatch.Phase.CLAIM) passClaims(game);
+        assertEquals(2, game.turn);
+        cutFace(game, payer, 23);
+        for (var p : List.copyOf(game.asks.keySet())) sendAction(game, p, p == winner ? "hu_third" : "pass", 0);
+
+        var result = results(events).getLast();
+        assertTrue(result.getAsJsonArray("hu_fan").toString().contains("大三元"));
+        assertBloodMatchesResult(game, result);
+        assertEquals(3200, payer.bloodCc);
+        assertEquals(3200, checkpoints.getLast().seats().get(2).bloodCc());
+        assertEquals("washizu_blood_limit", str(result, "match_end_reason", ""));
+    }
+
+    @Test
+    void votedEndPublishesBloodAfterPayingTheRemainingRiichiDeposits() throws Exception {
+        var game = create(true, Map.of(), 1, obj("detailed_config", obj("end_deposits", "winner")));
+        game.adjust(new int[] {-900, -1100, -1000, -1000});
+        game.sticks = 4;
+        game.drawEnd("four_riichi_abort");
+        game.nextRound();
+        assertEquals(90, game.seats.getFirst().bloodCc);
+
+        game.action(playerId(0), SalasasaProtocol.vote(game.id, "end"));
+        for (int i = 1; i < 4; i++) game.action(playerId(i), SalasasaProtocol.vote(game.id, "agree"));
+        assertEquals("end_countdown", game.votePhase);
+        loop.until(() -> game.phase == LocalMatch.Phase.FINISHED, java.util.concurrent.TimeUnit.SECONDS.toNanos(6));
+
+        var finalRows = gameEnd(events).getAsJsonObject("player_final_data");
+        var world = events.stream().filter(e -> "worldView".equals(str(e, "event", "")))
+                .map(e -> e.getAsJsonObject("packet")).toList().getLast();
+        assertEquals(0, num(world, "riichi_sticks", -1));
+        assertEquals(28100, finalRows.getAsJsonObject("0").get("score").getAsInt());
+        assertEquals(-90, finalRows.getAsJsonObject("0").get("blood_delta_cc").getAsInt());
+        for (int i = 0; i < 4; i++) {
+            var finalSeat = finalRows.getAsJsonObject(Integer.toString(i));
+            var worldSeat = world.getAsJsonArray("players_info").get(i).getAsJsonObject();
+            assertEquals(finalSeat.get("score"), worldSeat.get("score"));
+            assertEquals(finalSeat.get("blood_cc"), worldSeat.get("blood_cc"));
+            assertEquals(TablePlayer.bloodLoss(25000, finalSeat.get("score").getAsInt()),
+                    worldSeat.get("blood_cc").getAsInt());
+        }
+    }
+
+    private static List<Integer> openPungOrChow(TablePlayer player, int first, int second, int third) {
+        return new ArrayList<>(List.of(1, player.take(first), 0, player.take(second), 0, player.take(third)));
+    }
+
+    private static void assertBloodMatchesResult(LocalMatch game, JsonObject result) {
+        for (int i = 0; i < game.seats.size(); i++) {
+            String key = Integer.toString(i);
+            int score = result.getAsJsonObject("player_to_score").get(key).getAsInt();
+            assertEquals(game.seats.get(i).score, score);
+            assertEquals(TablePlayer.bloodLoss(game.washizuStartingScore, score),
+                    result.getAsJsonObject("blood_cc").get(key).getAsInt());
+        }
     }
 
     @Test

@@ -50,7 +50,7 @@ class WashizuClientTileTest {
         assertTrue(hud.takeAlert());
         hud.settle(firstWarning);
         assertFalse(hud.takeAlert());
-        hud.settle(settlement(12, 1510, 10));
+        hud.settle(settlement(12, 1510, 510));
         assertFalse(hud.takeAlert());
         hud.settle(settlement(13, 1910, 400));
         assertTrue(hud.takeAlert());
@@ -97,6 +97,38 @@ class WashizuClientTileTest {
         assertTrue(WashizuBloodHud.resultLosses(false, result).isEmpty());
         result.addProperty("blood_rules", false);
         assertTrue(WashizuBloodHud.resultLosses(true, result).isEmpty());
+    }
+
+    @Test
+    void bloodAndRankResultKeepsConfirmationInside240PixelScreen() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var board = new PlayBoard(null);
+        var gameInfo = snapshot();
+        gameInfo.addProperty("gamestate_id", "washizu-layout");
+        gameInfo.addProperty("room_rule", "riichi");
+        var packet = new JsonObject();
+        packet.addProperty("type", "gamestate/game_start");
+        packet.addProperty("restore_hand", true);
+        packet.add("game_info", gameInfo);
+        board.accept(packet);
+        assertTrue(board.showsWashizuBlood());
+
+        var result = JsonParser.parseString("""
+                {"hu_class":"hu_first","hepai_player_index":1,"hepai_tile":38,
+                 "hepai_player_hand":[12,13,14,22,23,24,33,34,35,36,37,28,28,38],
+                 "han":5,"fu":30,"limit":"manguan","hu_score":8000,
+                 "hu_fan":["立直","平和","断幺","宝牌*2"],"dora_indicators":[37],
+                 "blood_rules":true,"blood_cc":{"0":800,"1":0,"2":125,"3":0},
+                 "blood_delta_cc":{"0":800,"1":0,"2":-200,"3":0}}
+                """).getAsJsonObject();
+        var panel = RoundResultPanel.fromPacket(board, result, false, null);
+        var compact = panel.layout(420, 240);
+        assertTrue(compact.scale() < 1f);
+        assertTrue(compact.confirmY() >= compact.top());
+        assertTrue(compact.confirmY() + RoundResultPanel.BUTTON_HEIGHT <= compact.bottom());
+        assertTrue(compact.confirmY() + RoundResultPanel.BUTTON_HEIGHT <= 240);
+        assertEquals(1f, panel.layout(420, 400).scale());
     }
 
     @Test

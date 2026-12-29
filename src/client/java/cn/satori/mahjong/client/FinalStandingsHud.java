@@ -32,11 +32,16 @@ record FinalStandingsHud(String title, List<String> lines, int left, int top, in
         }
         if (!row.isEmpty()) lines.add(row);
         int lineStep = font.lineHeight + 2;
-        if ((lines.size() + 1) * lineStep + 8 > screenHeight / 3) {
+        int maxLines = Math.max(1, (screenHeight / 3 - 8) / lineStep - 1);
+        var reasonLines = reason.isEmpty() ? List.<String>of() : wrap(font, reason, available);
+        int reasonCount = Math.min(reasonLines.size(), Math.max(1, maxLines - 1));
+        int rankingBudget = maxLines - reasonCount;
+        if (lines.size() > rankingBudget) {
             lines.clear();
-            lines.addAll(wrap(font, tr("salasasa.hud.open_final_scores"), available));
+            var shortRanks = wrap(font, tr("salasasa.hud.open_final_scores"), available);
+            lines.addAll(shortRanks.subList(0, Math.min(rankingBudget, shortRanks.size())));
         }
-        if (!reason.isEmpty()) lines.addAll(0, wrap(font, reason, available));
+        lines.addAll(0, reasonLines.subList(0, reasonCount));
         int content = Math.max(font.width(heading), lines.stream().mapToInt(font::width).max().orElse(0));
         int width = content + 12, height = (lines.size() + 1) * lineStep + 8;
         return new FinalStandingsHud(heading, List.copyOf(lines), (screenWidth - width) / 2,

@@ -74,7 +74,10 @@ final class WashizuBloodHud {
         boolean wasCritical = critical();
         int previous = total;
         total = loss.total();
-        pendingAlert |= !wasCritical && critical() || loss.delta() >= 400 || previous < limit && total >= limit;
+        boolean crossedWarning = !wasCritical && critical();
+        boolean crossedLimit = previous < limit && total >= limit;
+        // Result panels show the whole hand delta, including any ron panels already presented.
+        pendingAlert |= crossedWarning || crossedLimit || total - previous >= 400;
     }
 
     boolean takeAlert() {

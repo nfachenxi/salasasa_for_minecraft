@@ -811,7 +811,9 @@ final class PlayBoard {
                         String placing = tr("salasasa.hud.rank", number(row, "rank", 0),
                                 PlatformText.playerName(number(row, "user_id", -1), text(row, "username")),
                                 number(row, "score", 0));
-                        return placing;
+                        return bool(row, "blood_rules")
+                                ? placing + " · " + tr("salasasa.washizu.cc", number(row, "blood_cc", 0))
+                                : placing;
                     }).toList();
                 }
             }
@@ -3095,9 +3097,9 @@ final class PlayBoard {
             stopBloodAlert();
         } else if (bloodHud.takeAlert()) {
             stopBloodAlert();
-            bloodAlert = GuiCompat.playUiSound(
-                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("minecraft", "entity.warden.heartbeat"),
-                    0.9f, 0.35f);
+            bloodAlert = net.minecraft.client.resources.sounds.SimpleSoundInstance.forLocalAmbience(
+                    net.minecraft.sounds.SoundEvents.WARDEN_HEARTBEAT, 0.9f, 0.35f);
+            client.mc.getSoundManager().play(bloodAlert);
         }
         calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
                 this::voiceCharacter, roundResult != null && roundResult.isVoiceReady() && !roundResult.hidden);

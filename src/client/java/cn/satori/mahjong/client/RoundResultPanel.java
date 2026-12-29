@@ -36,6 +36,7 @@ final class RoundResultPanel {
     private static final int RANK_BADGE_HEIGHT = 16;
     private static final int RANK_ROW_HEIGHT = 22;
     private static final int SEAT_CARD_HEIGHT = 22;
+    static final int BUTTON_HEIGHT = 19;
     private static final int FAN_ROW_HEIGHT = 17;
     private static final int FAN_VALUE_HEIGHT = 12;
     private static final int FAN_VERTICAL_PADDING = 6;
@@ -454,6 +455,23 @@ final class RoundResultPanel {
                 + 30;
     }
 
+    record Layout(int left, int top, int width, int height, float scale) {
+        int right() { return left + Math.round(width * scale); }
+        int bottom() { return top + Math.round(height * scale); }
+        int confirmY() {
+            return Math.min(top + Math.round((height - 26) * scale), bottom() - BUTTON_HEIGHT - 3);
+        }
+    }
+
+    Layout layout(int screenWidth, int screenHeight) {
+        int width = panelWidth(screenWidth), height = panelHeight();
+        int topInset = Math.min(26, screenHeight / 8);
+        float scale = Math.min(1f, (screenHeight - topInset - 4) / (float) height);
+        int scaledHeight = Math.round(height * scale);
+        return new Layout((screenWidth - Math.round(width * scale)) / 2,
+                Math.max(topInset, (screenHeight - scaledHeight) / 2 - 4), width, height, scale);
+    }
+
     private boolean showIndicators() {
         return channel.equals("riichi") && (!dora.isEmpty() || !uraDora.isEmpty());
     }
@@ -494,25 +512,27 @@ final class RoundResultPanel {
     void populate(SalasasaScreen screen, Runnable confirmAction, boolean hasReady, boolean selfReady) {
         if (!isReadyToShow()) return;
         widgetsRevealed = true;
-        int w = panelWidth(screen.width);
-        int h = panelHeight();
-        int left = (screen.width - w) / 2;
-        int top = Math.max(26, (screen.height - h) / 2 - 4);
+        var layout = layout(screen.width, screen.height);
+        confirmRevealed = revealFinished(System.nanoTime());
+        boolean showConfirm = confirmAction != null && confirmRevealed;
         String toggleLabel = tr(hidden ? "salasasa.ui.show_panel" : "salasasa.ui.hide_panel");
         int toggleW = Math.max(56, net.minecraft.client.Minecraft.getInstance().font.width(toggleLabel) + 12);
-        int toggleX = hidden ? (screen.width - toggleW) / 2 : (left + w - toggleW - 6);
-        int toggleY = hidden ? 28 : (top + 5);
+        int btnW = Math.max(76, Math.min(108, (layout.width() - 30) / 3 - 8));
+        int hiddenGroupWidth = toggleW + (showConfirm ? 6 + btnW : 0);
+        int toggleX = hidden ? (screen.width - hiddenGroupWidth) / 2 : layout.right() - toggleW - 6;
+        int toggleY = hidden ? 28 : layout.top() + 5;
         screen.button(toggleLabel, toggleX, toggleY, toggleW, () -> {
             hidden = !hidden;
             screen.refresh();
         });
-        if (hidden) return;
-        confirmRevealed = revealFinished(System.nanoTime());
-        if (confirmAction != null && confirmRevealed) {
+        if (showConfirm) {
             String btnLabel = selfReady ? tr("salasasa.ui.round_ready")
                     : hasReady && !staged ? tr("salasasa.ui.ready_label") : tr("salasasa.ui.confirm");
-            int btnW = Math.max(76, Math.min(108, (w - 30) / 3 - 8));
-            screen.button(btnLabel, left + w - btnW - 10, top + h - 26, btnW, confirmAction).active = !selfReady;
+            int x = hidden ? toggleX + toggleW + 6 : layout.right() - btnW - 10;
+            int y = hidden ? toggleY : layout.confirmY();
+            var confirm = screen.button(btnLabel, x, y, btnW, confirmAction);
+            confirm.setHeight(BUTTON_HEIGHT);
+            confirm.active = !selfReady;
         }
     }
 
@@ -544,21 +564,17 @@ final class RoundResultPanel {
         long delay = delay();
         float k = Math.clamp((System.nanoTime() - createdAt - delay) / (float) popupNs(), 0f, 1f);
         float ease = k * k * (3f - 2f * k);
-        float scale = 1.18f - 0.18f * ease;
-        int w = panelWidth(screenWidth);
-        int h = panelHeight();
-        int left = (screenWidth - w) / 2;
-        int top = Math.max(26, (screenHeight - h) / 2 - 4);
-        int right = left + w;
-        int bottom = top + h;
-        boolean animating = ease < 0.999f;
-        if (animating) {
-            float cx = left + w / 2f;
-            float cy = top + h / 2f;
+        var layout = layout(screenWidth, screenHeight);
+        float scale = layout.scale() * (layout.scale() < 1f ? 1f : 1.18f - 0.18f * ease);
+        int w = layout.width(), h = layout.height();
+        int left = layout.left(), top = layout.top();
+        int right = left + w, bottom = top + h;
+        boolean transformed = scale != 1f;
+        if (transformed) {
             GuiCompat.pushPose(g);
-            GuiCompat.translate(g, cx, cy);
+            GuiCompat.translate(g, (left + layout.right()) / 2f, (top + layout.bottom()) / 2f);
             GuiCompat.scale(g, scale, scale);
-            GuiCompat.translate(g, -cx, -cy);
+            GuiCompat.translate(g, -(left + w / 2f), -(top + h / 2f));
         }
 
         // Card background + warm gold accent bar (classic blue-slate palette)
@@ -675,7 +691,7 @@ final class RoundResultPanel {
             }
             if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }
-        if (animating) GuiCompat.popPose(g);
+        if (transformed) GuiCompat.popPose(g);
     }
 
     private void renderRankBadge(GuiGraphics g, Font font, int x, int y, int maxWidth, long sincePopup, long now) {

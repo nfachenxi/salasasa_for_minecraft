@@ -1149,7 +1149,7 @@
   "salasasa.rule.riichi.washizu_doubles": "Washizu (doubles)",
   "salasasa.rule.washizu_blood_rules": "Blood scoring",
   "salasasa.rule.washizu_blood_limit_cc": "Blood limit",
-  "salasasa.rule.washizu_transparent_count": "Tile transparency",
+  "salasasa.rule.washizu_transparency_mode": "Tile transparency",
   "salasasa.washizu.transparency.3": "3 clear, 1 opaque",
   "salasasa.washizu.transparency.2": "2 clear, 2 opaque",
   "salasasa.washizu.transparency.4": "All transparent",

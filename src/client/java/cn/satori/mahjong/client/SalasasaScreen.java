@@ -785,7 +785,7 @@ final class SalasasaScreen extends CompatScreen {
 
     private Option basicOption(String key) {
         var washizuChoices = switch (key) {
-            case LobbyRules.WASHIZU_TRANSPARENT_COUNT -> LobbyRules.WASHIZU_TRANSPARENT_COUNTS;
+            case LobbyRules.WASHIZU_TRANSPARENCY_MODE -> LobbyRules.WASHIZU_TRANSPARENT_COUNTS;
             case LobbyRules.WASHIZU_BLOOD_LIMIT -> LobbyRules.WASHIZU_BLOOD_LIMITS;
             default -> List.<Integer>of();
         };
@@ -794,7 +794,7 @@ final class SalasasaScreen extends CompatScreen {
             var names = new JsonArray();
             for (int choice : washizuChoices) {
                 ids.add(choice);
-                names.add(key.equals(LobbyRules.WASHIZU_TRANSPARENT_COUNT)
+                names.add(key.equals(LobbyRules.WASHIZU_TRANSPARENCY_MODE)
                         ? tr("salasasa.washizu.transparency." + choice)
                         : tr("salasasa.washizu.cc", choice));
             }
