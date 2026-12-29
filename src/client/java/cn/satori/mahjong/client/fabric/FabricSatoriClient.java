@@ -12,11 +12,13 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+//? if <1.21.4 {
 import net.fabricmc.fabric.api.client.model.loading.v1.FabricBakedModelManager;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.resources.ResourceLocation;
+//?}
 import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -41,13 +43,17 @@ public final class FabricSatoriClient implements ClientModInitializer {
                 return ClientPlayNetworking.canSend(type);
             }
 
+            //? if <1.21.4 {
             @Override
             public BakedModel getModel(ModelManager manager, ResourceLocation modelId) {
                 return ((FabricBakedModelManager) manager).getModel(modelId);
             }
+            //?}
         });
 
+        //? if <1.21.4 {
         ModelLoadingPlugin.register(context -> context.addModels(SatoriClient.EXTRA_MODEL_IDS));
+        //?}
 
         ClientConfigurationNetworking.registerGlobalReceiver(HostedPackets.ClientSupport.TYPE, (packet, context) -> {});
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {

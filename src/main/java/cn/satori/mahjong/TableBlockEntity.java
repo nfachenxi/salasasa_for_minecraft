@@ -104,6 +104,19 @@ public final class TableBlockEntity extends BlockEntity {
         sync();
     }
 
+    //? if >=1.21.6 {
+    /*@Override
+    protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        data.save(output);
+    }
+
+    @Override
+    protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        data.load(input);
+    }
+    *///?} else {
     @Override
     protected void saveAdditional(CompoundTag output, HolderLookup.Provider registries) {
         super.saveAdditional(output, registries);
@@ -115,6 +128,7 @@ public final class TableBlockEntity extends BlockEntity {
         super.loadAdditional(input, registries);
         data.load(input);
     }
+    //?}
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {

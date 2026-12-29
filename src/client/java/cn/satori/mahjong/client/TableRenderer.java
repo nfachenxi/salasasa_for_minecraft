@@ -8,8 +8,16 @@ import cn.satori.mahjong.protocol.*;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
+//? if >=1.21.9 {
+/*import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.state.CameraRenderState;
+import org.jetbrains.annotations.Nullable;
+*///?} else {
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+//?}
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -24,6 +32,30 @@ import org.joml.Vector3f;
 import java.util.*;
 
 /** BlockEntityRenderer for the electric mahjong table, bots, center console, dice, and tiles. */
+//? if >=1.21.9 {
+/*public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity, TableRenderer.State> {
+    public static final class State extends BlockEntityRenderState {
+        BlockPos pos = BlockPos.ZERO;
+        List<TableScene.Tile> tiles = List.of();
+        List<TableDice.Die> dice = List.of();
+        boolean complete, lit;
+        float shutter, rotation, time, indicatorPulse;
+        int botSeats;
+        int tableLight;
+        int rackViewer;
+        int destroyStage = -1;
+        String feltTexture = "felt";
+        String leatherTexture = "leather";
+        String walnutTexture = "walnut";
+        String brassTexture = "brass";
+        String networkLabel = "";
+        String[] seatLabels = {"", "", "", ""};
+        TableCenter center;
+        TableScene.Tile reaction;
+        List<TileOutline.Edge> reactionEdges = List.of();
+        List<TableAnnouncements.Call> worldCalls = List.of();
+    }
+*///?} else {
 public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity> {
     public static final class State {
         BlockPos pos = BlockPos.ZERO;
@@ -47,6 +79,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         List<TableAnnouncements.Call> worldCalls = List.of();
     }
     private final State sharedState = new State();
+//?}
 
     private final TableCenterRenderer center;
     private final TableVillagerModel villager = new TableVillagerModel();
@@ -84,7 +117,11 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                 table.getLevel() != null
                         && TableBlock.complete(table.getLevel(), table.getBlockPos());
         if (!state.complete) return;
+        //? if <1.21.9 {
         state.tableLight = LevelRenderer.getLightColor(table.getLevel(), table.getBlockPos().above());
+        //?} else {
+        /*state.tableLight = fallbackLight;
+        *///?}
         state.lit = table.getBlockState().getValue(TableBlock.LIT);
         boolean physicallySeated =
                 mc.player != null
@@ -204,6 +241,33 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         }
     }
 
+    //? if >=1.21.9 {
+    /*@Override
+    public State createRenderState() {
+        return new State();
+    }
+
+    @Override
+    public void extractRenderState(TableBlockEntity table, State state, float partialTick, Vec3 cameraPos,
+                                   @Nullable ModelFeatureRenderer.CrumblingOverlay crumblingOverlay) {
+        BlockEntityRenderer.super.extractRenderState(table, state, partialTick, cameraPos, crumblingOverlay);
+        populateState(table, state, cameraPos, state.lightCoords);
+    }
+
+    @Override
+    public void submit(State state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState cameraState) {
+        if (!state.complete) return;
+        SubmitBufferSource sbs = new SubmitBufferSource();
+        Quaternionf camOrientation = new Quaternionf(cameraState.orientation);
+        renderCommon(state, pose, sbs, camOrientation);
+        sbs.flush(collector);
+    }
+
+    @Override
+    public boolean shouldRenderOffScreen() {
+        return true;
+    }
+    *///?} else {
     @Override
     public boolean shouldRenderOffScreen(TableBlockEntity table) {
         return true;
@@ -229,6 +293,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         if (!sharedState.complete) return;
         renderCommon(sharedState, pose, RenderBuffers.of(buffers, mc.font), mainCamera.rotation());
     }
+    //?}
 
     @Override
     public int getViewDistance() {
@@ -276,7 +341,12 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             }
         }
         pose.mulPose(Axis.YP.rotationDegrees(state.rotation));
+        //? if >=1.21.9 {
+        /*TableTilePass.submitTiles(state.pos, state.tiles, state.rotation, state.center, state.rackViewer,
+                pose, buffers, state.tableLight);
+        *///?} else {
         TableTilePass.collect(state.pos, state.tiles, state.rotation, state.center, state.rackViewer);
+        //?}
         for (var die : state.dice) diceModel.submit(die, pose, buffers, state.tableLight);
         center.submit(state.center, pose, buffers, state.indicatorPulse);
         if (state.reaction != null) {

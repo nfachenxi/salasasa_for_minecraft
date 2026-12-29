@@ -1,5 +1,6 @@
 package cn.satori.mahjong.client.mixin;
 
+//? if <1.21.4 {
 import cn.satori.mahjong.client.platform.SatoriClientPlatform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.ItemRenderer;
@@ -24,3 +25,11 @@ abstract class TableItemModelMixin {
         return icon == null || icon == manager.getMissingModel() ? model : icon;
     }
 }
+//?} else {
+/*import net.minecraft.client.Minecraft;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(Minecraft.class)
+abstract class TableItemModelMixin {
+}
+*///?}

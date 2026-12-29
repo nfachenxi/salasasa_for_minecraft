@@ -35,8 +35,10 @@ public final class SatoriMahjong {
     public static final String ID = "satori_mahjong";
     public static final String MOD_ID = "salasasa_for_minecraft";
 
+    //? if <1.21.5 {
     static final TicketType<ChunkPos> LOCAL_MATCH_TICKET =
             TicketType.create("satori_mahjong:local_match", Comparator.comparingLong(ChunkPos::toLong));
+    //?}
 
     public static TableBlock TABLE;
     public static ChairBlock CHAIR;
@@ -65,6 +67,9 @@ public final class SatoriMahjong {
 
     private static BlockBehaviour.Properties woodProps(ResourceKey<Block> key) {
         var props = BlockBehaviour.Properties.of()
+                //? if >=1.21.2 {
+                /*.setId(key)
+                *///?}
                 .strength(4.5f, 1.5f)
                 .noOcclusion()
                 .pushReaction(PushReaction.BLOCK);
@@ -79,6 +84,9 @@ public final class SatoriMahjong {
 
         ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, loc);
         Item.Properties itemProps = new Item.Properties();
+        //? if >=1.21.2 {
+        /*itemProps = itemProps.setId(itemKey).useBlockDescriptionPrefix();
+        *///?}
         Registry.register(BuiltInRegistries.ITEM, itemKey, new BlockItem(block, itemProps));
         return block;
     }
@@ -97,7 +105,11 @@ public final class SatoriMahjong {
                 .noSummon()
                 .clientTrackingRange(8)
                 .updateInterval(1);
+        //? if >=1.21.2 {
+        /*EntityType<TableSeatEntity> type = builder.build(key);
+        *///?} else {
         EntityType<TableSeatEntity> type = builder.build("seat");
+        //?}
         return Registry.register(BuiltInRegistries.ENTITY_TYPE, key, type);
     }
 
@@ -137,7 +149,11 @@ public final class SatoriMahjong {
 
     public static Component clientModRequired() {
         String version = SatoriPlatform.get().modVersion();
+        //? if >=1.21.6 {
+        /*String minecraft = SharedConstants.getCurrentVersion().name();
+        *///?} else {
         String minecraft = SharedConstants.getCurrentVersion().getName();
+        //?}
         String loader = "fabric".equals(SatoriPlatform.get().loaderName()) ? "Fabric" : "NeoForge";
         return Component.translatableWithFallback(
                 "salasasa.connection.client_mod_required",
@@ -147,11 +163,19 @@ public final class SatoriMahjong {
 
     public static void keepChunkLoaded(ServerLevel level, BlockPos pos, boolean keep) {
         ChunkPos chunk = new ChunkPos(pos.getX() >> 4, pos.getZ() >> 4);
+        //? if >=1.21.5 {
+        /*if (keep) {
+            level.getChunkSource().addTicketWithRadius(TicketType.FORCED, chunk, 2);
+        } else {
+            level.getChunkSource().removeTicketWithRadius(TicketType.FORCED, chunk, 2);
+        }
+        *///?} else {
         if (keep) {
             level.getChunkSource().addRegionTicket(LOCAL_MATCH_TICKET, chunk, 2, chunk);
         } else {
             level.getChunkSource().removeRegionTicket(LOCAL_MATCH_TICKET, chunk, 2, chunk);
         }
+        //?}
     }
 
     public static void actionBar(Player player, Component message) {
@@ -163,19 +187,35 @@ public final class SatoriMahjong {
     }
 
     public static String dimId(ResourceKey<Level> dimension) {
+        //? if >=1.21.11 {
+        /*return dimension.identifier().toString();
+        *///?} else {
         return dimension.location().toString();
+        //?}
     }
 
     public static String profileName(Player player) {
+        //? if >=1.21.11 {
+        /*return player.getGameProfile().name();
+        *///?} else {
         return player.getGameProfile().getName();
+        //?}
     }
 
     public static boolean isOperator(ServerPlayer player) {
+        //? if >=1.21.11 {
+        /*return player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
+        *///?} else {
         return player.hasPermissions(2);
+        //?}
     }
 
     public static boolean isSingleplayerOwner(MinecraftServer server, ServerPlayer player) {
+        //? if >=1.21.11 {
+        /*return server.isSingleplayerOwner(player.nameAndId());
+        *///?} else {
         return server.isSingleplayerOwner(player.getGameProfile());
+        //?}
     }
 
     public static net.minecraft.world.phys.Vec3 blockCenter(BlockPos pos) {

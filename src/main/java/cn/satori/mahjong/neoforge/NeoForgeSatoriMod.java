@@ -64,7 +64,11 @@ public final class NeoForgeSatoriMod {
             @Override
             public <T extends BlockEntity> BlockEntityType<T> createBlockEntityType(
                     BiFunction<BlockPos, BlockState, T> factory, Block... blocks) {
+                //? if >=1.21.2 {
+                /^return new BlockEntityType<>(factory::apply, blocks);
+                ^///?} else {
                 return BlockEntityType.Builder.of(factory::apply, blocks).build(null);
+                //?}
             }
         });
 

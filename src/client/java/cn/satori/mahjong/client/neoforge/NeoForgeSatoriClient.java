@@ -7,11 +7,13 @@ import cn.satori.mahjong.client.TableRenderer;
 import cn.satori.mahjong.client.platform.SatoriClientPlatform;
 import cn.satori.mahjong.neoforge.NeoForgeSatoriMod;
 import net.minecraft.client.Minecraft;
+//? if <1.21.4 {
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.ModelEvent;
+//?}
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -32,7 +34,11 @@ public final class NeoForgeSatoriClient {
         SatoriClientPlatform.init(new SatoriClientPlatform() {
             @Override
             public void sendToServer(CustomPacketPayload payload) {
+                //? if >=1.21.5 {
+                /^net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(payload);
+                ^///?} else {
                 PacketDistributor.sendToServer(payload);
+                //?}
             }
 
             @Override
@@ -41,15 +47,19 @@ public final class NeoForgeSatoriClient {
                 return conn != null && conn.hasChannel(type);
             }
 
+            //? if <1.21.4 {
             @Override
             public BakedModel getModel(ModelManager manager, ResourceLocation modelId) {
                 return manager.getModel(ModelResourceLocation.standalone(modelId));
             }
+            //?}
         });
 
         NeoForgeSatoriMod.clientHostedStateHandler = SatoriClient::handleHostedState;
 
+        //? if <1.21.4 {
         modBus.addListener(NeoForgeSatoriClient::onRegisterAdditionalModels);
+        //?}
         modBus.addListener(NeoForgeSatoriClient::onRegisterRenderers);
 
         NeoForge.EVENT_BUS.addListener(NeoForgeSatoriClient::onClientTickPre);
@@ -59,11 +69,13 @@ public final class NeoForgeSatoriClient {
         NeoForge.EVENT_BUS.addListener(NeoForgeSatoriClient::onRegisterCommands);
     }
 
+    //? if <1.21.4 {
     private static void onRegisterAdditionalModels(ModelEvent.RegisterAdditional event) {
         for (ResourceLocation id : SatoriClient.EXTRA_MODEL_IDS) {
             event.register(ModelResourceLocation.standalone(id));
         }
     }
+    //?}
 
     private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(SatoriMahjong.seatEntityType(), NoopRenderer::new);

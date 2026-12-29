@@ -104,10 +104,26 @@ class TableSaveDataTest {
         loaded.clearMatch();
         loaded.save(tag);
         assertFalse(tag.contains("round_checkpoint"));
-        assertEquals("", tag.getString("game_id"));
-        assertEquals(0, tag.getInt("bot_seats"));
-        assertEquals(0, tag.getInt("chair_actions"));
-        assertEquals(data.builder, tag.getString("builder"));
-        assertEquals(data.feltColor, tag.getString("felt_color"));
+        assertEquals("", str(tag, "game_id"));
+        assertEquals(0, num(tag, "bot_seats"));
+        assertEquals(0, num(tag, "chair_actions"));
+        assertEquals(data.builder, str(tag, "builder"));
+        assertEquals(data.feltColor, str(tag, "felt_color"));
+    }
+
+    private static String str(CompoundTag tag, String key) {
+        //? if >=1.21.6 {
+        /*return tag.getString(key).orElse("");
+        *///?} else {
+        return tag.getString(key);
+        //?}
+    }
+
+    private static int num(CompoundTag tag, String key) {
+        //? if >=1.21.6 {
+        /*return tag.getInt(key).orElse(0);
+        *///?} else {
+        return tag.getInt(key);
+        //?}
     }
 }

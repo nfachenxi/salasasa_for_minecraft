@@ -9,6 +9,12 @@ stonecutter active "1.21.1-fabric"
 stonecutter parameters {
     val loader = current.project.substringAfterLast('-')
     constants.match(loader, "fabric", "neoforge")
+
+    replacements.string(eval(current.version, ">=1.21.11")) {
+        replace("net.minecraft.resources.ResourceLocation", "net.minecraft.resources.Identifier")
+        replace("ResourceLocation", "Identifier")
+        replace("net.minecraft.Util", "net.minecraft.util.Util")
+    }
 }
 
 tasks.register<Sync>("collectJars") {

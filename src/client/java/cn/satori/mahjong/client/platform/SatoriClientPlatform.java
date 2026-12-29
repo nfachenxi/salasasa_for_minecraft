@@ -1,8 +1,10 @@
 package cn.satori.mahjong.client.platform;
 
+//? if <1.21.4 {
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.resources.ResourceLocation;
+//?}
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public interface SatoriClientPlatform {
@@ -26,5 +28,7 @@ public interface SatoriClientPlatform {
 
     boolean canSendToServer(CustomPacketPayload.Type<?> type);
 
+    //? if <1.21.4 {
     BakedModel getModel(ModelManager manager, ResourceLocation modelId);
+    //?}
 }

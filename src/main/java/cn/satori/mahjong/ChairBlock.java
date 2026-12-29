@@ -46,6 +46,14 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
                 });
     }
 
+    //? if >=1.21.5 {
+    /*@Override
+    protected void affectNeighborsAfterRemoval(
+            BlockState state, ServerLevel serverLevel, BlockPos pos, boolean moving) {
+        super.affectNeighborsAfterRemoval(state, serverLevel, pos, moving);
+        TableAssembly.removed(serverLevel, pos.relative(state.getValue(FACING), 2), false);
+    }
+    *///?} else {
     @Override
     protected void onRemove(
             BlockState state,
@@ -58,6 +66,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
             TableAssembly.removed(serverLevel, pos.relative(state.getValue(FACING), 2), false);
         }
     }
+    //?}
 
     @Override
     protected float getDestroyProgress(
@@ -66,6 +75,28 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         // Fixed 10.0 seconds (200 ticks) for both bare hands and any tool, no Shift required.
         return 1.0f / 200.0f;
     }
+
+    //? if >=1.21.2 {
+    /*@Override
+    protected void onExplosionHit(
+            BlockState state,
+            ServerLevel level,
+            BlockPos pos,
+            Explosion explosion,
+            java.util.function.BiConsumer<net.minecraft.world.item.ItemStack, BlockPos> dropConsumer) {
+        super.onExplosionHit(state, level, pos, explosion, dropConsumer);
+    }
+    *///?} else {
+    @Override
+    protected void onExplosionHit(
+            BlockState state,
+            Level level,
+            BlockPos pos,
+            Explosion explosion,
+            java.util.function.BiConsumer<net.minecraft.world.item.ItemStack, BlockPos> dropConsumer) {
+        super.onExplosionHit(state, level, pos, explosion, dropConsumer);
+    }
+    //?}
 
     @Override
     public BlockState playerWillDestroy(
