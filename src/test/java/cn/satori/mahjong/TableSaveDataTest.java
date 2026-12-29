@@ -5,8 +5,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import cn.salasasa.local.RoundCheckpoint;
 import com.google.gson.JsonObject;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
+import net.minecraft.nbt.ByteArrayTag;
 import net.minecraft.nbt.CompoundTag;
+//? if >=1.21.6 {
+/*import net.minecraft.core.RegistryAccess;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+*///?}
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -88,6 +96,7 @@ class TableSaveDataTest {
         assertFalse(visible.contains("round_checkpoint"));
         var tag = new CompoundTag();
         data.save(tag);
+        assertInstanceOf(ByteArrayTag.class, tag.get("round_checkpoint"));
         var loaded = new TableSaveData();
         loaded.load(tag);
         assertEquals(data.gameId, loaded.gameId);
@@ -110,6 +119,57 @@ class TableSaveDataTest {
         assertEquals(data.builder, str(tag, "builder"));
         assertEquals(data.feltColor, str(tag, "felt_color"));
     }
+
+    //? if >=1.21.6 {
+    /*@Test void valueStorageWritesByteArrayTagAndInteroperatesAcrossVersions() {
+        var snapshot = savedTable("majsoul");
+        var data = new TableSaveData();
+        data.gameId = "salasasa:local";
+        data.roomLabel = "对局中";
+        data.builder = snapshot.originalMatchSeats().getFirst().toString();
+        data.feltColor = "blue";
+        data.botSeats = 2;
+        data.chairActions = 0x1234;
+        for (int i = 0; i < 4; i++) data.seatLabels[i] = "玩家" + i;
+        data.pendingMatchSnapshot = snapshot.encode();
+
+        var holder = RegistryAccess.EMPTY;
+        var reporter = ProblemReporter.DISCARDING;
+        var output = TagValueOutput.createWithContext(reporter, holder);
+        data.save(output);
+        var tag = output.buildResult();
+        var stored = assertInstanceOf(ByteArrayTag.class, tag.get("round_checkpoint"));
+        assertArrayEquals(data.pendingMatchSnapshot.getBytes(StandardCharsets.UTF_8), stored.getAsByteArray());
+
+        var viaValueInput = new TableSaveData();
+        viaValueInput.load(TagValueInput.create(reporter, holder, tag));
+        assertEquals(data.gameId, viaValueInput.gameId);
+        assertEquals(data.roomLabel, viaValueInput.roomLabel);
+        assertEquals(data.builder, viaValueInput.builder);
+        assertEquals(data.feltColor, viaValueInput.feltColor);
+        assertEquals(data.botSeats, viaValueInput.botSeats);
+        assertEquals(data.chairActions, viaValueInput.chairActions);
+        assertArrayEquals(data.seatLabels, viaValueInput.seatLabels);
+        assertEquals(data.pendingMatchSnapshot, viaValueInput.pendingMatchSnapshot);
+
+        var viaCompound = new TableSaveData();
+        viaCompound.load(tag);
+        assertEquals(data.pendingMatchSnapshot, viaCompound.pendingMatchSnapshot);
+
+        var legacy = new CompoundTag();
+        legacy.putString("game_id", "salasasa:local");
+        legacy.putByteArray("round_checkpoint", data.pendingMatchSnapshot.getBytes(StandardCharsets.UTF_8));
+        var restoredLegacy = new TableSaveData();
+        restoredLegacy.load(TagValueInput.create(reporter, holder, legacy));
+        assertEquals("salasasa:local", restoredLegacy.gameId);
+        assertEquals(data.pendingMatchSnapshot, restoredLegacy.pendingMatchSnapshot);
+
+        var cleared = new TableSaveData();
+        var clearOutput = TagValueOutput.createWithContext(reporter, holder);
+        cleared.save(clearOutput);
+        assertFalse(clearOutput.buildResult().contains("round_checkpoint"));
+    }
+    *///?}
 
     private static String str(CompoundTag tag, String key) {
         //? if >=1.21.6 {

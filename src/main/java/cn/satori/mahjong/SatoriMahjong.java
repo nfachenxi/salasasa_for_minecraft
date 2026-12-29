@@ -38,7 +38,12 @@ public final class SatoriMahjong {
     //? if <1.21.5 {
     static final TicketType<ChunkPos> LOCAL_MATCH_TICKET =
             TicketType.create("satori_mahjong:local_match", Comparator.comparingLong(ChunkPos::toLong));
-    //?}
+    //?} else {
+    /*// Private, non-persistent ticket: never collides with /forceload (TicketType.FORCED) or saves to disk.
+    private static final TicketType MATCH_CHUNK_TICKET = new TicketType(
+            TicketType.NO_TIMEOUT,
+            TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
+    *///?}
 
     public static TableBlock TABLE;
     public static ChairBlock CHAIR;
@@ -169,9 +174,9 @@ public final class SatoriMahjong {
         ChunkPos chunk = new ChunkPos(pos.getX() >> 4, pos.getZ() >> 4);
         //? if >=1.21.5 {
         /*if (keep) {
-            level.getChunkSource().addTicketWithRadius(TicketType.FORCED, chunk, 2);
+            level.getChunkSource().addTicketWithRadius(MATCH_CHUNK_TICKET, chunk, 2);
         } else {
-            level.getChunkSource().removeTicketWithRadius(TicketType.FORCED, chunk, 2);
+            level.getChunkSource().removeTicketWithRadius(MATCH_CHUNK_TICKET, chunk, 2);
         }
         *///?} else {
         if (keep) {

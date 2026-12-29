@@ -21,12 +21,22 @@ final class HandTilePicker {
         if (projection != null) lastProjection = new Matrix4f(projection);
     }
 
+    //? if >=26.3 {
+    /*static void setProjectionMatrix(net.minecraft.client.renderer.state.level.CameraRenderState state) {
+        setProjectionMatrix(state.projectionMatrix);
+    }
+    *///?} else if >=1.21.9 {
+    /*static void setProjectionMatrix(net.minecraft.client.renderer.state.CameraRenderState state) {
+        // 1.21.9-1.21.11 render states do not expose a projection matrix; currentProjection() falls back.
+    }
+    *///?}
+
     private static Matrix4f currentProjection(Minecraft mc) {
         Matrix4f captured = lastProjection;
         if (captured != null) return captured;
         //? if >=26.1 {
         /*float aspect = (float) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
-        return new Matrix4f().perspective((float) Math.toRadians(mc.options.fov().get()), aspect, 0.05f, 128f);
+        return RenderCompat.projectionMatrix(mc, mc.options.fov().get(), aspect);
         *///?} else {
         return mc.gameRenderer.getProjectionMatrix((float) mc.options.fov().get());
         //?}

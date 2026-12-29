@@ -2,7 +2,9 @@ package cn.satori.mahjong;
 
 import net.minecraft.nbt.CompoundTag;
 //? if >=1.21.6 {
-/*import net.minecraft.world.level.storage.ValueInput;
+/*import com.mojang.serialization.Codec;
+import java.nio.ByteBuffer;
+import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 *///?}
 import java.nio.charset.StandardCharsets;
@@ -31,21 +33,21 @@ final class TableSaveData {
     }
 
     //? if >=1.21.6 {
-    /*    // ValueOutput has no byte-array writer; pack UTF-8 bytes into an int array with a length prefix.
-    private static int[] packBytes(byte[] bytes) {
-        int[] packed = new int[1 + (bytes.length + 3) / 4];
-        packed[0] = bytes.length;
-        for (int i = 0; i < bytes.length; i++)
-            packed[1 + (i >> 2)] |= (bytes[i] & 0xFF) << ((i & 3) * 8);
-        return packed;
-    }
-
-    private static byte[] unpackBytes(int[] packed) {
-        if (packed == null || packed.length == 0) return new byte[0];
-        int length = Math.max(0, Math.min(packed[0], (packed.length - 1) * 4));
+    /*private static byte[] readCheckpoint(ValueInput input) {
+        var encoded = input.read("round_checkpoint", Codec.BYTE_BUFFER);
+        if (encoded.isPresent()) {
+            var buffer = encoded.get();
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            return bytes;
+        }
+        // Compatibility with early 1.21.6 builds that packed bytes into int[].
+        int[] legacy = input.getIntArray("round_checkpoint").orElse(null);
+        if (legacy == null || legacy.length == 0) return new byte[0];
+        int length = Math.max(0, Math.min(legacy[0], (legacy.length - 1) * 4));
         byte[] bytes = new byte[length];
         for (int i = 0; i < length; i++)
-            bytes[i] = (byte) (packed[1 + (i >> 2)] >>> ((i & 3) * 8));
+            bytes[i] = (byte) (legacy[1 + (i >> 2)] >>> ((i & 3) * 8));
         return bytes;
     }
 
@@ -57,9 +59,10 @@ final class TableSaveData {
         output.putInt("chair_actions", chairActions);
         for (int i = 0; i < 4; i++) output.putString("seat_status_" + i, seatLabels[i]);
         output.putString("builder", builder);
-        // Unlimited match histories may exceed NBT's 65535-byte string limit.
+        // Store the same ByteArrayTag as 1.21.1 so saves stay interoperable across versions.
         if (!pendingMatchSnapshot.isEmpty())
-            output.putIntArray("round_checkpoint", packBytes(pendingMatchSnapshot.getBytes(StandardCharsets.UTF_8)));
+            output.store("round_checkpoint", Codec.BYTE_BUFFER,
+                    ByteBuffer.wrap(pendingMatchSnapshot.getBytes(StandardCharsets.UTF_8)));
         else output.discard("round_checkpoint");
     }
 
@@ -71,8 +74,7 @@ final class TableSaveData {
         botSeats = input.getIntOr("bot_seats", 0);
         chairActions = input.getIntOr("chair_actions", 0);
         for (int i = 0; i < 4; i++) seatLabels[i] = input.getStringOr("seat_status_" + i, "");
-        pendingMatchSnapshot = new String(
-                unpackBytes(input.getIntArray("round_checkpoint").orElse(new int[0])), StandardCharsets.UTF_8);
+        pendingMatchSnapshot = new String(readCheckpoint(input), StandardCharsets.UTF_8);
     }
 
     void save(CompoundTag output) {

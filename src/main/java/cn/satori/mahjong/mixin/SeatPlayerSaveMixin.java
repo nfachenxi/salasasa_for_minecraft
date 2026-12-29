@@ -40,12 +40,12 @@ abstract class SeatPlayerSaveMixin {
 
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void salasasa$recoverLegacyExit(ValueInput input, CallbackInfo ci) {
-        input.child("RootVehicle").ifPresent(root ->
-                root.child("Entity").ifPresent(entity -> {
-                    if (entity.getStringOr("id", "").isEmpty()) {
-                        TableSeating.recoverLegacySeat((ServerPlayer) (Object) this);
-                    }
-                }));
+        input.child("RootVehicle").ifPresent(root -> {
+            var entity = root.child("Entity");
+            if (entity.isEmpty() || entity.get().getStringOr("id", "").isEmpty()) {
+                TableSeating.recoverLegacySeat((ServerPlayer) (Object) this);
+            }
+        });
     }
     *///?} else {
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))

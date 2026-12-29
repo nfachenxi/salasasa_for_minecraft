@@ -256,6 +256,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
 
     @Override
     public void submit(State state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState cameraState) {
+        HandTilePicker.setProjectionMatrix(cameraState);
         if (!state.complete) return;
         SubmitBufferSource sbs = new SubmitBufferSource();
         Quaternionf camOrientation = new Quaternionf(cameraState.orientation);

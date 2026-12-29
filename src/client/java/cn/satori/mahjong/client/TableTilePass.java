@@ -129,7 +129,11 @@ public final class TableTilePass {
     private static int tintForStyle(int style) {
         if ((style & 32) != 0) return 0xFF767676;
         if ((style & 64) != 0) return 0xFF7AAEFF;
-        if ((style & 1) != 0) return 0xFFFFF2C2;
+        if ((style & 1) != 0) return 0xFF8C8C8C;
+        if ((style & 16) != 0) return 0xFFFF8C8C;
+        if ((style & 4) != 0) return 0xFFA3E3FF;
+        if ((style & 8) != 0) return 0xFFDDF4FF;
+        if ((style & 2) != 0) return 0xFFFFE8B0;
         return 0xFFFFFFFF;
     }
     *///?} else {
