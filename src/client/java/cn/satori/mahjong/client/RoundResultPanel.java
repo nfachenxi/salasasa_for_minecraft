@@ -2,6 +2,8 @@ package cn.satori.mahjong.client;
 
 import static cn.salasasa.platform.PlatformText.tr;
 
+import cn.satori.mahjong.protocol.SettlementLimit;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
@@ -28,6 +30,10 @@ final class RoundResultPanel {
     private static final long FAN_FADE_NS = 140_000_000L;
     private static final long DRAW_CAPTION_NS = 2_000_000_000L;
     private static final long NOTEN_PENALTY_NS = 3_000_000_000L;
+    private static final long RANK_FADE_NS = 240_000_000L;
+    private static final long RANK_PULSE_NS = 720_000_000L;
+    private static final int RANK_BADGE_HEIGHT = 16;
+    private static final int RANK_ROW_HEIGHT = 22;
     private static final int SEAT_CARD_HEIGHT = 22;
     private static final int FAN_ROW_HEIGHT = 17;
     private static final int FAN_VALUE_HEIGHT = 12;
@@ -65,6 +71,7 @@ final class RoundResultPanel {
     private long createdAt = System.nanoTime();
     private boolean widgetsRevealed;
     private boolean winGong;
+    private SettlementLimit.Value rankLimit;
     private boolean confirmRevealed;
     private int fanPage = -1;
     boolean hidden;
@@ -327,11 +334,12 @@ final class RoundResultPanel {
             panel.birdHits = PlayBoard.number(hongzhong, "bird_hits", 0);
         }
         double score = j.has("hu_score") && !j.get("hu_score").isJsonNull() ? j.get("hu_score").getAsDouble() : 0;
+        panel.rankLimit = SettlementLimit.resolve(channel, j);
         panel.winGong = panel.isWin && switch (channel) {
             case "hongque" -> score >= 30;
             case "qingque" -> score > 18.5;
             case "GB" -> score - flowers.size() >= 64;
-            case "riichi" -> fans.stream().anyMatch(fan -> fan.value().contains("役满"));
+            case "riichi" -> SettlementLimit.triggersWinGong(panel.rankLimit);
             default -> false;
         };
         if (channel.equals("GB") && !huClass.equals("cuohe"))
@@ -393,6 +401,7 @@ final class RoundResultPanel {
         boolean hasTiles = !concealed.isEmpty() || !melds.isEmpty() || winTile > 0;
         return 26
                 + (hasTiles ? 30 : 0)
+                + (rankLimit != null ? RANK_ROW_HEIGHT : 0)
                 + settlementDetailsHeight()
                 + (!summary.isEmpty() ? 16 : 0)
                 + (seats.size() == 3 ? 1 : 2) * seatRowStep() + seatCardHeight()
@@ -546,6 +555,10 @@ final class RoundResultPanel {
 
         long frameTime = System.nanoTime();
         long sincePopup = sincePopup(frameTime);
+        if (rankLimit != null) {
+            renderRankBadge(g, font, left + 10, y, w - 20, sincePopup, frameTime);
+            y += RANK_ROW_HEIGHT;
+        }
         int detailsHeight = settlementDetailsHeight();
         if (detailsHeight > 0)
             renderDetails(g, font, left + 8, right - 8, y, detailsHeight, visibleFans(frameTime), sincePopup);
@@ -608,6 +621,59 @@ final class RoundResultPanel {
             if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }
         if (animating) GuiCompat.popPose(g);
+    }
+
+    private void renderRankBadge(GuiGraphics g, Font font, int x, int y, int maxWidth, long sincePopup, long now) {
+        long start = fans.isEmpty() ? 0 : (fans.size() + 1L) * FAN_STEP_NS;
+        long elapsed = sincePopup - start;
+        if (elapsed < 0) return;
+        float progress = Math.clamp(elapsed / (float) RANK_FADE_NS, 0f, 1f);
+        float eased = progress * progress * (3f - 2f * progress);
+        int alpha = Math.round(eased * 255f);
+        if (alpha <= 0) return;
+        RankStyle style = rankStyle(rankLimit);
+        int borderAlpha = alpha;
+        if (rankLimit.isYakuman()) {
+            float pulse = 0.82f + 0.18f * (float) Math.sin(now / (double) RANK_PULSE_NS * Math.PI * 2d);
+            borderAlpha = Math.round(alpha * pulse);
+        }
+        String label = rankLimit.labelUsesMultiplier()
+                ? tr(rankLimit.labelKey(), rankLimit.multiplier())
+                : tr(rankLimit.labelKey());
+        String fitted = fitText(font, label, Math.max(0, maxWidth - 16));
+        int badgeWidth = Math.min(maxWidth, font.width(fitted) + 16);
+        int badgeX = x;
+        int badgeY = y + 1;
+        int right = badgeX + badgeWidth;
+        int bottom = badgeY + RANK_BADGE_HEIGHT;
+        g.fill(badgeX + 1, badgeY + 1, right + 1, bottom + 1, (alpha * 70 / 255 << 24));
+        g.fill(badgeX, badgeY, right, bottom, withAlpha(style.background(), alpha * 220 / 255));
+        int border = withAlpha(style.border(), borderAlpha);
+        g.fill(badgeX, badgeY, right, badgeY + 1, border);
+        g.fill(badgeX, bottom - 1, right, bottom, border);
+        g.fill(badgeX, badgeY, badgeX + 1, bottom, border);
+        g.fill(right - 1, badgeY, right, bottom, border);
+        g.fill(badgeX + 2, badgeY + 2, badgeX + 4, bottom - 2, withAlpha(style.accent(), alpha));
+        g.drawString(font, fitted, badgeX + 8, badgeY + 4, withAlpha(style.text(), alpha), false);
+    }
+
+    private record RankStyle(int background, int border, int accent, int text) {}
+
+    private static RankStyle rankStyle(SettlementLimit.Value value) {
+        return switch (value.rank()) {
+            case MANGAN -> new RankStyle(0x1f4d46, 0x63c7a6, 0x8ee6c4, 0xd9f7ea);
+            case HANEMAN -> new RankStyle(0x1e4560, 0x6bb6e8, 0x9ad4ff, 0xdff2ff);
+            case BAIMAN -> new RankStyle(0x5a3418, 0xf0a14a, 0xffc36b, 0xfff0d2);
+            case SANBAIMAN -> new RankStyle(0x55203a, 0xf06f9c, 0xff95b8, 0xffe0ea);
+            case KAZOE_YAKUMAN -> new RankStyle(0x3c255c, 0xb18cff, 0xd2b8ff, 0xf0e6ff);
+            case YAKUMAN -> value.isMultipleYakuman()
+                    ? new RankStyle(0x681c24, 0xffd76a, 0xfff0a0, 0xfff6cf)
+                    : new RankStyle(0x5a1f1a, 0xffb347, 0xffd479, 0xfff0c2);
+        };
+    }
+
+    private static int withAlpha(int rgb, int alpha) {
+        return (Math.clamp(alpha, 0, 255) << 24) | (rgb & 0xffffff);
     }
 
     private void renderDetails(GuiGraphics g, Font font, int left, int right, int y, int height,
