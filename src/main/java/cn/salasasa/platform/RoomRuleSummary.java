@@ -19,7 +19,10 @@ public final class RoomRuleSummary {
             "blood_battle", "open_cuohe", "cuohe_type", "tactical_call", "tactical_grace_seconds", "real_time",
             "claim_protection", "hepai_limit", "starting_score", "red_dora", "allow_kuikae", "open_xiru",
             "open_tobi", "hepai_way", LobbyRules.WASHIZU_TRANSPARENCY_MODE, "washizu_red_opaque",
-            LobbyRules.WASHIZU_BLOOD_RULES, LobbyRules.WASHIZU_BLOOD_LIMIT, "count_tips", "pointer_tips", "dora_tips",
+            LobbyRules.WASHIZU_BLOOD_RULES, LobbyRules.WASHIZU_BLOOD_LIMIT,
+            LobbyRules.WASHIZU_DESK_PROJECTION, LobbyRules.WASHIZU_DISCARD_DRAW_70,
+            LobbyRules.WASHIZU_MC_HEALTH_LINK, LobbyRules.WASHIZU_LETHAL_BLOOD,
+            "count_tips", "pointer_tips", "dora_tips",
             "has_password", "tourist_limit", "allow_spectator", "bot_speed");
     private static final Set<String> COMMON_EDITOR_FIELDS = Set.of(
             "roundTimerValue", "stepTimerValue", "tips", "count_tips", "pointer_tips",
@@ -213,6 +216,10 @@ public final class RoomRuleSummary {
             case LobbyRules.WASHIZU_BLOOD_RULES -> "抽血计分";
             case LobbyRules.WASHIZU_BLOOD_LIMIT -> "抽血上限";
             case LobbyRules.WASHIZU_TRANSPARENCY_MODE -> "透明牌比例";
+            case LobbyRules.WASHIZU_DESK_PROJECTION -> "桌面透明牌俯视映射";
+            case LobbyRules.WASHIZU_DISCARD_DRAW_70 -> "70张舍牌流局";
+            case LobbyRules.WASHIZU_MC_HEALTH_LINK -> "MC真实血量联动";
+            case LobbyRules.WASHIZU_LETHAL_BLOOD -> "达上限处决致死";
             case "dora_tips" -> "宝牌提示";
             case "bot_speed" -> "机器人速度";
             default -> key;

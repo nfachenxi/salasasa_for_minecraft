@@ -23,20 +23,34 @@ public record RoundCheckpoint(
                        List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn,
                        @SerializedName("blood_cc") Integer bloodCc,
                        @SerializedName("blood_limit_cc") Integer bloodLimitCc,
-                       @SerializedName("blood_delta_cc") int bloodDeltaCc) {
+                       @SerializedName("blood_delta_cc") int bloodDeltaCc,
+                       @SerializedName("hand_order") List<Integer> handOrder) {
         public Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
                     List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn) {
-            this(id, uid, name, bot, original, score, bank, history, rounds, penalty, withdrawn, null, null, 0);
+            this(id, uid, name, bot, original, score, bank, history, rounds, penalty, withdrawn, null, null, 0, null);
+        }
+
+        public Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
+                    List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn,
+                    Integer bloodCc, Integer bloodLimitCc, int bloodDeltaCc) {
+            this(id, uid, name, bot, original, score, bank, history, rounds, penalty, withdrawn,
+                    bloodCc, bloodLimitCc, bloodDeltaCc, null);
         }
 
         public Seat {
             history = List.copyOf(history);
             rounds = List.copyOf(rounds);
+            handOrder = handOrder == null ? null : List.copyOf(handOrder);
         }
 
         Seat withOwner(TablePlayer p, boolean withdrawn) {
             return new Seat(p.id, p.uid, p.name, p.bot, original, score, bank, history, rounds, penalty,
-                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc);
+                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc, handOrder);
+        }
+
+        Seat withHandOrder(List<Integer> order) {
+            return new Seat(id, uid, name, bot, original, score, bank, history, rounds, penalty,
+                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc, order);
         }
     }
 
@@ -65,11 +79,18 @@ public record RoundCheckpoint(
 
     @Override public JsonObject options() { return options.deepCopy(); }
 
+    static List<Integer> handOrder(TablePlayer p, boolean settled) {
+        if (settled || p == null || p.hand.isAutomatic()) return null;
+        var order = p.hand.order();
+        return order.isEmpty() ? null : List.copyOf(order);
+    }
+
     static RoundCheckpoint capture(LocalMatch game, boolean settled) {
         var seats = game.seats.stream().map(p -> new Seat(p.id, p.uid, p.name, p.bot, p.original,
                 p.score, p.bank, p.history, p.rounds, game.riichiFlow.resultPenalty(p),
                 game.withdrawn.contains(p), game.washizuBloodRules ? p.bloodCc : null,
-                game.washizuBloodRules ? p.bloodLimitCc : null, p.bloodDeltaCc)).toList();
+                game.washizuBloodRules ? p.bloodLimitCc : null, p.bloodDeltaCc,
+                handOrder(p, settled))).toList();
         var result = settled ? new Settlement(game.outcome, game.firstNextDealer, game.lastWinner,
                 game.roundWinners, game.tenpai) : null;
         return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
@@ -92,7 +113,7 @@ public record RoundCheckpoint(
             if (chombo != null && chombo.seat() == i) penalty += chombo.matchPenalty();
             seats.add(new Seat(p.id, p.uid, p.name, p.bot, p.original, score, p.bank, history, rounds,
                     penalty, game.withdrawn.contains(p), blood, blood == null ? null : p.bloodLimitCc,
-                    blood == null ? 0 : p.roundBloodDelta(game.washizuStartingScore, score)));
+                    blood == null ? 0 : p.roundBloodDelta(game.washizuStartingScore, score), null));
         }
         int remainingSticks = game.sticks - (chombo == null ? 0 : chombo.refunded());
         var result = new Settlement(chombo == null ? "win" : "cuohe", game.firstNextDealer,
@@ -111,6 +132,25 @@ public record RoundCheckpoint(
         }
         return new RoundCheckpoint(matchId, preset, options, seed, round, serial, dealer, honba, sticks,
                 tick, updated, teamRoundDifferences, previousGold, game.withdrawalRevision, settlement, openingDice);
+    }
+
+    RoundCheckpoint withHandLayouts(LocalMatch game) {
+        var updated = new ArrayList<Seat>(seats.size());
+        for (var seat : seats) {
+            var player = game.identities.get(seat.id());
+            updated.add(seat.withHandOrder(handOrder(player, false)));
+        }
+        return new RoundCheckpoint(matchId, preset, options, seed, round, serial, dealer, honba, sticks,
+                tick, updated, teamRoundDifferences, previousGold, withdrawalRevision, settlement, openingDice);
+    }
+
+    Map<UUID, List<Integer>> handLayouts() {
+        if (seats.isEmpty()) return Map.of();
+        var result = new LinkedHashMap<UUID, List<Integer>>();
+        for (var seat : seats)
+            if (seat.handOrder() != null && !seat.handOrder().isEmpty())
+                result.put(seat.id(), seat.handOrder());
+        return result;
     }
 
     void restoreInto(LocalMatch game) {

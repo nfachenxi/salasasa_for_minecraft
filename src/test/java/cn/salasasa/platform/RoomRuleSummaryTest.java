@@ -3,6 +3,7 @@ package cn.salasasa.platform;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -121,6 +122,54 @@ class RoomRuleSummaryTest {
             assertFalse(RoomRuleSummary.rows(other, "立直麻将").stream()
                     .anyMatch(row -> row.label().equals("赤五固定为实体牌")), preset);
         }
+    }
+
+    @Test void washizuPhaseThreeSwitchesHaveLabelsDefaultsAndHideForOtherRules() {
+        var washizu = LobbyRules.tableConfig("riichi_washizu", new JsonObject());
+        var expected = Map.of(
+                LobbyRules.WASHIZU_DESK_PROJECTION, List.of("桌面透明牌俯视映射", "开启", "关闭"),
+                LobbyRules.WASHIZU_DISCARD_DRAW_70, List.of("70张舍牌流局", "开启", "关闭"),
+                LobbyRules.WASHIZU_MC_HEALTH_LINK, List.of("MC真实血量联动", "开启", "关闭"),
+                LobbyRules.WASHIZU_LETHAL_BLOOD, List.of("达上限处决致死", "关闭", "开启"));
+        for (var entry : expected.entrySet()) {
+            String key = entry.getKey();
+            var labels = entry.getValue();
+            assertTrue(RoomRuleSummary.showsOption(washizu, key), key);
+            assertTrue(RoomRuleSummary.showsEditorOption(washizu, key), key);
+            assertEquals(labels.get(0), RoomRuleSummary.label(key));
+            assertTrue(RoomRuleSummary.rows(washizu, "鹫巢麻将")
+                    .contains(new RoomRuleSummary.Row(labels.get(0), labels.get(1))), key);
+            washizu.addProperty(key, key.equals(LobbyRules.WASHIZU_LETHAL_BLOOD));
+            assertTrue(RoomRuleSummary.rows(washizu, "鹫巢麻将")
+                    .contains(new RoomRuleSummary.Row(labels.get(0), labels.get(2))), key);
+        }
+        for (String preset : List.of("majsoul", "tenhou", "riichi_sanma", "sichuan")) {
+            var other = LobbyRules.tableConfig(preset, new JsonObject());
+            var rows = RoomRuleSummary.rows(other, "其他规则");
+            for (var entry : expected.entrySet()) {
+                assertFalse(RoomRuleSummary.showsOption(other, entry.getKey()), preset + " " + entry.getKey());
+                assertFalse(RoomRuleSummary.showsEditorOption(other, entry.getKey()), preset + " " + entry.getKey());
+                assertFalse(rows.stream().anyMatch(row -> row.label().equals(entry.getValue().get(0))),
+                        preset + " " + entry.getKey());
+            }
+        }
+        // Malformed switch values fall back to safe defaults and non-Washizu rooms stay false.
+        var malformed = new JsonObject();
+        malformed.addProperty("sub_rule", "riichi/washizu");
+        malformed.addProperty(LobbyRules.WASHIZU_DESK_PROJECTION, "yes");
+        malformed.addProperty(LobbyRules.WASHIZU_DISCARD_DRAW_70, 0);
+        malformed.addProperty(LobbyRules.WASHIZU_MC_HEALTH_LINK, "true");
+        malformed.addProperty(LobbyRules.WASHIZU_LETHAL_BLOOD, 1);
+        assertTrue(LobbyRules.washizuDeskProjection(malformed));
+        assertTrue(LobbyRules.washizuDiscardDraw70(malformed));
+        assertTrue(LobbyRules.washizuMcHealthLink(malformed));
+        assertFalse(LobbyRules.washizuLethalBlood(malformed));
+        var plain = new JsonObject();
+        plain.addProperty("sub_rule", "riichi/standard");
+        plain.addProperty(LobbyRules.WASHIZU_DESK_PROJECTION, false);
+        plain.addProperty(LobbyRules.WASHIZU_LETHAL_BLOOD, true);
+        assertFalse(LobbyRules.washizuDeskProjection(plain));
+        assertFalse(LobbyRules.washizuLethalBlood(plain));
     }
 
     @Test void otherRulesKeepTheirOwnDetailsAndPrivateRoomDataIsNeverRendered() {

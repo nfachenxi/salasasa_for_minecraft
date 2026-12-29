@@ -2,6 +2,7 @@ package cn.salasasa.local;
 
 import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Comparator;
 import java.util.RandomAccess;
@@ -72,9 +73,24 @@ final class LocalHand extends AbstractList<Integer> implements RandomAccess {
         return arrangement == null ? List.of() : arrangement.stream().map(copies::indexOf).toList();
     }
 
+    boolean isAutomatic() {
+        return arrangement == null;
+    }
+
     void arrange(List<Integer> order) {
         arrangement = new ArrayList<>(order.stream().map(copies::get).toList());
         revision++;
+    }
+
+    /** Restore a previously saved permutation against the freshly dealt copies. */
+    boolean restoreOrder(List<Integer> order) {
+        if (order == null || order.isEmpty() || order.size() != copies.size()) return false;
+        var seen = new HashSet<Integer>();
+        for (Integer index : order)
+            if (index == null || index < 0 || index >= copies.size() || !seen.add(index)) return false;
+        arrangement = new ArrayList<>(order.stream().map(copies::get).toList());
+        revision++;
+        return true;
     }
 
     void automatic() {

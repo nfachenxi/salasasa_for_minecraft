@@ -110,6 +110,11 @@ public final class LobbyRules {
     public static final String WASHIZU_BLOOD_LIMIT = "washizu_blood_limit_cc";
     public static final String WASHIZU_TRANSPARENCY_MODE = "washizu_transparency_mode";
     public static final String WASHIZU_TRANSPARENT_COUNT = "washizu_transparent_count";
+    public static final String WASHIZU_DESK_PROJECTION = "washizu_desk_projection";
+    public static final String WASHIZU_DISCARD_DRAW_70 = "washizu_discard_draw_70";
+    public static final String WASHIZU_MC_HEALTH_LINK = "washizu_mc_health_link";
+    public static final String WASHIZU_LETHAL_BLOOD = "washizu_lethal_blood";
+    public static final int WASHIZU_DISCARD_LIMIT = 70;
     public static final List<Integer> WASHIZU_BLOOD_LIMITS = List.of(1500, 2000, 2500, 3000);
     public static final List<Integer> WASHIZU_TRANSPARENT_COUNTS = List.of(3, 2, 4);
 
@@ -118,6 +123,30 @@ public final class LobbyRules {
         var value = room.get(WASHIZU_BLOOD_RULES);
         return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()
                 || value.getAsBoolean();
+    }
+
+    private static boolean washizuFlag(JsonObject room, String key, boolean fallback) {
+        if (!RuleCatalog.WASHIZU.equals(string(room, "sub_rule"))) return false;
+        var value = room.get(key);
+        if (value == null || value.isJsonNull()) return fallback;
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) return fallback;
+        return value.getAsBoolean();
+    }
+
+    public static boolean washizuDeskProjection(JsonObject room) {
+        return washizuFlag(room, WASHIZU_DESK_PROJECTION, true);
+    }
+
+    public static boolean washizuDiscardDraw70(JsonObject room) {
+        return washizuFlag(room, WASHIZU_DISCARD_DRAW_70, true);
+    }
+
+    public static boolean washizuMcHealthLink(JsonObject room) {
+        return washizuFlag(room, WASHIZU_MC_HEALTH_LINK, true);
+    }
+
+    public static boolean washizuLethalBlood(JsonObject room) {
+        return washizuFlag(room, WASHIZU_LETHAL_BLOOD, false);
     }
 
     public static int washizuBloodLimit(JsonObject room) {
@@ -152,6 +181,20 @@ public final class LobbyRules {
         target.addProperty(WASHIZU_BLOOD_LIMIT, washizuBloodLimit(source));
         target.addProperty(WASHIZU_TRANSPARENCY_MODE, washizuTransparentCount(source));
         target.remove(WASHIZU_TRANSPARENT_COUNT);
+        ensureWashizuSwitch(target, WASHIZU_DESK_PROJECTION, true);
+        ensureWashizuSwitch(target, WASHIZU_DISCARD_DRAW_70, true);
+        ensureWashizuSwitch(target, WASHIZU_MC_HEALTH_LINK, true);
+        ensureWashizuSwitch(target, WASHIZU_LETHAL_BLOOD, false);
+        if (target.has("detailed_config") && target.get("detailed_config").isJsonObject()) {
+            var detail = target.getAsJsonObject("detailed_config");
+            if (!detail.has("rank_points")) detail.addProperty("rank_points", "none");
+        }
+    }
+
+    /** Fill defaults for legacy saved rooms, but leave explicitly typed invalid switches for validation. */
+    private static void ensureWashizuSwitch(JsonObject target, String key, boolean fallback) {
+        var value = target.get(key);
+        if (value == null || value.isJsonNull()) target.addProperty(key, fallback);
     }
 
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
@@ -229,6 +272,7 @@ public final class LobbyRules {
                     JsonObject room = createRiichi("Minecraft", "majsoul");
                     room.addProperty("sub_rule", RuleCatalog.WASHIZU);
                     room.addProperty("washizu_red_opaque", true);
+                    room.getAsJsonObject("detailed_config").addProperty("rank_points", "none");
                     applyWashizuOptions(room, room);
                     yield room;
                 }

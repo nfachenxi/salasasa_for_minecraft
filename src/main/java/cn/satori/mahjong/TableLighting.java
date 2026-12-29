@@ -12,6 +12,9 @@ public final class TableLighting {
             BlockPos center,
             net.minecraft.world.level.block.state.BlockState state,
             TableBlockEntity table) {
+        if (level instanceof net.minecraft.server.level.ServerLevel) {
+            table.session.serverTick();
+        }
         if (level.getGameTime() % 20 == 0) {
             refresh(level, center);
             if (level instanceof net.minecraft.server.level.ServerLevel) {

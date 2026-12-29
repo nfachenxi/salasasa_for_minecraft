@@ -69,6 +69,45 @@ class LocalRoomSettingsTest {
         }
     }
 
+    @Test void washizuPhaseThreeSwitchesRoundTripAndRejectInvalidTypes() {
+        var form = LobbyRules.tableConfig("riichi_washizu", new JsonObject());
+        assertTrue(form.get("washizu_desk_projection").getAsBoolean());
+        assertTrue(form.get("washizu_discard_draw_70").getAsBoolean());
+        assertTrue(form.get("washizu_mc_health_link").getAsBoolean());
+        assertFalse(form.get("washizu_lethal_blood").getAsBoolean());
+        assertEquals("none", form.getAsJsonObject("detailed_config").get("rank_points").getAsString());
+
+        form.addProperty("roomname", "鹫巢三期");
+        form.addProperty("washizu_desk_projection", false);
+        form.addProperty("washizu_discard_draw_70", false);
+        form.addProperty("washizu_mc_health_link", false);
+        form.addProperty("washizu_lethal_blood", true);
+        form.getAsJsonObject("detailed_config").addProperty("rank_points", "5_15");
+        var edited = LocalRoomSettings.read("riichi_washizu", form);
+        assertFalse(edited.get("washizu_desk_projection").getAsBoolean());
+        assertFalse(edited.get("washizu_discard_draw_70").getAsBoolean());
+        assertFalse(edited.get("washizu_mc_health_link").getAsBoolean());
+        assertTrue(edited.get("washizu_lethal_blood").getAsBoolean());
+        assertEquals("5_15", edited.getAsJsonObject("detailed_config").get("rank_points").getAsString());
+        var label = TableRoomLabel.describe("riichi_washizu", edited, false);
+        assertTrue(label.contains("70张舍牌流局 关闭"));
+        assertTrue(label.contains("达上限处决致死 开启"));
+        assertTrue(label.contains("顺位分 15/5/-5/-15"));
+
+        for (var key : List.of("washizu_desk_projection", "washizu_discard_draw_70",
+                "washizu_mc_health_link", "washizu_lethal_blood")) {
+            for (var invalid : List.of(new com.google.gson.JsonPrimitive("yes"),
+                    new com.google.gson.JsonPrimitive(1), new com.google.gson.JsonPrimitive("true"))) {
+                var bad = new JsonObject();
+                bad.addProperty("roomname", "坏设置");
+                bad.addProperty(key, invalid.getAsString());
+                if (invalid.getAsJsonPrimitive().isNumber()) bad.addProperty(key, 1);
+                assertThrows(IllegalArgumentException.class,
+                        () -> LocalRoomSettings.read("riichi_washizu", bad), key + " " + invalid);
+            }
+        }
+    }
+
     @Test void washizuCreationNormalizesBloodAndTransparencyOptions() {
         var form = new JsonObject();
         form.addProperty("washizu_blood_rules", false);

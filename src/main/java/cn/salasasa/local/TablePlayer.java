@@ -186,6 +186,8 @@ final class TablePlayer {
     }
 
     JsonObject handLayout() {
-        return obj("revision", hand.revision(), "order", hand.order());
+        var layout = obj("revision", hand.revision(), "order", hand.order());
+        layout.addProperty("automatic", hand.isAutomatic());
+        return layout;
     }
 }

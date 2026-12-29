@@ -57,6 +57,7 @@ final class LocalMatch {
     final int maxRound, stepTime, roundTime, minimum, delay, playerCount;
     final boolean gb, riichi, sichuan, sanma, qingque, hongque, doubles, exchange, xueliu, casual, untimed;
     final boolean washizu, washizuRedOpaque, competitiveWashizu, washizuBloodRules;
+    final boolean washizuDeskProjection, washizuDiscardDraw70, washizuMcHealthLink, washizuLethalBlood;
     final int washizuBloodLimit, washizuStartingScore;
     final HongqueTableFlow hongqueFlow;
     final ClassicalTableFlow classicalFlow;
@@ -184,10 +185,20 @@ final class LocalMatch {
         washizuRedOpaque = washizu && flag(config, "washizu_red_opaque", true);
         washizuBloodRules = LobbyRules.washizuBloodRules(config);
         washizuBloodLimit = LobbyRules.washizuBloodLimit(config);
+        washizuDeskProjection = washizu && LobbyRules.washizuDeskProjection(config);
+        washizuDiscardDraw70 = washizu && LobbyRules.washizuDiscardDraw70(config);
+        washizuMcHealthLink = washizu && LobbyRules.washizuMcHealthLink(config);
+        washizuLethalBlood = washizu && LobbyRules.washizuLethalBlood(config);
         washizuStartingScore = num(config, "starting_score", 25000);
         if (washizu) {
+            config.addProperty(LobbyRules.WASHIZU_DESK_PROJECTION, washizuDeskProjection);
+            config.addProperty(LobbyRules.WASHIZU_DISCARD_DRAW_70, washizuDiscardDraw70);
+            config.addProperty(LobbyRules.WASHIZU_MC_HEALTH_LINK, washizuMcHealthLink);
+            config.addProperty(LobbyRules.WASHIZU_LETHAL_BLOOD, washizuLethalBlood);
             for (var key : List.of(LobbyRules.WASHIZU_BLOOD_RULES, LobbyRules.WASHIZU_BLOOD_LIMIT,
-                    LobbyRules.WASHIZU_TRANSPARENCY_MODE))
+                    LobbyRules.WASHIZU_TRANSPARENCY_MODE, LobbyRules.WASHIZU_DESK_PROJECTION,
+                    LobbyRules.WASHIZU_DISCARD_DRAW_70, LobbyRules.WASHIZU_MC_HEALTH_LINK,
+                    LobbyRules.WASHIZU_LETHAL_BLOOD))
                 this.options.add(key, config.get(key).deepCopy());
             this.options.remove(LobbyRules.WASHIZU_TRANSPARENT_COUNT);
         }
@@ -254,6 +265,7 @@ final class LocalMatch {
         JsonObject ids = new JsonObject();
         for (var p : seats) ids.addProperty(p.id.toString(), p.uid);
         output.accept(obj("event", "started", "game", id, "seats", ids));
+        if (washizu && phase != Phase.READY) emitWashizuBlood();
         // Settled hands need no wall. The first return advances or opens final confirmation.
         if (phase != Phase.READY) beginRound();
     }
@@ -280,6 +292,7 @@ final class LocalMatch {
 
     void beginRound() {
         boolean redealing = wall == null && boundary != null && boundary.settlement() == null;
+        var restoredLayouts = redealing ? boundary.handLayouts() : Map.<UUID, List<Integer>>of();
         clearWindow();
         phase = null;
         settlements.clear();
@@ -351,7 +364,13 @@ final class LocalMatch {
             seats.get(turn).drawn = !zhongyong && shanghaiFlow == null;
         }
         if (shanxiFlow != null) shanxiFlow.begin(random);
-        for (var p : seats) if (p.bot >= 0) sortBotHand(p);
+        for (var p : seats) {
+            if (p.bot >= 0) sortBotHand(p);
+            else {
+                var order = restoredLayouts.get(p.id);
+                if (order != null) p.hand.restoreOrder(order);
+            }
+        }
         output.accept(
                 obj(
                         "event",
@@ -379,7 +398,7 @@ final class LocalMatch {
             handWindow();
         } else if (qingque) draw(turn, "deal_tile");
         else openingFlowers(0);
-        if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening);
+        if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening.withHandLayouts(this));
     }
 
     JsonObject packet(String name, String key, JsonObject data) {
@@ -426,7 +445,7 @@ final class LocalMatch {
             boolean revealed = exposed != null && !other.disconnected && exposed.equals(other.hand);
             if (exposed != null && !revealed) exposedHands.remove(other.id);
             var row = other.view(i, casual || sichuanHandsRevealed, competitiveWashizu);
-            if (!casual) row.remove("local_hand_layout");
+            if (!casual || washizu) row.remove("local_hand_layout");
             else row.getAsJsonObject("local_hand_layout").add("copy_ids", obj("v", other.hand.copyIds()).get("v"));
             if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (sichuanHandsRevealed) row.addProperty("settlement_revealed", true);
@@ -471,6 +490,8 @@ final class LocalMatch {
                 "kan_dora_indicators", kanDora,
                 "players_info", rows);
         if (wall != null) wall.addSnapshot(snapshot, phase == null, riichi ? openingRemainingMillis() : 0L);
+        addWashizuFlags(snapshot);
+        addWashizuCounts(snapshot);
         addRegionalInfo(snapshot, null);
         return snapshot;
     }
@@ -479,6 +500,62 @@ final class LocalMatch {
         if (openingHoldUntil <= 0L) return 0L;
         long left = openingHoldUntil - nanoTime.getAsLong();
         return left <= 0L ? 0L : (left + 999_999L) / 1_000_000L;
+    }
+
+    /** Total discard actions across all seats, including called discards kept in oldRiver. */
+    int washizuDiscards() {
+        return seats.stream().mapToInt(p -> p.oldRiver.size()).sum();
+    }
+
+    int washizuDiscardsLeft() {
+        if (!washizu) return 0;
+        if (!washizuDiscardDraw70) return wall == null ? 0 : wall.remaining();
+        return Math.max(0, LobbyRules.WASHIZU_DISCARD_LIMIT - washizuDiscards());
+    }
+
+    int washizuDrawsLeft() {
+        if (!washizu || wall == null) return 0;
+        return washizuDiscardDraw70
+                ? Math.min(wall.remaining(), washizuDiscardsLeft())
+                : wall.remaining();
+    }
+
+    private boolean washizuDiscardDrawReached() {
+        return washizu && washizuDiscardDraw70
+                && washizuDiscards() >= LobbyRules.WASHIZU_DISCARD_LIMIT;
+    }
+
+    private void addWashizuFlags(JsonObject target) {
+        if (!washizu) return;
+        target.addProperty("washizu_layouts", true);
+        target.addProperty("auto_sort_default", false);
+        target.addProperty("washizu_desk_projection", washizuDeskProjection);
+        target.addProperty("washizu_mc_health_link", washizuMcHealthLink);
+        target.addProperty("washizu_lethal_blood", washizuLethalBlood);
+    }
+
+    private void addWashizuCounts(JsonObject target) {
+        if (!washizu) return;
+        target.addProperty(LobbyRules.WASHIZU_DISCARD_DRAW_70, washizuDiscardDraw70);
+        target.addProperty("washizu_discard_limit",
+                washizuDiscardDraw70 ? LobbyRules.WASHIZU_DISCARD_LIMIT : 0);
+        target.addProperty("washizu_discards", washizuDiscards());
+        target.addProperty("washizu_discards_left", washizuDiscardsLeft());
+        target.addProperty("washizu_draws_left", washizuDrawsLeft());
+    }
+
+    private void emitWashizuBlood() {
+        if (!washizu) return;
+        var rows = new JsonArray();
+        for (var p : seats) {
+            rows.add(obj(
+                    "id", p.id.toString(),
+                    "original_player_index", p.original,
+                    "blood_cc", washizuBloodRules ? p.bloodCc : 0,
+                    "blood_limit_cc", washizuBloodRules ? p.bloodLimitCc : 0,
+                    "lethal", washizuLethalBlood));
+        }
+        output.accept(obj("event", "washizuBlood", "rows", rows));
     }
 
     void emitWorldView() {
@@ -523,6 +600,7 @@ final class LocalMatch {
         if (washizu) {
             info.addProperty(LobbyRules.WASHIZU_BLOOD_RULES, washizuBloodRules);
             info.addProperty(LobbyRules.WASHIZU_BLOOD_LIMIT, washizuBloodLimit);
+            addWashizuFlags(info);
         }
         var packet = packet("game_start", "game_info", info);
         packet.addProperty("restore_hand", true);
@@ -537,6 +615,7 @@ final class LocalMatch {
         for (int i = 0; i < playerCount; i++) {
             var other = seats.get(i);
             var row = other.view(i, other == p || casual, competitiveWashizu);
+            if (washizu && other != p) row.remove("local_hand_layout");
             if (hideConcealedKongs() && other != p) {
                 row.add(
                         "combination_mask",
@@ -612,6 +691,8 @@ final class LocalMatch {
         long openingRemaining = riichi ? openingRemainingMillis() : 0L;
         wall.addSnapshot(info, phase == null, openingRemaining);
         if (openingRemaining > 0) info.addProperty("opening_millis", openingRemaining);
+        addWashizuFlags(info);
+        addWashizuCounts(info);
         var msg = packet("game_start", "game_info", info);
         msg.addProperty("timeout_auto_moqie", p.hosted);
         if (!settlements.isEmpty()) msg.add("settlement_restore", obj("v", settlements).get("v"));
@@ -844,6 +925,7 @@ final class LocalMatch {
                         TimeUnit.SECONDS.toMillis(p.bank),
                         "step_remaining_ms",
                         TimeUnit.SECONDS.toMillis(stepTime) + holdMs);
+        addWashizuCounts(ask);
         for (var e : extra.entrySet()) ask.add(e.getKey(), e.getValue());
         asks.put(p, ask);
         if (!hongque && wall != null) send(p, askPacket(p, ask));
@@ -964,6 +1046,9 @@ final class LocalMatch {
         voteGeneration++;
         if (reconnectAlarm != null) reconnectAlarm.cancel(false);
         clearWindow();
+        if (boundary != null && phase != Phase.READY && phase != Phase.FINISHED
+                && boundary.settlement() == null)
+            publish(boundary.withHandLayouts(this));
     }
 
     boolean frozen() {
@@ -1182,13 +1267,13 @@ final class LocalMatch {
 
     private void arrangeHand(TablePlayer owner, JsonObject message) {
         boolean current = num(message, "revision", -1) == owner.hand.revision();
-        var slots = message.get("slots");
+        var slots = message.has("slots") ? message.get("slots") : message.get("order");
         if (!current || frozen() || phase == Phase.READY || phase == Phase.EXCHANGE
                 || phase == Phase.EXCHANGE_ANIMATION) {
             sendHandArrangement(owner, owner);
             return;
         }
-        if (flag(message, "automatic", false)) owner.hand.automatic();
+        if (flag(message, "automatic", false) || owner.hand.isEmpty()) owner.hand.automatic();
         else {
             if (slots == null || !slots.isJsonArray() || slots.getAsJsonArray().size() != owner.hand.size()) {
                 sendHandArrangement(owner, owner);
@@ -1204,7 +1289,10 @@ final class LocalMatch {
         }
         // Publish the new revision while observers still have the previous drag pose.
         owner.hoveredIndex = -1;
-        for (var recipient : seats) if (recipient == owner || casual) sendHandArrangement(owner, recipient);
+        for (var recipient : seats)
+            if (recipient == owner || casual && !washizu) sendHandArrangement(owner, recipient);
+        if (boundary != null && phase != Phase.READY && phase != Phase.FINISHED && boundary.settlement() == null)
+            publish(boundary.withHandLayouts(this));
         emitWorldView();
         clearHandDrag(owner);
     }
@@ -2001,12 +2089,14 @@ final class LocalMatch {
                             tick,
                             "tile_count",
                             wuhanFlow == null ? wall.remaining() : wuhanFlow.playable());
+            addWashizuCounts(data);
             projection.entrySet().forEach(e -> data.add(e.getKey(), e.getValue()));
             if (openingFlower) data.addProperty("opening_buhua", true);
             addRegionalInfo(data, viewer == p ? p : null);
             if (viewer == p || casual) {
                 data.addProperty("deal_tile", tile);
                 addHandProjection(data, p);
+                if (washizu && viewer != p) data.remove("local_hand_layout");
             } else if (competitiveWashizu) {
                 data.addProperty("deal_tile", WashizuTiles.publicTile(tile));
             }
@@ -2021,11 +2111,14 @@ final class LocalMatch {
         info.addProperty("action_tick", ++tick);
         info.add("action_list", obj("v", List.of(a)).get("v"));
         addHandProjection(info, seats.get(actor));
+        addWashizuCounts(info);
         var others = info.deepCopy();
-        if (!casual) {
+        if (!casual || washizu) {
             others.remove("local_hand_layout");
-            others.remove("local_hand_tiles");
-            others.remove("local_hand_index");
+            if (!casual) {
+                others.remove("local_hand_tiles");
+                others.remove("local_hand_index");
+            }
         }
         if (competitiveWashizu) others.remove("cut_tile_index");
         if (hideConcealedKongs() && a.equals("angang"))
@@ -2349,6 +2442,12 @@ final class LocalMatch {
             declaring = false;
             riichiFlow.publicTags(source);
         } else if (riichi) riichiFlow.publicTags(-1);
+        // The 70-discard Washizu rule ends the hand as a normal exhaustive draw after the
+        // last discard survives ron / rob-kong checks, regardless of how many kans occurred.
+        if (washizuDiscardDrawReached()) {
+            drawEnd("liuju");
+            return;
+        }
         if (riichi && abortAfterCut()) return;
         TablePlayer best = null;
         int priority = 0;
@@ -2907,7 +3006,10 @@ final class LocalMatch {
             data.addProperty("silent", true);
         data.addProperty("action_tick", ++tick);
         data.add("player_to_score", bySeat(p -> p.score));
-        if (washizuBloodRules) riichiFlow.settleBlood(data);
+        if (washizuBloodRules) {
+            riichiFlow.settleBlood(data);
+            emitWashizuBlood();
+        }
         if (!riichi && data.has("score_changes")) {
             var changes = data.getAsJsonObject("score_changes");
             var original = new JsonObject();
