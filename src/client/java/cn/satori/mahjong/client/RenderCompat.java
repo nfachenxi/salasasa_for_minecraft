@@ -53,9 +53,9 @@ public final class RenderCompat {
         //?}
     }
 
-    /** Translucent embedded glass face; blends while still writing depth ahead of the front shell. */
+    /** Opaque card stock uses the entity pipeline's depth test and depth writes. */
     public static RenderType tileGlassInner(ResourceLocation tex) {
-        return entityTranslucent(tex);
+        return entitySolid(tex);
     }
 
     /** Blended glass over the depth-tested inner face. The emissive pipeline writes color only. */

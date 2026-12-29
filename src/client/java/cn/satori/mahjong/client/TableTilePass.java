@@ -25,11 +25,15 @@ import net.minecraft.client.renderer.RenderType;
 import org.joml.Quaternionf;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL20;
 //?}
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 
 import java.util.*;
+import javax.imageio.ImageIO;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 
 /** Frame-local presentation only. Shader packs finish the room before these depth-tested tiles. */
 public final class TableTilePass {
@@ -130,9 +134,9 @@ public final class TableTilePass {
         for (var item : glass) {
             buffers.beginGlassTile();
             boolean viewedFromBack = viewedFromBack(item);
-            submitGlassBackShell(buffers, item, tileLight, viewedFromBack);
-            submitGlassInner(buffers, item, tileLight, viewedFromBack);
-            submitGlassFrontShell(buffers, item, tileLight, viewedFromBack);
+            submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack);
+            submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack, false);
+            submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack, true);
         }
     }
 
@@ -178,7 +182,10 @@ public final class TableTilePass {
     public static void render() {
         var mc = Minecraft.getInstance();
         HandTilePicker.setProjectionMatrix(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
-        if (mc.level == null || TABLES.isEmpty()) return;
+        if (mc.level == null || TABLES.isEmpty()) {
+            OCCLUSION.clear();
+            return;
+        }
         OCCLUSION.keySet().retainAll(TABLES.keySet());
         var camera = mc.gameRenderer.getMainCamera();
         var eye = camera.getPosition();
@@ -188,6 +195,10 @@ public final class TableTilePass {
         List<GlassTile> glass = new ArrayList<>();
         float[] savedColor = RenderSystem.getShaderColor().clone();
         var savedShader = RenderSystem.getShader();
+        int savedProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int savedTexture = RenderSystem.getShaderTexture(0);
+        int savedOverlay = RenderSystem.getShaderTexture(1);
+        int savedLightmap = RenderSystem.getShaderTexture(2);
         boolean savedDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean savedBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
@@ -197,6 +208,8 @@ public final class TableTilePass {
         int dstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
         int srcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
         int dstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+        int blendRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB);
+        int blendAlpha = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA);
         try {
             for (var table : TABLES.values()) {
                 pose.pushPose();
@@ -279,8 +292,13 @@ public final class TableTilePass {
         } finally {
             TABLES.clear();
             RenderSystem.setShader(() -> savedShader);
+            GL20.glUseProgram(savedProgram);
+            RenderSystem.setShaderTexture(0, savedTexture);
+            RenderSystem.setShaderTexture(1, savedOverlay);
+            RenderSystem.setShaderTexture(2, savedLightmap);
             RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
             RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+            GL20.glBlendEquationSeparate(blendRgb, blendAlpha);
             RenderSystem.depthMask(savedDepthMask);
             RenderSystem.depthFunc(savedDepthFunc);
             if (savedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
@@ -289,22 +307,24 @@ public final class TableTilePass {
         }
     }
 
-    /**
-     * Per tile far-to-near compositing: back shell, half-transparent embedded face, front shell.
-     * The shell RenderType writes color only; the inner RenderType also writes depth.
-     */
+    /** Draw every depth-writing print before blending any of the shells. */
     private static void renderGlass(RenderBuffers buffers, List<GlassTile> glass) {
         if (glass.isEmpty()) return;
         glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        RenderSystem.disableBlend();
+        RenderSystem.depthMask(true);
+        for (var item : glass)
+            submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack(item));
+        SOURCE.endBatch();
+        GL20.glBlendEquationSeparate(GL14.GL_FUNC_ADD, GL14.GL_FUNC_ADD);
         for (var item : glass) {
             boolean viewedFromBack = viewedFromBack(item);
-            submitGlassBackShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack);
+            submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack, false);
             SOURCE.endBatch();
-            submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack);
-            SOURCE.endBatch();
-            submitGlassFrontShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack);
+            submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack, true);
             SOURCE.endBatch();
         }
     }
@@ -322,8 +342,36 @@ public final class TableTilePass {
     }
     //?}
 
-    private static final ResourceLocation GLASS_TEX =
-            SatoriMahjong.id("textures/block/furniture/web_tile_blank.png");
+    private static final ResourceLocation GLASS_TEX = SatoriMahjong.id("textures/misc/white.png");
+
+    private record ShellVertex(RoundedTileMesh.Vertex geometry, float roughness, float coating) {}
+
+    /** Sample the linear surface-map channels once at the rounded mesh vertices. */
+    private static final class GlassSurfaces {
+        private static final List<List<ShellVertex>> FACES = load();
+
+        private static List<List<ShellVertex>> load() {
+            String[] sides = {"px", "nx", "py", "ny", "blank", "back"};
+            var faces = new ArrayList<List<ShellVertex>>(sides.length);
+            for (int side = 0; side < sides.length; side++) {
+                String path = "/assets/satori_mahjong/textures/block/furniture/web_tile_" + sides[side] + "_surface.png";
+                try (var input = TableTilePass.class.getResourceAsStream(path)) {
+                    var image = ImageIO.read(Objects.requireNonNull(input, path));
+                    var vertices = new ArrayList<ShellVertex>();
+                    for (var vertex : RoundedTileMesh.faces().get(side)) {
+                        int x = Math.round(Math.clamp(vertex.u(), 0f, 1f) * (image.getWidth() - 1));
+                        int y = Math.round(Math.clamp(vertex.v(), 0f, 1f) * (image.getHeight() - 1));
+                        int material = image.getRGB(x, y);
+                        vertices.add(new ShellVertex(vertex, (material >> 16 & 255) / 255f, (material >> 8 & 255) / 255f));
+                    }
+                    faces.add(List.copyOf(vertices));
+                } catch (IOException error) {
+                    throw new UncheckedIOException(path, error);
+                }
+            }
+            return List.copyOf(faces);
+        }
+    }
 
     private record GlassTile(
             TableScene.Tile tile, Matrix4f matrix, ResourceLocation faceTex, int tint, float distance) {}
@@ -347,7 +395,7 @@ public final class TableTilePass {
         return new Matrix4f(glass.matrix()).invert().transformPosition(new Vector3f()).z < 0f;
     }
 
-    /** Only the camera-facing card quad contributes to the blend. */
+    /** Select the correctly oriented print for the camera-facing side. */
     private static void submitGlassInner(RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack) {
         var vc = buffers.getGlassInnerBuffer(RenderCompat.tileGlassInner(glass.faceTex()));
         Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
@@ -363,49 +411,42 @@ public final class TableTilePass {
         }
     }
 
-    private static void submitGlassBackShell(RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack) {
-        submitGlassShellSides(buffers, glass, light, viewedFromBack, false);
-    }
-
-    private static void submitGlassFrontShell(RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack) {
-        submitGlassShellSides(buffers, glass, light, viewedFromBack, true);
-    }
-
-    private static void submitGlassShellSides(
+    private static void submitGlassShell(
             RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack, boolean near) {
         var vc = near
                 ? buffers.getGlassFrontBuffer(RenderCompat.tileGlassShell(GLASS_TEX))
                 : buffers.getGlassBackBuffer(RenderCompat.tileGlassShell(GLASS_TEX));
         Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
-        List<List<RoundedTileMesh.Vertex>> faces = RoundedTileMesh.faces();
-        submitGlassFace(vc, faces.get(TileGlass.shellSide(viewedFromBack, near)), glass, normalMatrix, light);
-        if (!near) for (int side = 0; side < 4; side++)
-            submitGlassFace(vc, faces.get(side), glass, normalMatrix, light);
+        if (near || viewedFromBack)
+            submitGlassFace(vc, TileGlass.shellSide(viewedFromBack, near), glass, normalMatrix, light);
+        if (!near) {
+            for (int side = 0; side < 4; side++) submitGlassFace(vc, side, glass, normalMatrix, light);
+        }
     }
 
     private static void submitGlassFace(
             com.mojang.blaze3d.vertex.VertexConsumer vc,
-            List<RoundedTileMesh.Vertex> face,
+            int side,
             GlassTile glass,
             Matrix3f normalMatrix,
             int light) {
-        int side = face.isEmpty() ? 4 : roundedSide(face);
-        int color = TileGlass.shellColor(side);
-        for (var v : face) {
-            Vector3f normal = normalMatrix.transform(new Vector3f(v.nx(), v.ny(), v.nz())).normalize();
+        var normal = new Vector3f();
+        var view = new Vector3f();
+        for (var sample : GlassSurfaces.FACES.get(side)) {
+            var v = sample.geometry();
+            normalMatrix.transform(normal.set(v.nx(), v.ny(), v.nz())).normalize();
+            glass.matrix().transformPosition(view.set(v.x(), v.y(), v.z())).negate();
+            float nDotV = view.lengthSquared() > 1e-8f ? normal.dot(view.normalize()) : 1f;
+            int color = TileGlass.shellColor(side, nDotV, sample.roughness(), sample.coating());
+            // The shell pass is two-sided; fade the edge surfaces facing away from the eye.
+            if (side < 4 && nDotV < 0f) color &= 0x00FFFFFF;
             vc.addVertex(glass.matrix(), v.x(), v.y(), v.z())
                     .setColor(color)
-                    .setUv(v.u(), v.v())
+                    .setUv(.5f, .5f)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(light)
                     .setNormal(normal.x, normal.y, normal.z);
         }
-    }
-
-    private static int roundedSide(List<RoundedTileMesh.Vertex> face) {
-        // Faces 0..3 share the edge colour; only the front (+Z) and back (-Z) differ.
-        float nz = face.getFirst().nz();
-        return nz > .5f ? 4 : nz < -.5f ? 5 : 2;
     }
 
     private static void renderRack(

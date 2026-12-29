@@ -58,6 +58,17 @@ final class TableStickers {
                 : seconds < .35 ? 1.15 - .15 * (seconds - .25) / .10 : 1.0;
         int size = (int) Math.round(32 * scale);
         int alpha = (int) Math.round(255 * Math.clamp((2.85 - seconds) / .5, 0.0, 1.0));
+        var box = bounds(seat, viewer, slot, width, height, size);
+        image(g, stickers[seat], box.x(), box.y(), size, alpha);
+    }
+
+    WashizuBloodHud.Bounds occupied(int seat, int viewer, SeatCompass.Slot slot, int width, int height) {
+        if (stickers[seat] == 0) return null;
+        return bounds(seat, viewer, slot, width, height, 37);
+    }
+
+    private static WashizuBloodHud.Bounds bounds(
+            int seat, int viewer, SeatCompass.Slot slot, int width, int height, int size) {
         int relative = Math.floorMod(seat - viewer, 4);
         int x = switch (relative) {
             case 1 -> slot.x() - size - 2;
@@ -69,7 +80,7 @@ final class TableStickers {
             case 2 -> slot.y() + 25;
             default -> slot.y() + (23 - size) / 2;
         };
-        image(g, stickers[seat], Math.clamp(x, 0, width - size),
-                Math.clamp(y, 0, height - size), size, alpha);
+        return new WashizuBloodHud.Bounds(Math.clamp(x, 0, Math.max(0, width - size)),
+                Math.clamp(y, 0, Math.max(0, height - size)), size, size);
     }
 }

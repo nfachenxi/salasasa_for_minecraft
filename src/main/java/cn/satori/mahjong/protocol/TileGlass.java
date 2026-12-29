@@ -9,16 +9,8 @@ import org.joml.Vector3f;
  * the embedded face quad geometry (including its back-view UV correction), and the glass colours.
  */
 public final class TileGlass {
-    /**
-     * Translucent ice-blue glass shell. Alphas 0.50 / 0.60 / 0.75 separate the transparent
-     * glass tile from the fully opaque ivory solid tile while keeping faces readable.
-     */
-    public static final int FRONT_COLOR = 0x80A8DCF5;
-    public static final int BACK_COLOR = 0x9987CDEB;
-    public static final int EDGE_COLOR = 0xBFB4E4FA;
-
-    /** Embedded face alpha: 0.66 keeps the face readable while showing the glass backing. */
-    public static final float INNER_ALPHA = .66f;
+    /** Opaque, depth-writing print inside the translucent shell. */
+    public static final float INNER_ALPHA = 1.0f;
     public static final int INNER_ALPHA_BYTE = Math.round(INNER_ALPHA * 255f);
 
     /** Only real tile faces (0..36) are glass; the 37 back/mask placeholder stays opaque. */
@@ -64,13 +56,29 @@ public final class TileGlass {
         return near == viewedFromBack ? 5 : 4;
     }
 
-    public static int shellColor(int side) {
-        return side == 4 ? FRONT_COLOR : side == 5 ? BACK_COLOR : EDGE_COLOR;
+    /** Schlick-style edge response with a broader, dimmer reflection on rough surfaces. */
+    public static int shellColor(int side, float normalDotView, float roughness, float coating) {
+        float grazing = 1f - Math.clamp(Math.abs(normalDotView), 0f, 1f);
+        float gloss = 1f - Math.clamp(roughness, 0f, 1f);
+        float fresnel = grazing * grazing * grazing;
+        float reflection = coating * (fresnel * (.55f + .45f * gloss) + .12f * (1f - gloss) * grazing);
+        float alpha = switch (side) {
+            case 4 -> .07f + .07f * reflection;
+            case 5 -> .12f + .06f * reflection;
+            default -> .40f + .18f * reflection;
+        };
+        float ice = side < 4 ? .50f + .50f * reflection : reflection;
+        int red = Math.round(194 + 49 * ice);
+        int green = Math.round(225 + 23 * ice);
+        return Math.round(alpha * 255) << 24 | red << 16 | green << 8 | 0xFF;
     }
 
-    /** Apply the translucent embedded-face alpha to a presentation style tint. */
+    /** Retain selection cues while keeping the white paper and ink legible from either side. */
     public static int innerColor(int tint) {
-        return (tint & 0x00FFFFFF) | (INNER_ALPHA_BYTE << 24);
+        int r = 170 + (tint >> 16 & 255) / 3;
+        int g = 170 + (tint >> 8 & 255) / 3;
+        int b = 170 + (tint & 255) / 3;
+        return INNER_ALPHA_BYTE << 24 | r << 16 | g << 8 | b;
     }
 
     /** GUI tile lookup strips the transparency flag so flagged codes never index past the face atlas. */

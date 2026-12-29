@@ -152,6 +152,10 @@ class WashizuClientTileTest {
     }
 
     private static PlayBoard washizuBoard() {
+        return washizuBoard(List.of(), true);
+    }
+
+    private static PlayBoard washizuBoard(List<Integer> opponentHand, boolean deskProjection) {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         int[] hand = {15 | FLAG, 12, 13 | FLAG, 14, 17 | FLAG, 18, 21 | FLAG, 23, 25 | FLAG, 31, 33 | FLAG, 35, 36 | FLAG};
@@ -167,7 +171,7 @@ class WashizuClientTileTest {
         gameInfo.addProperty("tile_count", 0);
         gameInfo.addProperty("washizu_layouts", true);
         gameInfo.addProperty("auto_sort_default", false);
-        gameInfo.addProperty("washizu_desk_projection", true);
+        gameInfo.addProperty("washizu_desk_projection", deskProjection);
         var players = new JsonArray();
         for (int seat = 0; seat < 4; seat++) {
             var row = new JsonObject();
@@ -185,13 +189,16 @@ class WashizuClientTileTest {
                 for (int code : hand) tiles.add(code);
                 row.add("hand_tiles", tiles);
             } else {
-                row.add("hand_tiles", new JsonArray());
+                var tiles = new JsonArray();
+                if (seat == 1) for (int code : opponentHand) tiles.add(code);
+                row.add("hand_tiles", tiles);
             }
             players.add(row);
         }
         gameInfo.add("players_info", players);
         var packet = new JsonObject();
         packet.addProperty("type", "gamestate/game_start");
+        if (!opponentHand.isEmpty()) packet.addProperty("restore_hand", true);
         packet.add("game_info", gameInfo);
         var board = new PlayBoard(null);
         board.accept(packet);
@@ -199,8 +206,82 @@ class WashizuClientTileTest {
     }
 
     @Test
+    void hudAndDeskReadTheSamePublicCodesInCurrentHandOrder() {
+        var raw = List.of(37 | FLAG, 0, 105 | FLAG, 15, 15 | FLAG, 0 | FLAG, 37);
+        var board = washizuBoard(raw, true);
+        assertEquals(List.of(24 | FLAG, 34 | FLAG, 4 | FLAG), board.publicGlassHudFaces(1));
+        assertTrue(board.publicGlassHudFaces(0).isEmpty());
+        assertTrue(board.publicGlassHudFaces(2).isEmpty());
+        var projected = board.tiles().stream().filter(t -> t.key().startsWith("glassmap-")).toList();
+        assertEquals(List.of(24, 34, 4), projected.stream().map(TableScene.Tile::face).toList());
+        assertTrue(projected.stream().allMatch(t -> t.seat() == 1));
+        var noDesk = washizuBoard(raw, false);
+        assertEquals(board.publicGlassHudFaces(1), noDesk.publicGlassHudFaces(1));
+        assertTrue(noDesk.tiles().stream().noneMatch(t -> t.key().startsWith("glassmap-")));
+        board.clear();
+        assertTrue(board.publicGlassHudFaces(1).isEmpty());
+    }
+
+    @Test
+    void glassDisplayCyclesAllModesAndAllowsOnlyRoomApprovedDeskProjection() {
+        var both = PlayPreferences.GlassDisplay.read(null);
+        assertEquals(PlayPreferences.GlassDisplay.BOTH, both);
+        assertEquals(both, PlayPreferences.GlassDisplay.read(JsonParser.parseString("false")));
+        assertEquals(both, PlayPreferences.GlassDisplay.read(JsonParser.parseString("\"future\"")));
+        var hud = both.next();
+        var desk = hud.next();
+        var off = desk.next();
+        assertEquals(both, off.next());
+        assertTrue(both.hud);
+        assertTrue(hud.hud);
+        assertFalse(desk.hud);
+        assertFalse(off.hud);
+        assertTrue(both.showsDesk(true));
+        assertFalse(hud.showsDesk(true));
+        assertTrue(desk.showsDesk(true));
+        assertFalse(off.showsDesk(true));
+        for (var mode : PlayPreferences.GlassDisplay.values()) {
+            assertFalse(mode.showsDesk(false));
+            assertEquals(mode, PlayPreferences.GlassDisplay.read(new com.google.gson.JsonPrimitive(mode.name())));
+        }
+    }
+
+    @Test
+    void fullTransparentHandsFitAroundBoardFurnitureAtNormalAndCompactGuiScales() {
+        var board = washizuBoard(java.util.Collections.nCopies(14, 37 | FLAG), true);
+        assertEquals(14, board.publicGlassHudFaces(1).size());
+        for (int scale : List.of(1, 2)) {
+            int w = 854 / scale, h = 480 / scale;
+            var occupied = new ArrayList<WashizuBloodHud.Bounds>();
+            occupied.add(new WashizuBloodHud.Bounds(6, 6, 207, 34)); // round caption and five dora
+            occupied.add(new WashizuBloodHud.Bounds(w - 185, 6, 179, 20)); // top-right tools
+            occupied.add(new WashizuBloodHud.Bounds(w - 134, 44, 128, 36)); // critical blood HUD
+            occupied.add(new WashizuBloodHud.Bounds(4, board.toolsY(w, h), 15, 85));
+            occupied.add(new WashizuBloodHud.Bounds(w - 90, h - 185, 84, 84)); // open sticker grid
+            occupied.add(new WashizuBloodHud.Bounds(w - 21, h - 101, 16, 26));
+            for (int seat = 0; seat < 4; seat++) {
+                var slot = board.scoreSlot(seat, w, h);
+                occupied.add(new WashizuBloodHud.Bounds(slot.x(), slot.y(), slot.width(), 23));
+            }
+            for (int relative : List.of(2, 3, 1)) {
+                var slot = board.scoreSlot(relative, w, h);
+                var strip = WashizuGlassHud.place(relative, 14, 74, 9, w, h, slot, occupied);
+                assertNotNull(strip, "seat " + relative + ", GUI scale " + scale);
+                var box = strip.bounds();
+                var margin = new WashizuBloodHud.Bounds(box.x() - 8, box.y() - 8, box.width() + 16, box.height() + 16);
+                assertTrue(occupied.stream().noneMatch(margin::intersects));
+                assertTrue(box.x() >= 8 && box.right() <= w - 8 && box.y() >= 8 && box.bottom() <= h - 8);
+                assertTrue(relative == 2 || (relative == 1 ? box.x() >= w / 2 : box.right() <= w / 2));
+                assertTrue(strip.columns() * (strip.tileWidth() + 1) - 1 <= box.width() - 8);
+                occupied.add(box);
+            }
+        }
+        assertNull(WashizuGlassHud.place(1, 0, 60, 9, 427, 240, board.scoreSlot(1, 427, 240), List.of()));
+    }
+
+    @Test
     void glassmapTilesSkipOpaqueMasksAndAreNeverSelectable() {
-        var mapped = TableLayout.glassMapTiles(3, List.of(
+        var mapped = TableLayout.glassMapTiles(3, 0, List.of(
                 15 | FLAG, 0, 37, 37 | FLAG, 16 | FLAG, 0 | FLAG));
         assertEquals(3, mapped.size());
         assertEquals(List.of("glassmap-3-0", "glassmap-3-3", "glassmap-3-4"),

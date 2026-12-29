@@ -74,6 +74,8 @@ class TableWallTest {
     void holeWallHidesUnflippedWallsAndShowsIndicatorsOnTheDoraRack() {
         var view = washizuView(0);
         assertTrue(view.wall.hole);
+        assertTrue(view.wall.visibleSlots.isEmpty());
+        assertFalse(view.wall.withHole(false).visibleSlots.isEmpty());
         var tiles = TableScene.layout(view);
         var wallTiles = tiles.stream().filter(t -> t.key().startsWith("wall-")).toList();
         assertEquals(view.wall.indicators.size(), wallTiles.size());
@@ -93,21 +95,52 @@ class TableWallTest {
 
     @Test
     void washizuDeskProjectionMapsOnlyPublicTransparentHandTiles() {
-        var view = washizuView(0);
+        var raw = washizuProjection(0);
+        var publicData = raw.getAsJsonObject("public");
+        var opponents = publicData.getAsJsonArray("revealed_hands");
+        var opposite = new JsonArray();
+        int flag = WashizuTiles.TRANSPARENT_BIT;
+        for (int code : new int[]{15 | flag, 0, 37, 37 | flag, 105 | flag}) opposite.add(code);
+        opponents.set(2, opposite);
+        var id = UUID.fromString(raw.get("game_id").getAsString());
+        var view = new BoardFixture(raw, id, 0);
         var mapped = TableScene.layout(view).stream()
                 .filter(t -> t.key().startsWith("glassmap-"))
                 .toList();
         // The flagged seven of bamboo maps to face 24; the hidden 0 and opaque seven are omitted.
-        assertEquals(8, mapped.size());
-        assertEquals(List.of(4, 5, 6, 7, 8, 10, 12, 24),
+        assertEquals(3, mapped.size());
+        assertEquals(List.of(4, 24, 34),
                 mapped.stream().map(TableScene.Tile::face).sorted().toList());
         assertTrue(mapped.stream().allMatch(t -> t.transparent() && TileGlass.isGlass(t)));
         assertTrue(mapped.stream().allMatch(t -> t.face() >= 0 && t.face() <= 36));
         assertTrue(mapped.stream().noneMatch(t -> t.face() == 37));
-        assertFalse(mapped.stream().anyMatch(t -> t.key().equals("glassmap-0-1")));
-        assertFalse(mapped.stream().anyMatch(t -> t.key().equals("glassmap-0-2")));
-        assertTrue(mapped.stream().allMatch(t -> t.seat() == 0 && t.pitch() == -90f));
-        assertTrue(mapped.stream().allMatch(t -> Math.abs(t.z() - TableLayout.GLASSMAP_AWAY) < .0001f));
+        assertTrue(mapped.stream().allMatch(t -> t.seat() == 2 && t.pitch() == -90f && t.yaw() == 0));
+        assertTrue(mapped.stream().allMatch(t -> Math.abs(t.z() + TableLayout.GLASSMAP_AWAY) < .0001f));
+        publicData.addProperty("washizu_desk_projection", false);
+        assertTrue(TableScene.layout(new BoardFixture(raw, id, 0)).stream()
+                .noneMatch(t -> t.key().startsWith("glassmap-")));
+    }
+
+    @Test
+    void doraRackCentersOneThroughFiveIndicatorsInTheHomeLane() {
+        for (int count = 1; count <= 5; count++) {
+            for (int viewer = 0; viewer < 4; viewer++) {
+                var toViewer = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-viewer * 90f));
+                float sum = 0f;
+                float previous = Float.NEGATIVE_INFINITY;
+                for (int index = 0; index < count; index++) {
+                    var tile = TableLayout.doraRackTile("wall-" + index, 34, true, index, count, viewer);
+                    var local = toViewer.transformPosition(new Vector3f(tile.x(), tile.y(), tile.z()));
+                    assertEquals(TableLayout.DORA_RACK_AWAY, local.z, .0001f);
+                    assertTrue(local.x - previous >= TileGeometry.WIDTH * tile.scale());
+                    assertEquals(viewer * 90f, tile.yaw());
+                    assertTrue(tile.transparent());
+                    previous = local.x;
+                    sum += local.x;
+                }
+                assertEquals(0f, sum, .0001f);
+            }
+        }
     }
 
     @Test

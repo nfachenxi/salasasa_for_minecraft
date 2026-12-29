@@ -48,7 +48,7 @@ class TransparentTileRenderTest {
         Bootstrap.bootStrap();
         var texture = ResourceLocation.parse("satori_mahjong:textures/block/furniture/web_tile_blank.png");
         var shell = RenderCompat.tileGlassShell(texture);
-        var inner = RenderCompat.entitySolid(texture);
+        var inner = RenderCompat.tileGlassInner(texture);
         assertNotSame(inner, shell);
         //? if >=26.3 {
         /*assertFalse(shell.pipeline().getDepthStencilState().writeDepth());
@@ -147,10 +147,10 @@ class TransparentTileRenderTest {
     }
 
     @Test
-    void shellColoursAreTranslucentIceBlueWithDistinctFrontBackAndEdges() {
-        int front = TileGlass.shellColor(4);
-        int back = TileGlass.shellColor(5);
-        int edge = TileGlass.shellColor(0);
+    void shellIsClearHeadOnAndRoughnessAndCoatingShapeTheFresnelRim() {
+        int front = TileGlass.shellColor(4, 1, .18f, 1);
+        int back = TileGlass.shellColor(5, -1, .18f, 1);
+        int edge = TileGlass.shellColor(0, 0, .18f, 1);
         for (int color : List.of(front, back, edge)) {
             int alpha = color >>> 24;
             int red = (color >> 16) & 0xFF;
@@ -159,30 +159,30 @@ class TransparentTileRenderTest {
             assertTrue(alpha > 0 && alpha < 0xFF, "translucent alpha " + alpha);
             assertTrue(blue > red && blue > green && green > red, "cool ice-blue hue");
         }
-        assertEquals(edge, TileGlass.shellColor(3));
-        assertNotEquals(front, back);
-        assertTrue((back >>> 24) > (front >>> 24));
-        assertTrue((edge >>> 24) > (back >>> 24));
-        assertEquals(.50f, (front >>> 24) / 255f, .02f);
-        assertEquals(.60f, (back >>> 24) / 255f, .02f);
-        assertEquals(.75f, (edge >>> 24) / 255f, .02f);
+        assertEquals(.07f, (front >>> 24) / 255f, .005f);
+        assertEquals(.12f, (back >>> 24) / 255f, .005f);
+        assertTrue((edge >>> 24) / 255f >= .40f && (edge >>> 24) / 255f <= .58f);
+        int grazing = TileGlass.shellColor(4, .1f, .18f, 1);
+        assertTrue((grazing >>> 24) > (front >>> 24));
+        assertTrue((edge >>> 24) > (TileGlass.shellColor(0, 0, .75f, 1) >>> 24));
+        assertTrue((edge >>> 24) > (TileGlass.shellColor(0, 0, .18f, .2f) >>> 24));
+        assertEquals(grazing, TileGlass.shellColor(4, -.1f, .18f, 1));
     }
 
     @Test
-    void embeddedFaceAlphaIsHalfTransparentAndKeepsStyleHue() {
-        assertTrue(TileGlass.INNER_ALPHA >= .62f && TileGlass.INNER_ALPHA <= .68f);
-        assertEquals(TileGlass.INNER_ALPHA, TileGlass.INNER_ALPHA_BYTE / 255f, .005f);
+    void embeddedFaceIsOpaqueAndKeepsAReadableStyleCue() {
+        assertEquals(1f, TileGlass.INNER_ALPHA);
         int inner = TileGlass.innerColor(0xFFFFFFFF);
         assertEquals(TileGlass.INNER_ALPHA_BYTE, inner >>> 24);
         assertEquals(0xFFFFFF, inner & 0xFFFFFF);
         int styled = TileGlass.innerColor(0xFF7AAEFF);
         assertEquals(TileGlass.INNER_ALPHA_BYTE, styled >>> 24);
-        assertEquals(0x7AAEFF, styled & 0xFFFFFF);
-        assertTrue(TileGlass.INNER_ALPHA < .84f, "face must be clearly more transparent than 0.84");
+        assertEquals(0xD2E4FF, styled & 0xFFFFFF);
+        assertTrue((TileGlass.innerColor(0xFF767676) & 0xFF) >= 200);
     }
 
     @Test
-    void innerTranslucentPipelineAndShellStagesKeepTheirOrder() {
+    void allOpaquePrintsAreSubmittedBeforeFarToNearShells() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         var texture = ResourceLocation.parse("satori_mahjong:textures/block/furniture/web_tile_blank.png");
@@ -190,13 +190,13 @@ class TransparentTileRenderTest {
         var shell = RenderCompat.tileGlassShell(texture);
         assertNotSame(inner, shell);
         //? if >=26.3 {
-        /*assertTrue(inner.pipeline().getColorTargetStates().stream().anyMatch(s -> s.blendFunction().isPresent()));
+        /*assertFalse(inner.pipeline().getColorTargetStates().stream().anyMatch(s -> s.blendFunction().isPresent()));
         assertTrue(shell.pipeline().getColorTargetStates().stream().anyMatch(s -> s.blendFunction().isPresent()));
         *///?} else if >=1.21.9 {
-        /*assertTrue(inner.pipeline().getBlendFunction().isPresent());
+        /*assertTrue(inner.pipeline().getBlendFunction().isEmpty());
         assertTrue(shell.pipeline().getBlendFunction().isPresent());
         *///?} else {
-        assertSame(RenderType.entityTranslucent(texture), inner);
+        assertSame(RenderType.entitySolid(texture), inner);
         assertSame(RenderType.entityTranslucentEmissive(texture, false), shell);
         //?}
         //? if >=1.21.9 {
@@ -213,7 +213,7 @@ class TransparentTileRenderTest {
         buffers.getBuffer(inner).addVertex(0, 0, 0);
         var collector = new SubmitNodeStorage();
         buffers.flush(collector);
-        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6), List.copyOf(collector.getSubmitsPerOrder().keySet()));
+        assertEquals(List.of(0, 1, 2, 3, 4, 5), List.copyOf(collector.getSubmitsPerOrder().keySet()));
         *///?}
     }
 
@@ -232,7 +232,8 @@ class TransparentTileRenderTest {
     void deskProjectionMapsOnlyPublicTransparentHandAndDrawTiles() {
         List<Integer> raw = List.of(
                 15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG);
-        var mapped = TableLayout.glassMapTiles(2, raw);
+        var mapped = TableLayout.glassMapTiles(2, 0, raw);
+        assertTrue(TableLayout.glassMapTiles(0, 0, raw).isEmpty());
         assertEquals(4, mapped.size());
         assertEquals(
                 List.of("glassmap-2-0", "glassmap-2-3", "glassmap-2-5", "glassmap-2-6"),
@@ -250,6 +251,42 @@ class TransparentTileRenderTest {
         assertTrue(TableLayout.publicGlassMapSource(37 | FLAG));
         assertFalse(TableLayout.publicGlassMapSource(15));
         assertTrue(TableLayout.publicGlassMapSource(15 | FLAG));
+    }
+
+    @Test
+    void fourteenProjectedTilesClearTheRiversMeldLanesAndDoraForEveryViewer() {
+        var hand = java.util.Collections.nCopies(14, 37 | FLAG);
+        float riverEdge = TileGeometry.CENTER_HALF + .11f + 4 * .13f
+                + TileGeometry.HEIGHT * TileGeometry.RIVER_SCALE / 2;
+        for (int viewer = 0; viewer < 4; viewer++) {
+            var toViewer = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-viewer * 90f));
+            for (int relative : List.of(1, 2, 3)) {
+                var tiles = TableLayout.glassMapTiles((viewer + relative) % 4, viewer, hand);
+                assertEquals(14, tiles.size());
+                float previous = Float.NEGATIVE_INFINITY;
+                for (var tile : tiles) {
+                    var pos = toViewer.transformPosition(new Vector3f(tile.x(), tile.y(), tile.z()));
+                    boolean side = relative != 2;
+                    float lateral = side ? pos.z : pos.x;
+                    float radius = side ? Math.abs(pos.x) : -pos.z;
+                    float halfWidth = TileGeometry.WIDTH * tile.scale() / 2;
+                    float halfHeight = TileGeometry.HEIGHT * tile.scale() / 2;
+                    float depth = side ? halfWidth : halfHeight;
+                    float span = side ? halfHeight : halfWidth;
+                    assertTrue(radius - depth > riverEdge);
+                    assertTrue(radius + depth < 1.19f);
+                    assertTrue(lateral - span > previous);
+                    assertTrue(Math.abs(lateral) + span < 1.19f);
+                    assertEquals(viewer * 90f, tile.yaw());
+                    assertEquals(24, tile.face());
+                    previous = lateral + span;
+                    // Dora stays in the home lane, and a side strip clears its width even there.
+                    assertTrue(side ? Math.abs(pos.x) - halfWidth > .20f : pos.z + halfHeight < 0);
+                }
+            }
+        }
+        assertEquals(14, TableLayout.glassMapTiles(0, -1, hand).size(), "public observers include all seats");
+        assertTrue(TableLayout.glassMapTiles(1, 0, List.of(0, 37)).isEmpty());
     }
 
     @Test

@@ -79,10 +79,13 @@ public final class SubmitBufferSource implements RenderBuffers {
         flushGeometry(collector, consumers);
         int order = 1;
         if (!glassShells.isEmpty()) flushGeometry(collector.order(order++), glassShells);
-        // Each far-to-near tile receives three consecutive orders, independent of its material.
+        // Every print writes depth before translucent geometry. Separate orders keep the
+        // collector from merging consecutive tiles that use the same shell texture.
+        for (var glass : glassTiles)
+            flushGeometry(collector.order(order), glass.inner());
+        order++;
         for (var glass : glassTiles) {
             flushGeometry(collector.order(order++), glass.back());
-            flushGeometry(collector.order(order++), glass.inner());
             flushGeometry(collector.order(order++), glass.front());
         }
         for (TextDraw td : texts) {

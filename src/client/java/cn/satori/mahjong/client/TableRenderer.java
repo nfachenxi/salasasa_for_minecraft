@@ -156,6 +156,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                                     : -1);
             state.tiles = state.tiles.stream().map(salasasa.board::liftDiscardSelection).toList();
             state.tiles = salasasa.board.renderHandDrags(state.tiles);
+            if (!salasasa.board.showsGlassDesk()) state.tiles = visibleGlassMappings(state.tiles, false, -1);
             var nearby = WorldLocalBoards.forTable(table);
             if (nearby != null && nearby.game().equals(salasasa.board.id) && !nearby.reveals().isEmpty())
                 state.tiles = state.tiles.stream().map(tile -> nearby.lightRevealedHand(tile, salasasa.board.viewer)).toList();
@@ -184,6 +185,12 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         var localWorld = WorldLocalBoards.forTable(table);
         if (localWorld != null) {
             state.tiles = localWorld.renderTiles();
+            boolean ownMatch = salasasa.board.active && table.getBlockPos().equals(salasasa.pos)
+                    && localWorld.game().equals(salasasa.board.id);
+            boolean desk = ownMatch ? salasasa.board.showsGlassDesk()
+                    : PlayPreferences.glassDisplay().showsDesk(localWorld.deskProjection());
+            if (!desk || ownMatch)
+                state.tiles = visibleGlassMappings(state.tiles, desk, ownMatch ? salasasa.board.viewer : -1);
             var opening = localWorld.opening();
             if (opening != null) {
                 state.dice = opening.dice(opening.now());
@@ -195,6 +202,11 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.holeWall = localWorld.holeWall();
             return;
         }
+    }
+
+    private static List<TableScene.Tile> visibleGlassMappings(List<TableScene.Tile> tiles, boolean desk, int viewer) {
+        return tiles.stream().filter(tile -> !tile.key().startsWith("glassmap-")
+                || (desk && tile.seat() != viewer)).toList();
     }
 
     private static void drawCaption(PoseStack pose, RenderBuffers buffers, Quaternionf rotation, Font font,

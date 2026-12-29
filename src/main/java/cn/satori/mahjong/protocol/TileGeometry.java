@@ -14,7 +14,7 @@ public final class TileGeometry {
     public static final int RIVER_ROWS = 4;
     public static final float RIVER_SCALE = .82f;
     public static final float WALL_SCALE = .92f;
-    public static final float GLASSMAP_SCALE = .56f;
+    public static final float GLASSMAP_SCALE = .88f;
     public static final float WALL_AWAY = 1.025f;
     public static final float HAND_PITCH = WIDTH * ReferenceHandProjection.step();
     // MahjongBoard3D aligns six normal discards with each edge of the center panel.

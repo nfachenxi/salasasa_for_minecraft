@@ -52,7 +52,7 @@ class TableAnimationTest {
                 "wall-" + indicator.slot(),
                 WashizuTiles.baseFace(indicator.face()),
                 WashizuTiles.isTransparent(indicator.face()),
-                0);
+                0, 1, 0);
         var kept = TableLayout.handTile("hand-0-0", 0, 5, 0, 1, false, false);
         var before = List.of(kept);
         var after = List.of(kept, rack);

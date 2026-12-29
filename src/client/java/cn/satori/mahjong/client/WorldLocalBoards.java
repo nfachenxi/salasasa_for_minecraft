@@ -40,7 +40,7 @@ final class WorldLocalBoards {
                     int serial, Map<String, Integer> copyIds, Set<String> drawn, TableScene opening,
                     int[] hover, int[] revisions, HandDragPreview[] drags,
                     Map<Integer, List<Integer>> reveals, PlayHints hints, Map<String, Motion> motions,
-                    boolean holeWall) {
+                    boolean holeWall, boolean deskProjection) {
         List<Tile> renderTiles() {
             return renderTiles(System.nanoTime(), null);
         }
@@ -228,10 +228,7 @@ final class WorldLocalBoards {
         boolean washizu =
                 PlayBoard.bool(j, "washizu_layouts")
                         || PlayBoard.text(j, "sub_rule").equals("riichi/washizu");
-        boolean deskProjection =
-                washizu
-                        && (!j.has("washizu_desk_projection")
-                                || PlayBoard.bool(j, "washizu_desk_projection"));
+        boolean deskProjection = TableLayout.washizuDeskProjection(j);
         boolean holeWall = washizu;
         int playersCount = PlayBoard.bool(j, "public_board") ? j.getAsJsonArray("players_info").size()
                 : PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
@@ -316,7 +313,8 @@ final class WorldLocalBoards {
                                 PlayBoard.bool(p, "settlement_revealed"))
                         .withTransparent(WashizuTiles.isTransparent(code)));
             }
-            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, glassSources));
+            // Public world snapshots have no private viewer. Seat zero defines the reading direction.
+            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, -1, glassSources));
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
             List<Boolean> sideways = new ArrayList<>();
             if (p.has("discard_riichi_flags")) {
@@ -364,7 +362,7 @@ final class WorldLocalBoards {
             var motions = computeMotions(previous, list, copyIds, revisions, drawnKeys, false, System.nanoTime());
             return new Snapshot(List.copyOf(list), null, TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
                     PlayBoard.text(j, "gamestate_id"), casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), null,
-                    hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions, holeWall);
+                    hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions, holeWall, deskProjection);
         }
         // Count-only recordings still use the projected wall.
         var wuhan = cn.salasasa.platform.RegionalGamePackets.info(j, "wuhan");
@@ -395,14 +393,14 @@ final class WorldLocalBoards {
                             "wall-" + indicator.slot(),
                             WashizuTiles.baseFace(indicator.face()),
                             WashizuTiles.isTransparent(indicator.face()),
-                            rackIndex++));
+                            rackIndex++, wall.indicators.size(), -1));
             } else if (rule.equals("riichi")) {
                 for (int raw : dora) {
                     list.add(TableLayout.doraRackTile(
                             "wall-" + (4 + 2 * rackIndex),
                             PlayBoard.face(raw),
                             WashizuTiles.isTransparent(raw),
-                            rackIndex++));
+                            rackIndex++, dora.size(), -1));
                 }
             }
         } else {
@@ -445,7 +443,7 @@ final class WorldLocalBoards {
         return new Snapshot(List.copyOf(list), center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
                 gameId, casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), opening,
-                hover, revisions, drags, Map.copyOf(reveals), hints, motions, holeWall);
+                hover, revisions, drags, Map.copyOf(reveals), hints, motions, holeWall, deskProjection);
     }
 
     /** Computes smooth 3D draw, discard, meld (Chi/Pon/Kan), and hand-reflow animations between snapshots. */

@@ -13,6 +13,7 @@ public final class TableWall {
     public final int wallSize;
     public final List<List<Integer>> openingDice;
     public final List<Integer> visibleSlots;
+    private final List<Integer> physicalSlots;
     private final List<Integer> chairs;
     private final int rotation, slotOffset;
     final boolean counted;
@@ -64,7 +65,8 @@ public final class TableWall {
         deadWall = ints(raw.getAsJsonArray("dead_wall"));
         var visible = new LinkedHashSet<>(remaining);
         visible.addAll(deadWall); // Legacy frames included the reserve in remaining.
-        visibleSlots = List.copyOf(visible);
+        physicalSlots = List.copyOf(visible);
+        visibleSlots = hole ? List.of() : physicalSlots;
         firstDraw = raw.get("first_draw").getAsInt();
         drawn = raw.getAsJsonArray("drawn_slots").deepCopy();
         var deals = new ArrayList<Deal>();
@@ -144,7 +146,7 @@ public final class TableWall {
         counted=true;
         wallSize = initialCount;
         shortWall = initialCount == 108;
-        visibleSlots = slots;
+        physicalSlots = visibleSlots = slots;
         chairs = List.of();
         rotation = slotOffset = 0;
         openingDice = List.of();
@@ -175,7 +177,8 @@ public final class TableWall {
         this.hole = hole;
         wallSize = source.wallSize;
         openingDice = source.openingDice;
-        visibleSlots = source.visibleSlots;
+        physicalSlots = source.physicalSlots;
+        visibleSlots = hole ? List.of() : physicalSlots;
         chairs = source.chairs;
         rotation = source.rotation;
         slotOffset = source.slotOffset;

@@ -1445,8 +1445,7 @@ final class PlayBoard {
 
     private void snapshot(JsonObject j, boolean continuing, int view, boolean openingHands) {
         washizu = bool(j, "washizu_layouts") || text(j, "sub_rule").equals("riichi/washizu");
-        washizuDeskProjection =
-                washizu && (!j.has("washizu_desk_projection") || bool(j, "washizu_desk_projection"));
+        washizuDeskProjection = TableLayout.washizuDeskProjection(j);
         washizuHoleWall = washizu;
         washizuDefaultManual = washizu && (!j.has("auto_sort_default") || !bool(j, "auto_sort_default"));
         if (!active || !id.equals(text(j, "gamestate_id")) || round != number(j, "current_round", 0)) {
@@ -1487,8 +1486,7 @@ final class PlayBoard {
         if (!id.equals(text(j, "gamestate_id"))) stickers.clear();
         clearRound();
         washizu = bool(j, "washizu_layouts") || text(j, "sub_rule").equals("riichi/washizu");
-        washizuDeskProjection =
-                washizu && (!j.has("washizu_desk_projection") || bool(j, "washizu_desk_projection"));
+        washizuDeskProjection = TableLayout.washizuDeskProjection(j);
         washizuHoleWall = washizu;
         washizuDefaultManual = washizu && (!j.has("auto_sort_default") || !bool(j, "auto_sort_default"));
         active = true;
@@ -1856,6 +1854,46 @@ final class PlayBoard {
         return scene.sample(scene.now());
     }
 
+    boolean showsGlassDesk() {
+        return PlayPreferences.glassDisplay().showsDesk(active && !ended && pausedAt == 0 && washizuDeskProjection);
+    }
+
+    boolean showsGlassHud() {
+        return active && washizu && !ended && pausedAt == 0 && roundResult == null
+                && finalRanks.isEmpty() && !openingDealPending()
+                && viewer >= 0 && viewer < playerCount && PlayPreferences.glassDisplay().hud;
+    }
+
+    List<Integer> publicGlassHudFaces(int seat) {
+        if (!active || !washizu || seat < 0 || seat >= playerCount || seat == viewer) return List.of();
+        var hand = seats[seat];
+        return displayOrder(hand).stream().map(hand.hand::get)
+                .filter(TableLayout::publicGlassMapSource).map(PlayBoard::guiFace).toList();
+    }
+
+    void addGlassHudObstacles(List<WashizuBloodHud.Bounds> obstacles, Font font,
+                             int width, int height, int rightOverlayWidth) {
+        obstacles.add(new WashizuBloodHud.Bounds(8, 7,
+                font.width(roundCaption(scene.center(scene.now()))), font.lineHeight));
+        if (!dora.isEmpty()) {
+            int x = doraHudX(font);
+            int w = font.width(tr("salasasa.ui.dora_indicators")) + 4 + dora.size() * 16;
+            obstacles.add(new WashizuBloodHud.Bounds(x, 21, w, 19));
+        }
+        for (int seat = 0; seat < playerCount; seat++) {
+            var slot = scoreSlot(seat, width, height);
+            obstacles.add(new WashizuBloodHud.Bounds(slot.x(), slot.y(), slot.width(), 23));
+            var sticker = stickers.occupied(seat, viewer, slot, width, height);
+            if (sticker != null) obstacles.add(sticker);
+        }
+        var blood = bloodHudBounds(font, width, height, rightOverlayWidth);
+        if (blood != null) obstacles.add(blood);
+    }
+
+    private int doraHudX(Font font) {
+        return 6 + font.width(client.tools.menuLabel()) + 18;
+    }
+
     private boolean separateDraw(Seat seat) {
         // A nondealer replaces a flower in the initial thirteen. It never creates a discardable fourteenth tile.
         return seat.draw && (!channel.equals("GB") || seat.hand.size() % 3 == 2);
@@ -1892,7 +1930,7 @@ final class PlayBoard {
             int firstTile = list.size();
             Seat s = seats[seat];
             int position = 0;
-            List<Integer> glassSources = washizuDeskProjection ? new ArrayList<>() : null;
+            List<Integer> glassSources = washizuDeskProjection && seat != viewer ? new ArrayList<>() : null;
             for (int index : displayOrder(s)) {
                 boolean drawn = separateDraw(s) && index == s.hand.size() - 1 && position == s.hand.size() - 1;
                 boolean revealed = s.revealed;
@@ -1926,7 +1964,7 @@ final class PlayBoard {
                 }
                 list.add(handTile);
             }
-            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, glassSources));
+            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, viewer, glassSources));
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < s.river.size(); i++) {
                 int rawRiver = s.river.get(i);
@@ -1962,7 +2000,7 @@ final class PlayBoard {
                                     "wall-" + indicator.slot(),
                                     WashizuTiles.baseFace(indicator.face()),
                                     WashizuTiles.isTransparent(indicator.face()),
-                                    rackIndex++));
+                                    rackIndex++, wallFrame.indicators.size(), viewer));
             } else if (channel.equals("riichi")) {
                 for (int i = 0; i < dora.size(); i++) {
                     int raw = dora.get(i);
@@ -1971,7 +2009,7 @@ final class PlayBoard {
                                     "wall-" + (4 + 2 * i),
                                     face(raw),
                                     WashizuTiles.isTransparent(raw),
-                                    rackIndex++));
+                                    rackIndex++, dora.size(), viewer));
                 }
             }
         } else {
@@ -3219,7 +3257,7 @@ final class PlayBoard {
             g.drawCenteredString(font, teamScore, width / 2, y, 0xffdacbe2);
         }
         if (!dora.isEmpty()) {
-            int dx = 6 + font.width(client.tools.menuLabel()) + 18;
+            int dx = doraHudX(font);
             String doraLbl = tr("salasasa.ui.dora_indicators");
             g.drawString(font, doraLbl, dx, 27, -1);
             dx += font.width(doraLbl) + 4;

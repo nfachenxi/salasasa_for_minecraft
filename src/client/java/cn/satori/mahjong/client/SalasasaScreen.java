@@ -362,6 +362,11 @@ final class SalasasaScreen extends CompatScreen {
                                         PlayPreferences.cycleAnimationSpeed();
                                         rebuildWidgets();
                                     });
+                            button(tr("salasasa.settings.glass_display", PlayPreferences.glassDisplay().label()),
+                                    px + 8, bodyY + 92, rowW, () -> {
+                                        PlayPreferences.cycleGlassDisplay();
+                                        rebuildWidgets();
+                                    });
                         } else {
                             // Claim style (full width)
                             button(tr("salasasa.settings.claim_style", PlayPreferences.claimStyle().label()), px + 8, bodyY, rowW, () -> {
@@ -408,7 +413,7 @@ final class SalasasaScreen extends CompatScreen {
                                         rebuildWidgets();
                                     });
                         }
-                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 184 : 92), rightW, () -> {
+                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 184 : 115), rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -959,6 +964,47 @@ final class SalasasaScreen extends CompatScreen {
         return settingsOpen ? 276 : c.tools.mayVote() && (voteOpen || c.tools.isVoteActive()) ? 196 : 0;
     }
 
+    private int settingsHeight() {
+        return settingsTab == 1 ? 241 : 172;
+    }
+
+    private int voteHeight() {
+        return switch (str(c.tools.vote, "phase", "idle")) {
+            case "voting", "resume_voting", "paused" -> 56;
+            default -> 46;
+        };
+    }
+
+    private void renderGlassHud(GuiGraphics g) {
+        if (!c.board.showsGlassHud()) return;
+        var occupied = new ArrayList<WashizuBloodHud.Bounds>();
+        c.board.addGlassHudObstacles(occupied, font, width, height, rightOverlayWidth());
+        for (var child : children()) {
+            if (child instanceof AbstractWidget widget && widget.visible)
+                occupied.add(new WashizuBloodHud.Bounds(widget.getX() - 1, widget.getY() - 1,
+                        widget.getWidth() + 2, widget.getHeight() + 2));
+        }
+        int cardWidth = rightOverlayWidth();
+        if (cardWidth > 0)
+            occupied.add(new WashizuBloodHud.Bounds(Math.max(6, width - cardWidth - 6) - 1, 27,
+                    cardWidth + 2, (settingsOpen ? settingsHeight() : voteHeight()) + 2));
+        if (seatMenuBounds != null && c.board.seatMenuOpen() >= 0)
+            occupied.add(new WashizuBloodHud.Bounds(seatMenuBounds.x() - 1, seatMenuBounds.y() - 1,
+                    seatMenuBounds.width() + 2, seatMenuBounds.height() + 2));
+        for (int relative : new int[]{2, 3, 1}) {
+            int seat = (c.board.viewer + relative) % 4;
+            var faces = c.board.publicGlassHudFaces(seat);
+            if (faces.isEmpty()) continue;
+            var slot = c.board.scoreSlot(seat, width, height);
+            String name = tr("salasasa.ui.eswn").charAt(seat) + " " + c.board.seatName(seat);
+            var strip = WashizuGlassHud.place(relative, faces.size(), font.width(name), font.lineHeight,
+                    width, height, slot, occupied);
+            if (strip == null) continue;
+            WashizuGlassHud.draw(g, font, strip, name, faces);
+            occupied.add(strip.bounds());
+        }
+    }
+
     static WashizuBloodHud.Bounds placeSeatMenu(SeatCompass.Slot slot, int width, int height, int rows,
                                                WashizuBloodHud.Bounds meter) {
         int menuWidth = 96, menuHeight = 20 + rows * 21;
@@ -1103,9 +1149,10 @@ final class SalasasaScreen extends CompatScreen {
                 return;
             }
             if (!c.board.hasBlockingResultOverlay()) {
+                renderGlassHud(g);
                 if (settingsOpen) {
                 int pw = 276;
-                int ph = settingsTab == 1 ? 241 : 149;
+                int ph = settingsHeight();
                 int px = Math.max(6, width - pw - 6);
                 int py = 28;
                 int rowW = pw - 16;
@@ -1121,7 +1168,7 @@ final class SalasasaScreen extends CompatScreen {
                 int vw = 196;
                 String vPhase = str(c.tools.vote, "phase", "idle");
                 String vKind = str(c.tools.vote, "vote_type", "");
-                int vh = (vPhase.equals("voting") || vPhase.equals("resume_voting") || vPhase.equals("paused")) ? 56 : 46;
+                int vh = voteHeight();
                 int vx = Math.max(6, width - vw - 6);
                 int vy = 28;
                 g.fill(vx - 1, vy - 1, vx + vw + 1, vy + vh + 1, 0xff466273);

@@ -11,6 +11,38 @@ import java.util.Set;
 
 /** Client-side gameplay preferences aligned with Open Mahjong Unity ConfigManager. */
 final class PlayPreferences {
+    enum GlassDisplay {
+        BOTH(true, true), HUD(true, false), DESK(false, true), OFF(false, false);
+
+        final boolean hud;
+        private final boolean desk;
+
+        GlassDisplay(boolean hud, boolean desk) {
+            this.hud = hud;
+            this.desk = desk;
+        }
+
+        boolean showsDesk(boolean roomAllowsProjection) {
+            return desk && roomAllowsProjection;
+        }
+
+        String label() {
+            return net.minecraft.client.resources.language.I18n.get(
+                    "salasasa.pref.glass_display." + name().toLowerCase(java.util.Locale.ROOT));
+        }
+
+        GlassDisplay next() {
+            return values()[(ordinal() + 1) % values().length];
+        }
+
+        static GlassDisplay read(JsonElement value) {
+            if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+                for (var mode : values()) if (mode.name().equalsIgnoreCase(value.getAsString())) return mode;
+            }
+            return BOTH;
+        }
+    }
+
     enum ClaimStyle {
         MAJSOUL("salasasa.pref.claim.majsoul"),
         TENHOU("salasasa.pref.claim.tenhou");
@@ -96,6 +128,7 @@ final class PlayPreferences {
     private static final Path FILE =
             SatoriMahjong.configPath().resolve("salasasa-play-prefs.json");
     private static ClaimStyle claimStyle = ClaimStyle.MAJSOUL;
+    private static GlassDisplay glassDisplay = GlassDisplay.BOTH;
     private static AuraStyle auraStyle = AuraStyle.CHAMPAGNE_GOLD;
     private static MouseShortcut moqieShortcut = MouseShortcut.DOUBLE_CLICK;
     private static MouseShortcut passShortcut = MouseShortcut.RIGHT_CLICK;
@@ -120,6 +153,7 @@ final class PlayPreferences {
         if (Files.exists(FILE)) {
             try {
                 JsonObject o = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
+                glassDisplay = GlassDisplay.read(o.get("washizu_glass_display"));
                 if (o.has("claim_style")) {
                     String s = o.get("claim_style").getAsString();
                     claimStyle = "TENHOU".equalsIgnoreCase(s) ? ClaimStyle.TENHOU : ClaimStyle.MAJSOUL;
@@ -158,6 +192,7 @@ final class PlayPreferences {
             Files.createDirectories(FILE.getParent());
             JsonObject o = new JsonObject();
             o.addProperty("claim_style", claimStyle.name());
+            o.addProperty("washizu_glass_display", glassDisplay.name());
             o.addProperty("aura_style", auraStyle.name());
             o.addProperty("moqie_shortcut", moqieShortcut.name());
             o.addProperty("pass_shortcut", passShortcut.name());
@@ -171,6 +206,16 @@ final class PlayPreferences {
             o.addProperty("voice_gap_ms", voiceGapMs);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(o) + "\n");
         } catch (Exception ignored) {}
+    }
+
+    static GlassDisplay glassDisplay() {
+        ensureLoaded();
+        return glassDisplay;
+    }
+
+    static void cycleGlassDisplay() {
+        glassDisplay = glassDisplay().next();
+        save();
     }
 
     static String voiceCharacter() {

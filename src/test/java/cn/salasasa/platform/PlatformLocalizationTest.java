@@ -57,11 +57,12 @@ class PlatformLocalizationTest {
         }
     }
 
-    @Test void animationSpeedAndVoiceGapSettingsAlignAcrossThreeLanguages() throws Exception {
+    @Test void clientSettingsAlignAcrossThreeLanguages() throws Exception {
         var tables = List.of(clientLocale("zh_cn"), clientLocale("en_us"), clientLocale("ja_jp"));
         assertEquals(tables.get(0).keySet(), tables.get(1).keySet());
         assertEquals(tables.get(0).keySet(), tables.get(2).keySet());
-        for (String key : List.of("salasasa.settings.animation_speed", "salasasa.settings.voice_gap_ms")) {
+        for (String key : List.of("salasasa.settings.animation_speed", "salasasa.settings.voice_gap_ms",
+                "salasasa.settings.glass_display")) {
             for (var table : tables) {
                 assertTrue(table.has(key), key);
                 assertFalse(table.get(key).getAsString().isBlank(), key);
@@ -72,6 +73,9 @@ class PlatformLocalizationTest {
             for (var table : tables)
                 assertEquals(2, table.get(key).getAsString().split("%s", -1).length, key);
         }
+        for (var table : tables)
+            for (var mode : List.of("both", "hud", "desk", "off"))
+                assertFalse(table.get("salasasa.pref.glass_display." + mode).getAsString().isBlank());
         for (String key : tables.get(0).keySet()) {
             if (!key.startsWith("salasasa.")) continue;
             long placeholders = tables.get(0).get(key).getAsString().split("%s", -1).length;
