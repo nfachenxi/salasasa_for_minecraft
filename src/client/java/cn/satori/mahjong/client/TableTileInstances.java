@@ -4,6 +4,7 @@ package cn.satori.mahjong.client;
 import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.protocol.*;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
@@ -433,6 +434,12 @@ final class TableTileInstances implements AutoCloseable {
         int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        int[] prevBindings = new int[2];
+        for (int unit = 0; unit < prevBindings.length; unit++) {
+            GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+            prevBindings[unit] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        }
+        GL13.glActiveTexture(prevActiveTex);
         boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -462,16 +469,16 @@ final class TableTileInstances implements AutoCloseable {
             if (poses.isEmpty()) continue;
             Key k = entry.getKey();
             int[] ids = resolved.get(k);
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, ids[0]);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            GlStateManager._bindTexture(ids[0]);
             // Restore 1.21.11 smooth rounded bevel filtering: CLAMP_TO_EDGE prevents UV wrap seam on corners,
             // LINEAR eliminates jagged nearest-neighbor bevel pixels.
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL13.glActiveTexture(GL13.GL_TEXTURE1);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, ids[1]);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+            GlStateManager._bindTexture(ids[1]);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
@@ -514,8 +521,14 @@ final class TableTileInstances implements AutoCloseable {
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
         GL30.glBindVertexArray(prevVao);
         GL20.glUseProgram(prevProg);
-        GL13.glActiveTexture(GL13.GL_TEXTURE1);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        for (int unit = 0; unit < prevBindings.length; unit++) {
+            // Sync both the real GL binding and Minecraft's texture cache for the two sampler units.
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0 + unit);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+            GlStateManager._bindTexture(prevBindings[unit]);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevBindings[unit]);
+        }
+        GlStateManager._activeTexture(prevActiveTex);
         GL13.glActiveTexture(prevActiveTex);
         RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
         RenderSystem.depthMask(prevDepthMask);

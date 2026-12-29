@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.level.ClipContext;
+import java.util.List;
 
 /** Projects the seated layout around the center panel and nearby calls at each seat. */
 final class TableCallHud {
@@ -21,7 +22,8 @@ final class TableCallHud {
 
     private TableCallHud() {}
 
-    static void renderBoard(GuiGraphics graphics, Font font, int width, int height, PlayBoard board, BlockPos table) {
+    static void renderBoard(GuiGraphics graphics, Font font, int width, int height, PlayBoard board,
+                            BlockPos table, List<WashizuBloodHud.Bounds> occupied) {
         long now = board.scene().now();
         var calls = board.visibleCalls(now);
         if (table == null || calls.isEmpty()) return;
@@ -37,14 +39,16 @@ final class TableCallHud {
             var anchor = projectSeat(table, seat, rotation, width, height);
             if (anchor == null) continue;
 
+            WashizuBloodHud.Bounds bounds;
             if (relative == 1 || relative == 3) {
                 var aligned = new HandTilePicker.Point(anchor.x(), center.y());
-                draw(graphics, font, width, height, aligned, call, now, true, relative == 1 ? 1 : -1, 0);
+                bounds = draw(graphics, font, width, height, aligned, call, now, true, relative == 1 ? 1 : -1, 0);
             } else {
                 double inset = height * (relative == 0 ? .075 : .039);
                 var aligned = new HandTilePicker.Point(center.x(), anchor.y() + inset);
-                draw(graphics, font, width, height, aligned, call, now, true, 0, relative == 0 ? 1 : -1);
+                bounds = draw(graphics, font, width, height, aligned, call, now, true, 0, relative == 0 ? 1 : -1);
             }
+            if (occupied != null && bounds != null) occupied.add(bounds);
         }
     }
 
@@ -82,31 +86,39 @@ final class TableCallHud {
         return new HandTilePicker.Point((ndc.x + 1) * width / 2, (1 - ndc.y) * height / 2);
     }
 
-    private static void draw(GuiGraphics g, Font font, int width, int height, HandTilePicker.Point anchor,
+    private static WashizuBloodHud.Bounds draw(GuiGraphics g, Font font, int width, int height, HandTilePicker.Point anchor,
                              TableAnnouncements.Call call, long now, boolean seated, int slideX, int slideY) {
         var style = TableCallStyle.forAction(call.action());
         float alpha = call.opacity(now);
-        if (style == null || alpha < .03f) return;
+        if (style == null || alpha < .03f) return null;
         String label = tr(style.label());
         float slide = style.slides() ? 10 * call.slide(now) : 0;
         float scale = seated ? 2f : 1.5f;
         int labelWidth = font.width(label);
         if (labelWidth * scale > width - 26) scale = Math.max(1, width - 26) / (float) labelWidth;
-        int panelWidth = Math.max(seated ? 44 : 36, Math.round(labelWidth * scale) + 18);
-        int panelHeight = Math.round(font.lineHeight * scale) + 10;
-        int half = panelWidth / 2 + 3;
-        int x = Math.clamp(Math.round((float) anchor.x() + slideX * slide), half, Math.max(half, width - half));
-        int margin = seated ? 36 : panelHeight / 2 + 2;
-        int y = Math.clamp((int) (anchor.y() + slideY * slide), margin, Math.max(margin, height - (seated ? 62 : margin)));
-        int left = x - panelWidth / 2, top = y - panelHeight / 2;
+        var bounds = panel(width, height, anchor, seated, slideX * slide, slideY * slide,
+                labelWidth, font.lineHeight, scale);
         float light = call.light(now);
-        GuiCompat.blitSpriteTinted(g, SalasasaScreen.BUTTON_SPRITES.get(true, false), left, top, panelWidth, panelHeight,
-                light, light, light, alpha);
+        GuiCompat.blitSpriteTinted(g, SalasasaScreen.BUTTON_SPRITES.get(true, false), bounds.x(), bounds.y(),
+                bounds.width(), bounds.height(), light, light, light, alpha);
         GuiCompat.pushPose(g);
-        GuiCompat.translate(g, x - labelWidth * scale / 2, y - font.lineHeight * scale / 2);
+        GuiCompat.translate(g, bounds.x() + bounds.width() / 2 - labelWidth * scale / 2,
+                bounds.y() + bounds.height() / 2 - font.lineHeight * scale / 2);
         GuiCompat.scale(g, scale, scale);
         g.drawString(font, label, 0, 0, argb(alpha, 0xFFFFFF), true);
         GuiCompat.popPose(g);
+        return bounds;
+    }
+
+    static WashizuBloodHud.Bounds panel(int width, int height, HandTilePicker.Point anchor, boolean seated,
+                                       float slideX, float slideY, int labelWidth, int lineHeight, float scale) {
+        int panelWidth = Math.max(seated ? 44 : 36, Math.round(labelWidth * scale) + 18);
+        int panelHeight = Math.round(lineHeight * scale) + 10;
+        int half = panelWidth / 2 + 3;
+        int x = Math.clamp(Math.round((float) anchor.x() + slideX), half, Math.max(half, width - half));
+        int margin = seated ? 36 : panelHeight / 2 + 2;
+        int y = Math.clamp((int) (anchor.y() + slideY), margin, Math.max(margin, height - (seated ? 62 : margin)));
+        return new WashizuBloodHud.Bounds(x - panelWidth / 2, y - panelHeight / 2, panelWidth, panelHeight);
     }
 
     private static int argb(float opacity, int rgb) { return Math.round(opacity * 255) << 24 | rgb; }

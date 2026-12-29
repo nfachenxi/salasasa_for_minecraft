@@ -4,6 +4,7 @@ import static cn.salasasa.local.Wire.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.salasasa.platform.SalasasaProtocol;
+import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.WashizuTiles;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -1121,6 +1122,40 @@ class WashizuMatchIntegrationTest {
         assertEquals(3200, payer.bloodCc);
         assertEquals(3200, checkpoints.getLast().seats().get(2).bloodCc());
         assertEquals("washizu_blood_limit", str(result, "match_end_reason", ""));
+    }
+
+    @Test
+    void spectatorsReceiveProjectionStateOnReconnectPauseResumeAndBloodlessEnd() throws Exception {
+        var game = create(true, Map.of(), 1, obj("washizu_blood_rules", false));
+        assertWorldProjection("playing", true);
+
+        game.connection(playerId(1), false);
+        assertWorldProjection("frozen", false);
+        game.connection(playerId(1), true);
+        assertWorldProjection("playing", true);
+
+        game.action(playerId(0), SalasasaProtocol.vote(game.id, "pause"));
+        for (int i = 1; i < 4; i++) game.action(playerId(i), SalasasaProtocol.vote(game.id, "agree"));
+        assertEquals("paused", game.votePhase);
+        assertWorldProjection("frozen", false);
+        game.action(playerId(0), SalasasaProtocol.vote(game.id, "resume"));
+        for (int i = 1; i < 4; i++) game.action(playerId(i), SalasasaProtocol.vote(game.id, "agree"));
+        loop.until(() -> game.votePhase.equals("idle"), java.util.concurrent.TimeUnit.SECONDS.toNanos(6));
+        assertWorldProjection("playing", true);
+
+        game.action(playerId(0), SalasasaProtocol.vote(game.id, "end"));
+        for (int i = 1; i < 4; i++) game.action(playerId(i), SalasasaProtocol.vote(game.id, "agree"));
+        assertWorldProjection("frozen", false);
+        loop.until(() -> game.phase == LocalMatch.Phase.FINISHED, java.util.concurrent.TimeUnit.SECONDS.toNanos(6));
+        assertWorldProjection("finished", false);
+    }
+
+    private void assertWorldProjection(String state, boolean visible) {
+        var packet = events.reversed().stream().filter(e -> "worldView".equals(str(e, "event", "")))
+                .findFirst().orElseThrow().getAsJsonObject("packet");
+        assertEquals(state, packet.get(TableLayout.GLASS_PROJECTION_STATE).getAsString());
+        assertTrue(TableLayout.washizuDeskProjection(packet), "room preference stays enabled");
+        assertEquals(visible, TableLayout.publicGlassProjection(packet));
     }
 
     @Test

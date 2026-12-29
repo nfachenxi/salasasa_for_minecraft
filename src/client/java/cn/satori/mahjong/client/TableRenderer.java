@@ -187,8 +187,8 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.tiles = localWorld.renderTiles();
             boolean ownMatch = salasasa.board.active && table.getBlockPos().equals(salasasa.pos)
                     && localWorld.game().equals(salasasa.board.id);
-            boolean desk = ownMatch ? salasasa.board.showsGlassDesk()
-                    : PlayPreferences.glassDisplay().showsDesk(localWorld.deskProjection());
+            boolean desk = PlayPreferences.glassDisplay().showsDesk(localWorld.deskProjection())
+                    && (!ownMatch || salasasa.board.showsGlassDesk());
             if (!desk || ownMatch)
                 state.tiles = visibleGlassMappings(state.tiles, desk, ownMatch ? salasasa.board.viewer : -1);
             var opening = localWorld.opening();

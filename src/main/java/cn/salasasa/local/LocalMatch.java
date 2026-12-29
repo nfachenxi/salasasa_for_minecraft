@@ -499,6 +499,8 @@ final class LocalMatch {
                 "players_info", rows);
         if (wall != null) wall.addSnapshot(snapshot, phase == null, riichi ? openingRemainingMillis() : 0L);
         addWashizuFlags(snapshot);
+        if (washizu) snapshot.addProperty(cn.satori.mahjong.protocol.TableLayout.GLASS_PROJECTION_STATE,
+                phase == Phase.FINISHED ? "finished" : frozen() ? "frozen" : "playing");
         addWashizuCounts(snapshot);
         addRegionalInfo(snapshot, null);
         return snapshot;
@@ -572,6 +574,10 @@ final class LocalMatch {
 
     private void emitWorldView(boolean opening) {
         if (wall == null || phase == Phase.FINISHED) return;
+        publishWorldView(opening);
+    }
+
+    private void publishWorldView(boolean opening) {
         var packet = publicSnapshot();
         if (opening && riichi) {
             packet.addProperty("opening_deal", true);
@@ -1013,11 +1019,13 @@ final class LocalMatch {
                         + Math.ceilDiv(delay, TimeUnit.SECONDS.toNanos(1)) + " 秒。");
             }
         }
-        if (!wasFrozen && frozen()) freezeClocks();
-        if (wasFrozen && !frozen()) {
+        boolean nowFrozen = frozen();
+        if (!wasFrozen && nowFrozen) freezeClocks();
+        if (wasFrozen && !nowFrozen) {
             notice("牌局继续。");
             resumeClocks();
         }
+        if (washizu && wasFrozen != nowFrozen) emitWorldView();
     }
 
     private void notice(String message) {
@@ -1052,7 +1060,9 @@ final class LocalMatch {
     private boolean saving;
 
     void suspendForSave() {
+        boolean wasFrozen = frozen();
         saving = true;
+        if (washizu && !wasFrozen) emitWorldView();
         voteGeneration++;
         if (reconnectAlarm != null) reconnectAlarm.cancel(false);
         clearWindow();
@@ -3552,7 +3562,7 @@ final class LocalMatch {
         }
         var info = obj("player_final_data", standings);
         if (bloodEnded) info.addProperty("match_end_reason", "washizu_blood_limit");
-        if (washizuBloodRules) output.accept(obj("event", "worldView", "casual", casual, "packet", publicSnapshot()));
+        if (washizu && wall != null) publishWorldView(false);
         if (!competitiveWashizu) info.addProperty("master_seed", seed.toString());
         broadcast(packet("game_end", "game_end_info", info));
         publish(null);
@@ -3629,10 +3639,12 @@ final class LocalMatch {
     }
 
     void votePhase(String phase, long seconds, Runnable atEnd) {
+        boolean wasFrozen = frozen();
         votePhase = phase;
         int generation = ++voteGeneration;
         voteDeadline = seconds == 0 ? 0 : nanoTime.getAsLong() + TimeUnit.SECONDS.toNanos(seconds);
         broadcast(votePacket());
+        if (washizu && wasFrozen != frozen()) emitWorldView();
         if (atEnd != null)
             loop.schedule(
                     () -> {

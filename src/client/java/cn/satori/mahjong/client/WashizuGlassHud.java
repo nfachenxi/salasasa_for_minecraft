@@ -36,8 +36,11 @@ final class WashizuGlassHud {
                        int width, int height, SeatCompass.Slot seat, List<WashizuBloodHud.Bounds> obstacles) {
         if (count == 0 || relative < 1 || relative > 3) return null;
         boolean top = relative == 2;
-        int left = relative == 1 ? width / 2 : top ? width / 5 : GAP;
-        int right = relative == 3 ? width / 2 : top ? width - width / 5 : width - GAP;
+        // In a short window a centered settings panel leaves two side lanes. The top strip
+        // can move into either lane while retaining its top anchor and clearance.
+        boolean centralTop = top && height >= 275;
+        int left = relative == 1 ? width / 2 : centralTop ? width / 5 : GAP;
+        int right = relative == 3 ? width / 2 : centralTop ? width - width / 5 : width - GAP;
         int ceiling = top ? seat.y() + 23 + GAP : 40;
         int floor = top ? Math.min(height - 60, ceiling + Math.max(66, height / 4)) : height - 44;
         for (int tileWidth = 14; tileWidth >= 7; tileWidth--) {
@@ -46,7 +49,8 @@ final class WashizuGlassHud {
             int bestDistance = Integer.MAX_VALUE;
             for (int columns = count; columns >= Math.min(count, 3); columns--) {
                 int rows = Math.ceilDiv(count, columns);
-                int w = 2 * PADDING + Math.max(Math.min(labelWidth, 82), columns * (tileWidth + TILE_GAP) - TILE_GAP);
+                int tileRowWidth = columns * (tileWidth + TILE_GAP) - TILE_GAP;
+                int w = 2 * PADDING + Math.max(Math.min(labelWidth, Math.min(82, tileRowWidth + 8)), tileRowWidth);
                 int h = 2 * PADDING + lineHeight + 2 + rows * (tileHeight + TILE_GAP) - TILE_GAP;
                 if (w > right - left || h > floor - ceiling) continue;
                 int targetX = top ? (width - w) / 2 : relative == 1 ? right - w : left;

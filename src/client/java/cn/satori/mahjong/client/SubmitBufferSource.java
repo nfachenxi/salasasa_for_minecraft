@@ -79,14 +79,14 @@ public final class SubmitBufferSource implements RenderBuffers {
         flushGeometry(collector, consumers);
         int order = 1;
         if (!glassShells.isEmpty()) flushGeometry(collector.order(order++), glassShells);
-        // Every print writes depth before translucent geometry. Separate orders keep the
-        // collector from merging consecutive tiles that use the same shell texture.
+        // Every print writes depth before translucent geometry. The 1.21.11 renderer also
+        // closes each shell's shared buffer. 26.3 uses separate solid and OIT phases.
         for (var glass : glassTiles)
             flushGeometry(collector.order(order), glass.inner());
         order++;
         for (var glass : glassTiles) {
-            flushGeometry(collector.order(order++), glass.back());
-            flushGeometry(collector.order(order++), glass.front());
+            flushGeometry(collector.order(order++), glass.back(), true);
+            flushGeometry(collector.order(order++), glass.front(), true);
         }
         for (TextDraw td : texts) {
             PoseStack ps = new PoseStack();
@@ -98,15 +98,34 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     private static void flushGeometry(
             OrderedSubmitNodeCollector collector, Map<RenderType, RecordingConsumer> buffers) {
+        flushGeometry(collector, buffers, false);
+    }
+
+    private static void flushGeometry(
+            OrderedSubmitNodeCollector collector, Map<RenderType, RecordingConsumer> buffers, boolean shell) {
         PoseStack identity = new PoseStack();
         for (var entry : buffers.entrySet()) {
             List<Vertex> verts = entry.getValue().vertices;
             if (verts.isEmpty()) continue;
-            collector.submitCustomGeometry(identity, entry.getKey(), (pose, out) -> {
+            SubmitNodeCollector.CustomGeometryRenderer geometry = (pose, out) -> {
                 for (Vertex vertex : verts) vertex.emit(out);
-            });
+            };
+            //? if <26.3 {
+            if (shell) geometry = new GlassShellGeometry(entry.getKey(), geometry);
+            //?}
+            collector.submitCustomGeometry(identity, entry.getKey(), geometry);
         }
     }
+
+    //? if <26.3 {
+    public record GlassShellGeometry(RenderType type, SubmitNodeCollector.CustomGeometryRenderer geometry)
+            implements SubmitNodeCollector.CustomGeometryRenderer {
+        @Override
+        public void render(PoseStack.Pose pose, VertexConsumer out) {
+            geometry.render(pose, out);
+        }
+    }
+    //?}
 
     private static final class Vertex {
         final float x, y, z;

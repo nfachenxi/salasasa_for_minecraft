@@ -313,107 +313,115 @@ final class SalasasaScreen extends CompatScreen {
                         }
                     }
                     if (settingsOpen) {
-                        int pw = 276;
-                        int px = Math.max(6, width - pw - 6);
-                        int py = 28;
+                        var panel = settingsPanel(width, height, settingsTab);
+                        int pw = panel.bounds().width();
+                        int px = panel.bounds().x();
+                        int py = panel.bounds().y();
                         int rowW = pw - 16;
                         int halfW = (rowW - 4) / 2;
                         int rightW = rowW - halfW - 4;
                         // Unity-style header tab bar switching settings categories
-                        var tab0 = button(tr("salasasa.settings.tab.visual"), px + 8, py + 6, halfW, () -> {
+                        var tab0 = settingsButton(panel, tr("salasasa.settings.tab.visual"), px + 8, py + 6, halfW, () -> {
                             settingsTab = 0;
                             rebuildWidgets();
                         });
-                        var tab1 = button(tr("salasasa.settings.tab.gameplay"), px + 8 + halfW + 4, py + 6, rightW, () -> {
+                        var tab1 = settingsButton(panel, tr("salasasa.settings.tab.gameplay"), px + 8 + halfW + 4, py + 6, rightW, () -> {
                             settingsTab = 1;
                             rebuildWidgets();
                         });
                         if (settingsTab == 0) tab0.setMessage(Component.translatable("salasasa.settings.tab.visual").withColor(0xffffd479));
                         else tab1.setMessage(Component.translatable("salasasa.settings.tab.gameplay").withColor(0xffffd479));
 
-                        int bodyY = py + 31;
+                        int bodyY = panel.bodyY();
                         if (settingsTab == 0) {
                             boolean rackOn = HandViewMode.current().hasRack;
                             // Top 2x2 grid: 4 rack settings (一排两个)
-                            button(tr("salasasa.settings.hand_view", HandViewMode.current().displayName()), px + 8, bodyY, halfW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.hand_view", HandViewMode.current().displayName()), px + 8, bodyY, halfW, () -> {
                                 HandViewMode.next();
                                 rebuildWidgets();
                             });
-                            button(rackOn ? tr("salasasa.settings.rack_off") : tr("salasasa.settings.rack_on"), px + 8 + halfW + 4, bodyY, rightW, () -> {
+                            settingsButton(panel, rackOn ? tr("salasasa.settings.rack_off") : tr("salasasa.settings.rack_on"), px + 8 + halfW + 4, bodyY, rightW, () -> {
                                 HandViewMode.set(rackOn ? HandViewMode.STANDARD : HandViewMode.RACK_FACING);
                                 rebuildWidgets();
                             });
-                            var shapeBtn = button(tr("salasasa.settings.rack_shape", rackOn ? HandViewMode.rackShape().displayName() : tr("salasasa.ui.disabled")), px + 8, bodyY + 23, halfW, () -> {
+                            var shapeBtn = settingsButton(panel, tr("salasasa.settings.rack_shape", rackOn ? HandViewMode.rackShape().displayName() : tr("salasasa.ui.disabled")), px + 8, bodyY + panel.step(), halfW, () -> {
                                 HandViewMode.nextRackShape();
                                 rebuildWidgets();
                             });
                             shapeBtn.active = rackOn;
-                            var styleBtn = button(tr("salasasa.settings.rack_style", rackOn ? HandViewMode.rackStyle().displayName() : tr("salasasa.ui.disabled")), px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
+                            var styleBtn = settingsButton(panel, tr("salasasa.settings.rack_style", rackOn ? HandViewMode.rackStyle().displayName() : tr("salasasa.ui.disabled")), px + 8 + halfW + 4, bodyY + panel.step(), rightW, () -> {
                                 HandViewMode.nextRackStyle();
                                 rebuildWidgets();
                             });
                             styleBtn.active = rackOn;
-                            button(tr("salasasa.settings.aura", PlayPreferences.auraStyle().label()), px + 8, bodyY + 46, rowW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.aura", PlayPreferences.auraStyle().label()), px + 8, bodyY + 2 * panel.step(), rowW, () -> {
                                 PlayPreferences.toggleAuraStyle();
                                 rebuildWidgets();
                             });
-                            button(tr("salasasa.settings.animation_speed", PlayPreferences.animationSpeedLabel()),
-                                    px + 8, bodyY + 69, rowW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.animation_speed", PlayPreferences.animationSpeedLabel()),
+                                    px + 8, bodyY + 3 * panel.step(), rowW, () -> {
                                         PlayPreferences.cycleAnimationSpeed();
                                         rebuildWidgets();
                                     });
-                            button(tr("salasasa.settings.glass_display", PlayPreferences.glassDisplay().label()),
-                                    px + 8, bodyY + 92, rowW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.glass_display", PlayPreferences.glassDisplay().label()),
+                                    px + 8, bodyY + 4 * panel.step(), rowW, () -> {
                                         PlayPreferences.cycleGlassDisplay();
                                         rebuildWidgets();
                                     });
                         } else {
                             // Claim style (full width)
-                            button(tr("salasasa.settings.claim_style", PlayPreferences.claimStyle().label()), px + 8, bodyY, rowW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.claim_style", PlayPreferences.claimStyle().label()), px + 8, bodyY, rowW, () -> {
                                 PlayPreferences.toggleClaimStyle();
                                 rebuildWidgets();
                             });
                             // Unity-exact mouse shortcuts (一排两个)
-                            button(tr("salasasa.settings.moqie_shortcut", PlayPreferences.moqieShortcut().label()), px + 8, bodyY + 23, halfW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.moqie_shortcut", PlayPreferences.moqieShortcut().label()), px + 8, bodyY + panel.step(), halfW, () -> {
                                 PlayPreferences.cycleMoqieShortcut();
                                 rebuildWidgets();
                             });
-                            button(tr("salasasa.settings.pass_shortcut", PlayPreferences.passShortcut().label()), px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.pass_shortcut", PlayPreferences.passShortcut().label()), px + 8 + halfW + 4, bodyY + panel.step(), rightW, () -> {
                                 PlayPreferences.cyclePassShortcut();
                                 rebuildWidgets();
                             });
                             // Give-up button toggle
-                            button(tr("salasasa.settings.give_up_btn", tr(PlayPreferences.showGiveUpButton() ? "salasasa.ui.on" : "salasasa.ui.off")), px + 8, bodyY + 46, rowW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.give_up_btn", tr(PlayPreferences.showGiveUpButton() ? "salasasa.ui.on" : "salasasa.ui.off")),
+                                    px + 8, bodyY + 2 * panel.step(), panel.compact() ? halfW : rowW, () -> {
                                 PlayPreferences.toggleShowGiveUpButton();
                                 rebuildWidgets();
                             });
-                            button(tr("salasasa.settings.confirm_discard", tr(PlayPreferences.confirmDiscard() ? "salasasa.ui.on" : "salasasa.ui.off")), px + 8, bodyY + 69, rowW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.confirm_discard", tr(PlayPreferences.confirmDiscard() ? "salasasa.ui.on" : "salasasa.ui.off")),
+                                    px + 8 + (panel.compact() ? halfW + 4 : 0),
+                                    bodyY + (panel.compact() ? 2 : 3) * panel.step(), panel.compact() ? rightW : rowW, () -> {
                                 PlayPreferences.toggleConfirmDiscard();
                                 c.board.clearDiscardSelection();
                                 rebuildWidgets();
                             });
                         }
                         if (settingsTab == 1) {
-                            button(tr("salasasa.settings.voice_character", VoicePacks.label(PlayPreferences.voiceCharacter(), voicePacks)),
-                                    px + 8, bodyY + 92, rowW, () -> {
+                            settingsButton(panel, tr("salasasa.settings.voice_character", VoicePacks.label(PlayPreferences.voiceCharacter(), voicePacks)),
+                                    px + 8, bodyY + (panel.compact() ? 3 : 4) * panel.step(), rowW, () -> {
                                         PlayPreferences.cycleVoiceCharacter(voicePacks.keySet());
                                         c.syncVoiceCharacter();
                                         rebuildWidgets();
                                     });
-                            button(tr("salasasa.settings.generic_call_voices", tr(PlayPreferences.genericCallVoices()
+                            settingsButton(panel, tr("salasasa.settings.generic_call_voices", tr(PlayPreferences.genericCallVoices()
                                             ? "salasasa.ui.on" : "salasasa.ui.off")),
-                                    px + 8, bodyY + 115, rowW, () -> {
+                                    px + 8, bodyY + (panel.compact() ? 4 : 5) * panel.step(),
+                                    panel.compact() ? halfW : rowW, () -> {
                                         PlayPreferences.toggleGenericCallVoices();
                                         rebuildWidgets();
                                     });
-                            button(yakuAnnouncerLabel(), px + 8, bodyY + 138, rowW, this::toggleYakuAnnouncer);
-                            button(tr("salasasa.settings.voice_gap_ms", PlayPreferences.voiceGapLabel()),
-                                    px + 8, bodyY + 161, rowW, () -> {
+                            settingsButton(panel, yakuAnnouncerLabel(), px + 8 + (panel.compact() ? halfW + 4 : 0),
+                                    bodyY + (panel.compact() ? 4 : 6) * panel.step(),
+                                    panel.compact() ? rightW : rowW, this::toggleYakuAnnouncer);
+                            settingsButton(panel, tr("salasasa.settings.voice_gap_ms", PlayPreferences.voiceGapLabel()),
+                                    px + 8, bodyY + (panel.compact() ? 5 : 7) * panel.step(),
+                                    panel.compact() ? halfW : rowW, () -> {
                                         PlayPreferences.cycleVoiceGapMs();
                                         rebuildWidgets();
                                     });
                         }
-                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 184 : 115), rightW, () -> {
+                        settingsButton(panel, tr("salasasa.ui.done"), px + 8 + halfW + 4, panel.doneY(), rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -961,11 +969,46 @@ final class SalasasaScreen extends CompatScreen {
     }
 
     private int rightOverlayWidth() {
-        return settingsOpen ? 276 : c.tools.mayVote() && (voteOpen || c.tools.isVoteActive()) ? 196 : 0;
+        var overlay = rightOverlay();
+        return overlay == null ? 0 : width - overlay.x() - 6;
     }
 
-    private int settingsHeight() {
-        return settingsTab == 1 ? 241 : 172;
+    record SettingsPanel(WashizuBloodHud.Bounds bounds, int bodyY, int step, int doneY, boolean compact) {
+        int buttonHeight() { return step - 3; }
+
+        WashizuBloodHud.Bounds outerBounds() {
+            return panelBorder(bounds);
+        }
+    }
+
+    private static WashizuBloodHud.Bounds panelBorder(WashizuBloodHud.Bounds box) {
+        return new WashizuBloodHud.Bounds(box.x() - 1, box.y() - 1, box.width() + 2, box.height() + 2);
+    }
+
+    static SettingsPanel settingsPanel(int width, int height, int tab) {
+        boolean compact = height < 275;
+        int panelWidth = compact ? Math.min(276, Math.max(144, width - 184)) : 276;
+        int x = Math.max(6, compact ? (width - panelWidth) / 2 : width - panelWidth - 6);
+        int step = compact ? 16 : 23;
+        int body = compact ? 29 : 31;
+        int rows = tab == 1 && !compact ? 9 : 6;
+        int panelHeight = body + rows * step + 3;
+        int y = compact ? Math.clamp(height - panelHeight - 25, 28, 88) : 28;
+        return new SettingsPanel(new WashizuBloodHud.Bounds(x, y, panelWidth, panelHeight),
+                y + body, step, y + body + (rows - 1) * step, compact);
+    }
+
+    private Button settingsButton(SettingsPanel panel, String label, int x, int y, int width, Runnable action) {
+        var result = button(label, x, y, width, action);
+        result.setHeight(panel.buttonHeight());
+        if (panel.compact() && font.width(label) > width - 8) result.setTooltip(Tooltip.create(Component.literal(label)));
+        return result;
+    }
+
+    private WashizuBloodHud.Bounds rightOverlay() {
+        if (settingsOpen) return settingsPanel(width, height, settingsTab).bounds();
+        return c.tools.mayVote() && (voteOpen || c.tools.isVoteActive())
+                ? new WashizuBloodHud.Bounds(Math.max(6, width - 196 - 6), 28, 196, voteHeight()) : null;
     }
 
     private int voteHeight() {
@@ -975,19 +1018,15 @@ final class SalasasaScreen extends CompatScreen {
         };
     }
 
-    private void renderGlassHud(GuiGraphics g) {
-        if (!c.board.showsGlassHud()) return;
-        var occupied = new ArrayList<WashizuBloodHud.Bounds>();
+    private void renderGlassHud(GuiGraphics g, List<WashizuBloodHud.Bounds> occupied) {
         c.board.addGlassHudObstacles(occupied, font, width, height, rightOverlayWidth());
         for (var child : children()) {
             if (child instanceof AbstractWidget widget && widget.visible)
                 occupied.add(new WashizuBloodHud.Bounds(widget.getX() - 1, widget.getY() - 1,
                         widget.getWidth() + 2, widget.getHeight() + 2));
         }
-        int cardWidth = rightOverlayWidth();
-        if (cardWidth > 0)
-            occupied.add(new WashizuBloodHud.Bounds(Math.max(6, width - cardWidth - 6) - 1, 27,
-                    cardWidth + 2, (settingsOpen ? settingsHeight() : voteHeight()) + 2));
+        var card = rightOverlay();
+        if (card != null) occupied.add(panelBorder(card));
         if (seatMenuBounds != null && c.board.seatMenuOpen() >= 0)
             occupied.add(new WashizuBloodHud.Bounds(seatMenuBounds.x() - 1, seatMenuBounds.y() - 1,
                     seatMenuBounds.width() + 2, seatMenuBounds.height() + 2));
@@ -1135,6 +1174,7 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float t) {
+        List<WashizuBloodHud.Bounds> glassObstacles = null;
         if (c.page == GAME) {
             if (leaveConfirmOpen) {
                 c.board.render(g, font, width, height, -1, -1);
@@ -1142,19 +1182,20 @@ final class SalasasaScreen extends CompatScreen {
                 return;
             }
             c.board.hover(mx, my, width, height);
-            c.board.render(g, font, width, height, mx, my, rightOverlayWidth());
+            if (c.board.showsGlassHud()) glassObstacles = new ArrayList<>();
+            c.board.render(g, font, width, height, mx, my, rightOverlayWidth(), glassObstacles);
             if (c.board.hasBlockingResultOverlay()) {
                 c.board.renderTopOverlay(g, font, width, height);
                 super.render(g, mx, my, t);
                 return;
             }
             if (!c.board.hasBlockingResultOverlay()) {
-                renderGlassHud(g);
                 if (settingsOpen) {
-                int pw = 276;
-                int ph = settingsHeight();
-                int px = Math.max(6, width - pw - 6);
-                int py = 28;
+                var panel = settingsPanel(width, height, settingsTab).bounds();
+                int pw = panel.width();
+                int ph = panel.height();
+                int px = panel.x();
+                int py = panel.y();
                 int rowW = pw - 16;
                 int halfW = (rowW - 4) / 2;
                 g.fill(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff466273);
@@ -1237,7 +1278,9 @@ final class SalasasaScreen extends CompatScreen {
         }
         super.render(g, mx, my, t);
         choices.render(g, mx, my, t);
-        if (c.page == GAME && !stickerPicker.open()) c.board.renderHints(g, font, width, height, mx, my);
+        if (c.page == GAME && !stickerPicker.open())
+            c.board.renderHints(g, font, width, height, mx, my, glassObstacles);
+        if (glassObstacles != null && c.board.showsGlassHud()) renderGlassHud(g, glassObstacles);
         if (!c.message.isBlank())
             g.drawString(
                     font,

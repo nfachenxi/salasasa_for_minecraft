@@ -27,8 +27,13 @@ final class CurrentWaitIndicator {
         g.drawCenteredString(font, I18n.get("salasasa.wait.indicator"), x, y-4, 0xfffaf1d5);
     }
 
-    static void popup(GuiGraphics g, Font font, int width, int height, JsonArray rows, List<String> labels) {
-        if (rows == null || rows.isEmpty()) return;
+    static WashizuBloodHud.Bounds bounds(int width, int height) {
+        return new WashizuBloodHud.Bounds(centerX(width) - RADIUS, centerY(height) - RADIUS,
+                2 * RADIUS + 1, 2 * RADIUS + 1);
+    }
+
+    static WashizuBloodHud.Bounds popup(GuiGraphics g, Font font, int width, int height, JsonArray rows, List<String> labels) {
+        if (rows == null || rows.isEmpty()) return null;
         int rowHeight = 20, bottom = centerY(height)-RADIUS-4;
         int perCol = Math.max(1, (bottom-24)/rowHeight);
         int cols = (rows.size()+perCol-1)/perCol;
@@ -44,5 +49,6 @@ final class CurrentWaitIndicator {
             GuiTile.draw(g, face, px, py, 13, 17);
             g.drawString(font, font.plainSubstrByWidth(labels.get(i), Math.max(1,cell-17)), px+16, py+4, 0xfff5efdf);
         }
+        return new WashizuBloodHud.Bounds(x, top, w, bottom - top);
     }
 }

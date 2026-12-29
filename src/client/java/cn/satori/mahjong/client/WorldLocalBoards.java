@@ -46,7 +46,10 @@ final class WorldLocalBoards {
         }
 
         private List<Tile> renderTiles(long now, int[] continuingDrag) {
-            if (opening != null && opening.openingDealPending(now)) return opening.sample(now);
+            if (opening != null && opening.openingDealPending(now)) {
+                var frame = opening.sample(now);
+                return deskProjection ? frame : frame.stream().filter(t -> !t.key().startsWith("glassmap-")).toList();
+            }
             List<Tile> frame = tiles;
             if (!motions.isEmpty()) {
                 List<Tile> animated = new ArrayList<>(tiles.size());
@@ -220,7 +223,7 @@ final class WorldLocalBoards {
         return TABLES.get(new Key(table.getLevel().dimension(), table.getBlockPos()));
     }
 
-    private static Snapshot build(JsonObject j, Snapshot previous, int serial) {
+    static Snapshot build(JsonObject j, Snapshot previous, int serial) {
         var copyIds = new HashMap<String, Integer>();
         var drawnKeys = new HashSet<String>();
         String rule = PlayBoard.text(j, "room_rule");
@@ -228,7 +231,7 @@ final class WorldLocalBoards {
         boolean washizu =
                 PlayBoard.bool(j, "washizu_layouts")
                         || PlayBoard.text(j, "sub_rule").equals("riichi/washizu");
-        boolean deskProjection = TableLayout.washizuDeskProjection(j);
+        boolean deskProjection = TableLayout.publicGlassProjection(j);
         boolean holeWall = washizu;
         int playersCount = PlayBoard.bool(j, "public_board") ? j.getAsJsonArray("players_info").size()
                 : PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;

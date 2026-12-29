@@ -3136,7 +3136,8 @@ final class PlayBoard {
     }
 
     void renderHints(
-            GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
+            GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY,
+            List<WashizuBloodHud.Bounds> occupied) {
         if (!maySeeWaits()) {
             hints.clearWhenUnused();
             hintsDirty = true;
@@ -3176,7 +3177,10 @@ final class PlayBoard {
         }
         boolean visibleBadge = currentWaitVisible();
         boolean overBadge = visibleBadge && CurrentWaitIndicator.contains(width, height, mouseX, mouseY);
-        if (visibleBadge) CurrentWaitIndicator.draw(graphics, font, width, height, overBadge);
+        if (visibleBadge) {
+            CurrentWaitIndicator.draw(graphics, font, width, height, overBadge);
+            if (occupied != null) occupied.add(CurrentWaitIndicator.bounds(width, height));
+        }
         int discard = overBadge ? currentWaitKey() : -1;
         if (!overBadge && !own.hand.isEmpty() && (channel.equals("hongque")
                 ? handAsk && options.contains("cut") : own.hand.size() % 3 == 2)) {
@@ -3197,7 +3201,9 @@ final class PlayBoard {
                 for (int i = 1; i < meld.size(); i += 2) countVisible(visible, meld.get(i));
         }
         for (int tile : dora) countVisible(visible, tile);
-        CurrentWaitIndicator.popup(graphics, font, width, height, rows, hints.describe(discard, visible, fanTips, countTips));
+        var popup = CurrentWaitIndicator.popup(graphics, font, width, height,
+                rows, hints.describe(discard, visible, fanTips, countTips));
+        if (occupied != null && popup != null) occupied.add(popup);
     }
 
     private static void countVisible(int[] visible, int tile) {
@@ -3230,10 +3236,11 @@ final class PlayBoard {
     }
 
     void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
-        render(g, font, width, height, mouseX, mouseY, 0);
+        render(g, font, width, height, mouseX, mouseY, 0, null);
     }
 
-    void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY, int rightOverlayWidth) {
+    void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY, int rightOverlayWidth,
+                List<WashizuBloodHud.Bounds> occupied) {
         if (!active) return;
         syncTenhouHighlights();
         if (sichuanLedger != null && sichuanLedger.tick()) client.update();
@@ -3248,7 +3255,7 @@ final class PlayBoard {
             bloodHud.renderPulse(g, width, height, now);
         }
         var visibleCenter = scene.center(now);
-        TableCallHud.renderBoard(g, font, width, height, this, client.pos);
+        TableCallHud.renderBoard(g, font, width, height, this, client.pos, occupied);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);
         renderSeats(g, font, width, height, mouseX, mouseY);
         if (!teamScore.isEmpty()) {
@@ -3283,15 +3290,27 @@ final class PlayBoard {
                         ? tr("salasasa.prompt.tenhou_claim")
                         : sichuanInfo;
         if (!prompt.isEmpty()) {
-            int statusY = height - 37 - actionRows * 21;
             var own = scoreSlot(viewer, width, height);
-            int left = 0, right = width;
-            if (statusY < own.y() + 23 && statusY + font.lineHeight > own.y()) {
-                if (own.x() > width - own.x() - own.width()) right = own.x();
-                else left = own.x() + own.width();
+            var line = promptLine(width, height, actionRows, font.lineHeight, own);
+            String shown = font.plainSubstrByWidth(prompt, line.width());
+            int center = line.x() + line.width() / 2;
+            g.drawCenteredString(font, shown, center, line.y(), 0xffffe29c);
+            if (occupied != null && !shown.isEmpty()) {
+                int textWidth = font.width(shown);
+                occupied.add(new WashizuBloodHud.Bounds(center - textWidth / 2, line.y(),
+                        textWidth + 1, font.lineHeight + 1));
             }
-            g.drawCenteredString(font, font.plainSubstrByWidth(prompt, right-left-12), (left+right)/2, statusY, 0xffffe29c);
         }
+    }
+
+    static WashizuBloodHud.Bounds promptLine(int width, int height, int rows, int lineHeight, SeatCompass.Slot own) {
+        int y = height - 37 - rows * 21;
+        int left = 0, right = width;
+        if (y < own.y() + 23 && y + lineHeight > own.y()) {
+            if (own.x() > width - own.x() - own.width()) right = own.x();
+            else left = own.x() + own.width();
+        }
+        return new WashizuBloodHud.Bounds(left + 6, y, Math.max(0, right - left - 12), lineHeight);
     }
 
     private String roundCaption(TableCenter visibleCenter) {

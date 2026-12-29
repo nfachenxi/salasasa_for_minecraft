@@ -18,12 +18,14 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 //? if <1.21.9 {
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.joml.Quaternionf;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
 //?}
@@ -105,8 +107,7 @@ public final class TableTilePass {
                 pose.mulPose(TileGeometry.localTransform(tile));
                 Matrix4f matrix = new Matrix4f(pose.last().pose());
                 pose.popPose();
-                glass.add(new GlassTile(
-                        tile, matrix, resolveFaceTex(tile, voidTile), tintForStyle(style), glassDistance(matrix)));
+                glass.add(new GlassTile(matrix, resolveFaceTex(tile, voidTile), tintForStyle(style)));
                 continue;
             }
             ResourceLocation faceTex = resolveFaceTex(tile, voidTile);
@@ -130,6 +131,10 @@ public final class TableTilePass {
             }
             pose.popPose();
         }
+        recordGlassTiles(buffers, glass);
+    }
+
+    static void recordGlassTiles(RenderBuffers buffers, List<GlassTile> glass) {
         glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
         for (var item : glass) {
             buffers.beginGlassTile();
@@ -169,6 +174,40 @@ public final class TableTilePass {
                 return SOURCE.getBuffer(type);
             };
 
+    private record TextureState(int activeUnit, int[] bindings, int[] shaderSlots) {
+        private static final int SHADER_SLOTS = 12;
+
+        static TextureState capture() {
+            int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            int[] slots = new int[SHADER_SLOTS];
+            int[] bindings = new int[SHADER_SLOTS + 1];
+            for (int i = 0; i < slots.length; i++) {
+                slots[i] = RenderSystem.getShaderTexture(i);
+                GL13.glActiveTexture(GL13.GL_TEXTURE0 + i);
+                bindings[i] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+            }
+            GL13.glActiveTexture(active);
+            bindings[SHADER_SLOTS] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+            return new TextureState(active, bindings, slots);
+        }
+
+        void restore() {
+            for (int i = 0; i < shaderSlots.length; i++) {
+                RenderSystem.setShaderTexture(i, shaderSlots[i]);
+                restoreBinding(GL13.GL_TEXTURE0 + i, bindings[i]);
+            }
+            restoreBinding(activeUnit, bindings[SHADER_SLOTS]);
+        }
+
+        private static void restoreBinding(int unit, int texture) {
+            // Synchronize Minecraft's cache even if an earlier pass wrote the real GL state directly.
+            GlStateManager._activeTexture(unit);
+            GL13.glActiveTexture(unit);
+            GlStateManager._bindTexture(texture);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        }
+    }
+
     public static void beginFrame() {
         TABLES.clear();
         if (instances != null) instances.beginFrame();
@@ -196,9 +235,7 @@ public final class TableTilePass {
         float[] savedColor = RenderSystem.getShaderColor().clone();
         var savedShader = RenderSystem.getShader();
         int savedProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-        int savedTexture = RenderSystem.getShaderTexture(0);
-        int savedOverlay = RenderSystem.getShaderTexture(1);
-        int savedLightmap = RenderSystem.getShaderTexture(2);
+        var savedTextures = TextureState.capture();
         boolean savedDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean savedBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
@@ -275,9 +312,8 @@ public final class TableTilePass {
                     pose.mulPose(TileGeometry.localTransform(tile));
                     Matrix4f matrix = new Matrix4f(pose.last().pose());
                     if (TileGlass.isGlass(tile)) {
-                        glass.add(new GlassTile(
-                                tile, matrix, TableTileInstances.faceTexture(tile, voidTile),
-                                tintForStyle(style), glassDistance(matrix)));
+                        glass.add(new GlassTile(matrix, TableTileInstances.faceTexture(tile, voidTile),
+                                tintForStyle(style)));
                     } else {
                         if (instances == null) instances = new TableTileInstances();
                         instances.add(tile, matrix, lamp, up, voidTile, visibility, style);
@@ -293,9 +329,7 @@ public final class TableTilePass {
             TABLES.clear();
             RenderSystem.setShader(() -> savedShader);
             GL20.glUseProgram(savedProgram);
-            RenderSystem.setShaderTexture(0, savedTexture);
-            RenderSystem.setShaderTexture(1, savedOverlay);
-            RenderSystem.setShaderTexture(2, savedLightmap);
+            savedTextures.restore();
             RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
             RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
             GL20.glBlendEquationSeparate(blendRgb, blendAlpha);
@@ -310,22 +344,31 @@ public final class TableTilePass {
     /** Draw every depth-writing print before blending any of the shells. */
     private static void renderGlass(RenderBuffers buffers, List<GlassTile> glass) {
         if (glass.isEmpty()) return;
-        glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         RenderSystem.disableBlend();
         RenderSystem.depthMask(true);
+        recordGlassTiles(buffers, glass,
+                () -> {
+                    SOURCE.endBatch();
+                    GL20.glBlendEquationSeparate(GL14.GL_FUNC_ADD, GL14.GL_FUNC_ADD);
+                },
+                SOURCE::endBatch);
+    }
+
+    static void recordGlassTiles(RenderBuffers buffers, List<GlassTile> glass,
+            Runnable afterInners, Runnable afterShell) {
+        glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
         for (var item : glass)
             submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack(item));
-        SOURCE.endBatch();
-        GL20.glBlendEquationSeparate(GL14.GL_FUNC_ADD, GL14.GL_FUNC_ADD);
+        afterInners.run();
         for (var item : glass) {
             boolean viewedFromBack = viewedFromBack(item);
             submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack, false);
-            SOURCE.endBatch();
+            afterShell.run();
             submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack, true);
-            SOURCE.endBatch();
+            afterShell.run();
         }
     }
 
@@ -373,11 +416,10 @@ public final class TableTilePass {
         }
     }
 
-    private record GlassTile(
-            TableScene.Tile tile, Matrix4f matrix, ResourceLocation faceTex, int tint, float distance) {}
-
-    private static float glassDistance(Matrix4f matrix) {
-        return matrix.getTranslation(new Vector3f()).length();
+    record GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint, float distance) {
+        GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint) {
+            this(matrix, faceTex, tint, matrix.getTranslation(new Vector3f()).length());
+        }
     }
 
     private static int tintForStyle(int style) {

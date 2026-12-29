@@ -22,8 +22,8 @@ public final class TableLayout {
     public static final float HOLE_FLOOR_Y = .957f;
     public static final float HOLE_SURFACE_Y = 1.012f;
     public static final float HOLE_TILE_SCALE = .82f;
-    /** Centerline of the former wall lane. Even a fifth river row ends inside .98. */
-    public static final float GLASSMAP_AWAY = 1.055f;
+    /** Fits the .88-scale projection between the fifth river row (~.9754) and an added kan (1.1145). */
+    public static final float GLASSMAP_AWAY = 1.045f;
     /** Revealed dora indicators occupy the viewer's former wall lane. */
     public static final float DORA_RACK_AWAY = 1.06f;
     public static final float DORA_RACK_SCALE = .62f;
@@ -87,8 +87,7 @@ public final class TableLayout {
         boolean washizu = washizu(p);
         boolean hole = washizu || (view.wall() != null && view.wall().hole);
         boolean deskProjection =
-                washizu
-                        && washizuDeskProjection(p)
+                publicGlassProjection(p)
                         && !Set.of("waiting_players", "ready", "cancelled").contains(view.status());
         for (int seat = 0; seat < 4; seat++) {
             List<Integer> hand = new ArrayList<>(view.hand(seat));
@@ -303,6 +302,15 @@ public final class TableLayout {
         var value = p.get("washizu_desk_projection");
         return washizu(p) && (value == null || !value.isJsonPrimitive()
                 || !value.getAsJsonPrimitive().isBoolean() || value.getAsBoolean());
+    }
+
+    public static final String GLASS_PROJECTION_STATE = "washizu_projection_state";
+
+    /** Old public packets omit the state. New packets explicitly stop projection while play is suspended. */
+    public static boolean publicGlassProjection(JsonObject p) {
+        var state = p.get(GLASS_PROJECTION_STATE);
+        return washizuDeskProjection(p)
+                && (state == null || state.isJsonPrimitive() && "playing".equals(state.getAsString()));
     }
 
     /** True only for public transparent tiles that may appear in the decorative desk projection. */

@@ -182,7 +182,7 @@ class TransparentTileRenderTest {
     }
 
     @Test
-    void allOpaquePrintsAreSubmittedBeforeFarToNearShells() {
+    void printsAndShellsUseOpaqueAndBlendedPipelinesRespectively() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         var texture = ResourceLocation.parse("satori_mahjong:textures/block/furniture/web_tile_blank.png");
@@ -199,22 +199,6 @@ class TransparentTileRenderTest {
         assertSame(RenderType.entitySolid(texture), inner);
         assertSame(RenderType.entityTranslucentEmissive(texture, false), shell);
         //?}
-        //? if >=1.21.9 {
-        /*var buffers = new SubmitBufferSource();
-        // Distinct textures on consecutive tiles must never be batched across their shells.
-        buffers.getGlassFrontBuffer(shell).addVertex(0, 0, 0);
-        buffers.getGlassInnerBuffer(inner).addVertex(0, 0, 0);
-        buffers.getGlassBackBuffer(shell).addVertex(0, 0, 0);
-        buffers.beginGlassTile();
-        buffers.getGlassBackBuffer(shell).addVertex(1, 0, 0);
-        buffers.getGlassInnerBuffer(RenderCompat.tileGlassInner(ResourceLocation.parse("minecraft:other")))
-                .addVertex(1, 0, 0);
-        buffers.getGlassFrontBuffer(shell).addVertex(1, 0, 0);
-        buffers.getBuffer(inner).addVertex(0, 0, 0);
-        var collector = new SubmitNodeStorage();
-        buffers.flush(collector);
-        assertEquals(List.of(0, 1, 2, 3, 4, 5), List.copyOf(collector.getSubmitsPerOrder().keySet()));
-        *///?}
     }
 
     @Test
@@ -287,6 +271,71 @@ class TransparentTileRenderTest {
         }
         assertEquals(14, TableLayout.glassMapTiles(0, -1, hand).size(), "public observers include all seats");
         assertTrue(TableLayout.glassMapTiles(1, 0, List.of(0, 37)).isEmpty());
+    }
+
+    @Test
+    void fourRealMeldsIncludingTwoOpenKansAndAnAddedKanClearAllProjectionLanes() {
+        var firstOpenKan = List.of(1, 11, 0, 11, 0, 11, 0, 11);
+        var secondOpenKan = List.of(0, 22, 1, 22, 0, 22, 0, 22);
+        var addedKan = List.of(0, 33, 3, 33, 1, 33, 0, 33);
+        var lastKan = List.of(2, 41, 2, 41, 2, 41, 2, 41);
+        var combination = List.of(firstOpenKan, secondOpenKan, addedKan, lastKan);
+        float smallestGap = Float.POSITIVE_INFINITY;
+        for (int viewer = -1; viewer < 4; viewer++) {
+            for (int mapSeat = 0; mapSeat < 4; mapSeat++) {
+                if (mapSeat == viewer) continue;
+                var mapped = TableLayout.glassMapTiles(mapSeat, viewer, java.util.Collections.nCopies(14, 37 | FLAG));
+                assertEquals(14, mapped.size(), "viewer " + viewer + ", seat " + mapSeat);
+                for (int meldSeat = 0; meldSeat < 4; meldSeat++) {
+                    var melds = new ArrayList<Tile>();
+                    SalasasaTableLayout.melds(melds, meldSeat, combination, TableWall::face);
+                    assertEquals(16, melds.size());
+                    assertTrue(melds.stream().anyMatch(tile -> tile.key().endsWith("-added")));
+                    for (var map : mapped) {
+                        var a = tileFootprint(map);
+                        for (var tile : melds) {
+                            var b = tileFootprint(tile);
+                            float gap = Math.max(Math.max(a[0] - b[1], b[0] - a[1]),
+                                    Math.max(a[2] - b[3], b[2] - a[3]));
+                            assertTrue(gap > .001f, () -> map.key() + " and " + tile.key() + " clearance " + gap);
+                            smallestGap = Math.min(smallestGap, gap);
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(smallestGap < .01f, "fixture must exercise the narrow added-kan clearance");
+
+        // The public observer's home-lane strip splits around the five-slot dora rack.
+        var homeLane = TableLayout.glassMapTiles(0, -1, java.util.Collections.nCopies(14, 37 | FLAG));
+        var rack = new ArrayList<Tile>();
+        for (int i = 0; i < 5; i++) rack.add(TableLayout.doraRackTile("rack-" + i, 34, true, i, 5, -1));
+        for (var map : homeLane) {
+            var a = tileFootprint(map);
+            for (var tile : rack) {
+                var b = tileFootprint(tile);
+                float gap = Math.max(Math.max(a[0] - b[1], b[0] - a[1]),
+                        Math.max(a[2] - b[3], b[2] - a[3]));
+                assertTrue(gap > .001f, () -> map.key() + " and " + tile.key() + " clearance " + gap);
+            }
+        }
+    }
+
+    private static float[] tileFootprint(Tile tile) {
+        var transform = TileGeometry.localTransform(tile);
+        float[] bounds = {Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        for (int x : new int[]{-1, 1})
+            for (int y : new int[]{-1, 1})
+                for (int z : new int[]{-1, 1}) {
+                    var pos = transform.transformPosition(new Vector3f(x * TileGeometry.WIDTH / 2,
+                            y * TileGeometry.HEIGHT / 2, z * TileGeometry.THICKNESS / 2));
+                    bounds[0] = Math.min(bounds[0], pos.x);
+                    bounds[1] = Math.max(bounds[1], pos.x);
+                    bounds[2] = Math.min(bounds[2], pos.z);
+                    bounds[3] = Math.max(bounds[3], pos.z);
+                }
+        return bounds;
     }
 
     @Test
