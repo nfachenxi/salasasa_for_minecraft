@@ -371,6 +371,16 @@ final class TableTileInstances implements AutoCloseable {
         groups.values().forEach(List::clear);
     }
 
+    static ResourceLocation faceTexture(TableScene.Tile tile, boolean voidTile) {
+        int face = WashizuTiles.baseFace(tile.face());
+        int hongque = face - 1000;
+        if (hongque >= 0 && hongque < HONGQUE.length && HONGQUE[hongque] != null)
+            return HONGQUE[hongque].texture();
+        if (face >= 0 && face < FACES.length && !(face == 37 && tile.key().startsWith("meld-")))
+            return (voidTile && face < VOID_FACES.length ? VOID_FACES[face] : FACES[face]).texture();
+        return SIDES[4].texture();
+    }
+
     void add(
             TableScene.Tile tile,
             Matrix4f matrix,
@@ -379,20 +389,21 @@ final class TableTileInstances implements AutoCloseable {
             boolean voidTile,
             TileOcclusion visibility,
             int style) {
-        var face =
-                tile.face() >= 0
-                                && tile.face() < FACES.length
-                                && !(tile.face() == 37 && tile.key().startsWith("meld-"))
-                        ? (voidTile && tile.face() < VOID_FACES.length
-                                ? VOID_FACES[tile.face()]
-                                : FACES[tile.face()])
+        int face = WashizuTiles.baseFace(tile.face());
+        Key faceKey =
+                face >= 0
+                                && face < FACES.length
+                                && !(face == 37 && tile.key().startsWith("meld-"))
+                        ? (voidTile && face < VOID_FACES.length
+                                ? VOID_FACES[face]
+                                : FACES[face])
                         : SIDES[4];
-        int hongque = tile.face() - 1000;
-        if (hongque >= 0 && hongque < HONGQUE.length && HONGQUE[hongque] != null) face = HONGQUE[hongque];
+        int hongque = face - 1000;
+        if (hongque >= 0 && hongque < HONGQUE.length && HONGQUE[hongque] != null) faceKey = HONGQUE[hongque];
         var lens = TileLens.of(tile);
         var normal = TileLighting.instanceNormal(matrix, lens, lamp, up);
         for (int side = 0; side < 6; side++) {
-            groups.computeIfAbsent(side == 4 ? face : SIDES[side], k -> new ArrayList<>())
+            groups.computeIfAbsent(side == 4 ? faceKey : SIDES[side], k -> new ArrayList<>())
                     .add(new TilePose(matrix, normal, visibility.faceValues(tile.key(), side), style));
         }
     }
@@ -422,6 +433,11 @@ final class TableTileInstances implements AutoCloseable {
         int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        float[] prevShaderColor = RenderSystem.getShaderColor().clone();
 
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(true);
@@ -501,6 +517,11 @@ final class TableTileInstances implements AutoCloseable {
         GL13.glActiveTexture(GL13.GL_TEXTURE1);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
         GL13.glActiveTexture(prevActiveTex);
+        RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
+        RenderSystem.depthMask(prevDepthMask);
+        if (prevDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
+        if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+        if (prevCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
     }
 
     @Override

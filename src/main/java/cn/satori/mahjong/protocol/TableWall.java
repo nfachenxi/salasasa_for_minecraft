@@ -210,10 +210,13 @@ public final class TableWall {
     public TableScene.Tile displayTile(int slot, List<Integer> dora) {
         var tile = tile(slot);
         if (!counted) {
-            for (var marker : indicators) if (marker.slot == slot)
-                return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), -90, marker.face);
+            for (var marker : indicators)
+                if (marker.slot == slot)
+                    return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), -90, marker.face)
+                            .withTransparent(WashizuTiles.isTransparent(marker.face));
         } else if (slot >= 4 && slot % 2 == 0 && (slot - 4) / 2 < dora.size()) {
-            return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), -90, face(dora.get((slot - 4) / 2)));
+            return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), -90, face(dora.get((slot - 4) / 2)))
+                    .withTransparent(WashizuTiles.isTransparent(dora.get((slot - 4) / 2)));
         }
         return tile;
     }

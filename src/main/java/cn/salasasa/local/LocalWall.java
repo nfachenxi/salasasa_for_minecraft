@@ -165,8 +165,11 @@ final class LocalWall {
         if (!riichi) return;
         int live = remaining();
         var markers = new ArrayList<TableWall.Indicator>();
-        for (int i = 0; i < indicators; i++)
-            markers.add(new TableWall.Indicator(indicatorSlots.get(i), TableWall.face(dora.get(i))));
+        for (int i = 0; i < indicators; i++) {
+            int raw = dora.get(i);
+            markers.add(new TableWall.Indicator(indicatorSlots.get(i),
+                    WashizuTiles.withTransparent(TableWall.face(raw), WashizuTiles.isTransparent(raw))));
+        }
         info.addProperty("wall_count", tiles.size());
         var wall =
                 obj("wall_size", wallSize, "roller", 0, "dice", openingDice.getLast(),

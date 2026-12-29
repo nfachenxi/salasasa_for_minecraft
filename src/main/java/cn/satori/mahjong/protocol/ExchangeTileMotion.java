@@ -146,7 +146,8 @@ final class ExchangeTileMotion {
                             tile.pitch(),
                             tile.scale(),
                             tile.roll(),
-                            tile.viewTransform()));
+                            tile.viewTransform())
+                            .withTransparent(tile.transparent()));
         }
         return List.copyOf(frame);
     }
@@ -208,7 +209,8 @@ final class ExchangeTileMotion {
                 a.pitch() + (b.pitch() - a.pitch()) * t,
                 a.scale() + (b.scale() - a.scale()) * t,
                 a.roll() + (b.roll() - a.roll()) * t,
-                TileViewTransform.blend(a.viewTransform(), b.viewTransform(), t));
+                TileViewTransform.blend(a.viewTransform(), b.viewTransform(), t))
+                .withTransparent(t < .5f ? a.transparent() : b.transparent());
     }
 
     private static float ease(float t) {

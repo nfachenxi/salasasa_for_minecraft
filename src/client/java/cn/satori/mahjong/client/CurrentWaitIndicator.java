@@ -40,7 +40,7 @@ final class CurrentWaitIndicator {
         g.drawString(font, I18n.get("salasasa.wait.title"), x+4, top+4, 0xfffaf1d5);
         for (int i = 0; i < rows.size(); i++) {
             int px = x+4+(i/perCol)*cell, py = top+15+(i%perCol)*rowHeight;
-            int face = PlayBoard.face(rows.get(i).getAsJsonObject().get("tile").getAsInt());
+            int face = PlayBoard.guiFace(rows.get(i).getAsJsonObject().get("tile").getAsInt());
             GuiTile.draw(g, face, px, py, 13, 17);
             g.drawString(font, font.plainSubstrByWidth(labels.get(i), Math.max(1,cell-17)), px+16, py+4, 0xfff5efdf);
         }

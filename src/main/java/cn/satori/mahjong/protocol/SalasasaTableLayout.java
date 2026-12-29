@@ -67,12 +67,15 @@ public final class SalasasaTableLayout {
             float claimedAlong = 0;
             boolean claimed = false;
             int added = -1;
+            boolean addedTransparent = false;
             int slot = 0;
             // Salasasa masks are ordered from the caller's left. Placement starts at the right rim.
             for (int i = mask.size() - 2; i >= 0; i -= 2) {
                 int flag = mask.get(i);
                 if (flag == 3) {
-                    added = face.applyAsInt(mask.get(i + 1));
+                    int rawAdded = mask.get(i + 1);
+                    added = WashizuTiles.baseFace(face.applyAsInt(rawAdded));
+                    addedTransparent = WashizuTiles.isTransparent(rawAdded);
                     continue;
                 }
                 if (flag == 4) continue;
@@ -81,8 +84,10 @@ public final class SalasasaTableLayout {
                 float along = edge - width / 2;
                 float depth = side ? TileGeometry.WIDTH : TileGeometry.HEIGHT;
                 int raw = mask.get(i + 1);
-                var tile = TableLayout.tile(key + slot++, seat, face.applyAsInt(raw), along,
-                        FELT_EDGE - depth / 2, false, side);
+                int shown = WashizuTiles.baseFace(face.applyAsInt(raw));
+                boolean transparent = WashizuTiles.isTransparent(raw);
+                var tile = TableLayout.tile(key + slot++, seat, shown, along,
+                        FELT_EDGE - depth / 2, false, side).withTransparent(transparent);
                 // Flag 2 is face-down for every slot. A private face is used only when the
                 // owner deliberately points at this tile after it has settled.
                 output.add(flag == 2 ? tile.concealedMeld(ownPrivateView && raw > 0 ? tile.face() : 37) : tile);
@@ -94,7 +99,8 @@ public final class SalasasaTableLayout {
             }
             if (claimed && added >= 0) {
                 output.add(TableLayout.tile(key + "added", seat, added, claimedAlong,
-                    FELT_EDGE - TileGeometry.WIDTH * 1.5f, false, true));
+                    FELT_EDGE - TileGeometry.WIDTH * 1.5f, false, true)
+                        .withTransparent(addedTransparent));
             }
             edge -= GROUP_GAP;
         }

@@ -297,8 +297,15 @@ final class PlayBoard {
     }
 
     static int face(int tile) {
-        if (tile >= 1000 && HongqueTiles.code(tile) != null) return tile;
-        return TableWall.face(tile);
+        int base = WashizuTiles.baseFace(tile);
+        if (base >= 1000 && HongqueTiles.code(base) != null) return base;
+        return TableWall.face(base);
+    }
+
+    /** Base face index for GUI rendering, preserving the Washizu transparency bit for the glass border. */
+    static int guiFace(int tile) {
+        int shown = face(tile);
+        return shown >= 0 && shown < 37 && WashizuTiles.isTransparent(tile) ? shown | WashizuTiles.TRANSPARENT_BIT : shown;
     }
 
     static int normal(int t) {
@@ -1795,14 +1802,16 @@ final class PlayBoard {
             for (int index : displayOrder(s)) {
                 boolean drawn = separateDraw(s) && index == s.hand.size() - 1 && position == s.hand.size() - 1;
                 boolean revealed = s.revealed;
+                int rawHandTile = s.hand.get(index);
                 Tile handTile = TableLayout.handTile(
                                 handKey(seat, index),
                                 seat,
-                                face(s.hand.get(index)),
+                                face(rawHandTile),
                                 position++,
                                 1,
                                 drawn,
-                                revealed);
+                                revealed)
+                        .withTransparent(WashizuTiles.isTransparent(rawHandTile));
                 if (seat == viewer && !revealed) {
                     handTile = HandViewMode.current().apply(handTile);
                     if ((choosingRiichi && canCut(index))
@@ -1824,15 +1833,17 @@ final class PlayBoard {
             }
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < s.river.size(); i++) {
+                int rawRiver = s.river.get(i);
                 list.add(
                         TableLayout.tile(
-                                "river-" + seat + "-" + i,
-                                seat,
-                                face(s.river.get(i)),
-                                (i % 6 - 2.5f) * pitch,
-                                TileGeometry.CENTER_HALF + .11f + Math.min(i / 6, 4) * .13f,
-                                false,
-                                s.sideways.get(i)));
+                                        "river-" + seat + "-" + i,
+                                        seat,
+                                        face(rawRiver),
+                                        (i % 6 - 2.5f) * pitch,
+                                        TileGeometry.CENTER_HALF + .11f + Math.min(i / 6, 4) * .13f,
+                                        false,
+                                        s.sideways.get(i))
+                                .withTransparent(WashizuTiles.isTransparent(rawRiver)));
             }
             SalasasaTableLayout.melds(list, seat, s.melds, PlayBoard::face, canPeekMeld(seat), channel.equals("hongque"));
             for (int i = 0; i < s.flowers.size(); i++)
@@ -2840,7 +2851,7 @@ final class PlayBoard {
                                 if (isTarget) {
                                     g.fill(tx - 1, ty - 1, tx + tw + 1, ty + th + 1, 0xffffa63a);
                                 }
-                                GuiTile.draw(g, face(code), tx, ty, tw, th);
+                                GuiTile.draw(g, guiFace(code), tx, ty, tw, th);
                                 tx += tw + 2;
                             }
                         }
@@ -3058,7 +3069,7 @@ final class PlayBoard {
             int tw = 14;
             int th = 19;
             for (int t : dora) {
-                GuiTile.draw(g, face(t), dx, 21, tw, th);
+                GuiTile.draw(g, guiFace(t), dx, 21, tw, th);
                 dx += tw + 2;
             }
         }
@@ -3166,7 +3177,7 @@ final class PlayBoard {
             g.drawString(font, caption, x, 27, 0xffeed5a1);
             x += font.width(caption) + 3;
             for (int tile : tiles) {
-                GuiTile.draw(g, face(tile), x, 21, 14, 19);
+                GuiTile.draw(g, guiFace(tile), x, 21, 14, 19);
                 x += 16;
             }
             x += 5;

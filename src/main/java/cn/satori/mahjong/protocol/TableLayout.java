@@ -111,26 +111,31 @@ public final class TableLayout {
             if (drawn) handDisplay.add(new HandFace("hand-" + seat + "-drawn", drawnFace, true));
             for (int i = 0; i < handDisplay.size(); i++) {
                 HandFace tile = handDisplay.get(i);
+                int shownFace = WashizuTiles.baseFace(tile.face);
                 tiles.add(
                         handTile(
-                                tile.key,
-                                seat,
-                                tile.face,
-                                i,
-                                scale,
-                                tile.drawn,
-                                view.tableObserver() || view.revealed(seat)));
+                                        tile.key,
+                                        seat,
+                                        shownFace,
+                                        i,
+                                        scale,
+                                        tile.drawn,
+                                        view.tableObserver() || view.revealed(seat))
+                                .withTransparent(WashizuTiles.isTransparent(tile.face)));
             }
-            if (winning.isPresent())
+            if (winning.isPresent()) {
+                int winningFace = WashizuTiles.baseFace(winning.getAsInt());
                 tiles.add(
                         handTile(
-                                "win-" + seat,
-                                seat,
-                                winning.getAsInt(),
-                                hand.size(),
-                                scale,
-                                true,
-                                true));
+                                        "win-" + seat,
+                                        seat,
+                                        winningFace,
+                                        hand.size(),
+                                        scale,
+                                        true,
+                                        true)
+                                .withTransparent(WashizuTiles.isTransparent(winning.getAsInt())));
+            }
             if (p.has("discards")) {
                 JsonArray river = p.getAsJsonArray("discards").get(seat).getAsJsonArray();
                 int visible = 0, row = 0;
@@ -149,18 +154,20 @@ public final class TableLayout {
                     boolean sideways =
                             d.has("is_riichi_marker") && d.get("is_riichi_marker").getAsBoolean();
                     float width = TileGeometry.flatWidth(sideways) * TileGeometry.RIVER_SCALE;
+                    int riverTile = d.get("tile").getAsInt();
                     tiles.add(
                             tile(
-                                    "river-" + seat + "-" + i,
-                                    seat,
-                                    d.get("tile").getAsInt(),
-                                    edge + width / 2,
-                                    RIVER_AWAY
-                                            + row
-                                                    * (TileGeometry.HEIGHT + TileGeometry.GAP)
-                                                    * TileGeometry.RIVER_SCALE,
-                                    false,
-                                    sideways));
+                                            "river-" + seat + "-" + i,
+                                            seat,
+                                            WashizuTiles.baseFace(riverTile),
+                                            edge + width / 2,
+                                            RIVER_AWAY
+                                                    + row
+                                                            * (TileGeometry.HEIGHT + TileGeometry.GAP)
+                                                            * TileGeometry.RIVER_SCALE,
+                                            false,
+                                            sideways)
+                                    .withTransparent(WashizuTiles.isTransparent(riverTile)));
                     edge += width + TileGeometry.GAP * TileGeometry.RIVER_SCALE;
                     visible++;
                 }
@@ -188,31 +195,35 @@ public final class TableLayout {
                                 closedKan
                                         ? baseCount - 1 - display
                                         : sideways ? baseCount - 1 : consumed++;
+                        int rawMeldTile = faces.get(original).getAsInt();
                         Tile base =
                                 tile(
-                                        "meld-" + seat + "-" + m + "-" + original,
-                                        seat,
-                                        faces.get(original).getAsInt(),
-                                        edge - width / 2,
-                                        HAND_AWAY,
-                                        false,
-                                        sideways);
+                                                "meld-" + seat + "-" + m + "-" + original,
+                                                seat,
+                                                WashizuTiles.baseFace(rawMeldTile),
+                                                edge - width / 2,
+                                                HAND_AWAY,
+                                                false,
+                                                sideways)
+                                        .withTransparent(WashizuTiles.isTransparent(rawMeldTile));
                         if (closedKan && (original == 0 || original == 3))
                             base = base.pose(base.x(), base.y(), base.z(), base.yaw(), 90, 37);
                         tiles.add(base);
                         if (addedKan && sideways) {
+                            int rawAdded = faces.get(3).getAsInt();
                             tiles.add(
                                     new Tile(
-                                            "meld-" + seat + "-" + m + "-3",
-                                            seat,
-                                            faces.get(3).getAsInt(),
-                                            base.x(),
-                                            base.y() + TileGeometry.THICKNESS,
-                                            base.z(),
-                                            base.yaw(),
-                                            false,
-                                            true,
-                                            base.pitch()));
+                                                    "meld-" + seat + "-" + m + "-3",
+                                                    seat,
+                                                    WashizuTiles.baseFace(rawAdded),
+                                                    base.x(),
+                                                    base.y() + TileGeometry.THICKNESS,
+                                                    base.z(),
+                                                    base.yaw(),
+                                                    false,
+                                                    true,
+                                                    base.pitch())
+                                            .withTransparent(WashizuTiles.isTransparent(rawAdded)));
                         }
                         edge -= width;
                     }
@@ -227,12 +238,13 @@ public final class TableLayout {
                     if (i == indicator.slot())
                         wall =
                                 wall.pose(
-                                        wall.x(),
-                                        wall.y(),
-                                        wall.z(),
-                                        wall.yaw(),
-                                        -90,
-                                        indicator.face());
+                                                wall.x(),
+                                                wall.y(),
+                                                wall.z(),
+                                                wall.yaw(),
+                                                -90,
+                                                indicator.face())
+                                        .withTransparent(WashizuTiles.isTransparent(indicator.face()));
                 tiles.add(wall);
             }
         }

@@ -579,20 +579,20 @@ final class RoundResultPanel {
             int tileH = Math.round(tileW * 1.35f);
             int tx = left + 10;
             for (int t : concealed) {
-                GuiTile.draw(g, PlayBoard.face(t), tx, y, tileW, tileH);
+                GuiTile.draw(g, PlayBoard.guiFace(t), tx, y, tileW, tileH);
                 tx += tileW;
             }
             for (List<Integer> group : melds) {
                 tx += 5;
                 for (int t : group) {
-                    GuiTile.draw(g, PlayBoard.face(t), tx, y, tileW, tileH);
+                    GuiTile.draw(g, PlayBoard.guiFace(t), tx, y, tileW, tileH);
                     tx += tileW;
                 }
             }
             if (winTile > 0) {
                 tx += 7;
                 g.fill(tx - 1, y - 1, tx + tileW + 1, y + tileH + 1, 0xffffa63a);
-                GuiTile.draw(g, PlayBoard.face(winTile), tx, y, tileW, tileH);
+                GuiTile.draw(g, PlayBoard.guiFace(winTile), tx, y, tileW, tileH);
             }
             y += tileH + 6;
         }
@@ -772,7 +772,7 @@ final class RoundResultPanel {
                 g.drawString(font, fitText(font, tr("salasasa.regional.birds", birdHits), sideWidth - 10),
                         sideX + 5, y + 4, 0xffeed5a1, false);
                 for (int i = 0; i < birds.size(); i++)
-                    GuiTile.draw(g, PlayBoard.face(birds.get(i)), sideX + 5 + i * 16, y + 19, 14, 19);
+                    GuiTile.draw(g, PlayBoard.guiFace(birds.get(i)), sideX + 5 + i * 16, y + 19, 14, 19);
             } else if (!fuTotals.isEmpty()) {
                 renderFuTotals(g, font, sideX + 5, right - 5, y + 3, sincePopup);
             } else {
@@ -804,7 +804,7 @@ final class RoundResultPanel {
         int start = x + (width - groupWidth) / 2;
         g.drawString(font, fitText(font, label.strip(), width), start, y, color, false);
         for (int i = 0; i < DORA_SLOTS; i++) {
-            int face = i < indicators.size() ? PlayBoard.face(indicators.get(i)) : 37;
+            int face = i < indicators.size() ? PlayBoard.guiFace(indicators.get(i)) : 37;
             GuiTile.draw(g, face, start + i * (tileWidth + 1), y + 15, tileWidth, Math.round(tileWidth * 1.35f));
         }
     }
@@ -822,7 +822,8 @@ final class RoundResultPanel {
             for (int i = 0; i < row.tiles().size(); i++) {
                 int x = left + (i % KONGS_PER_LINE) * groupStride;
                 int tileY = firstTileY + (i / KONGS_PER_LINE) * (tileHeight + 2);
-                int face = PlayBoard.face(row.tiles().get(i));
+                int raw = row.tiles().get(i);
+                int face = PlayBoard.guiFace(raw);
                 for (int tile = 0; tile < 4; tile++) {
                     GuiTile.draw(g, tile == 0 || tile == 3 ? 37 : face,
                             x + tile * (tileWidth + 1), tileY, tileWidth, tileHeight);
@@ -847,7 +848,7 @@ final class RoundResultPanel {
         int tileW = Math.min(10, (x + width - 4 - xTile) / tiles.size());
         if (tileW < 4) return;
         for (int tile : tiles) {
-            GuiTile.draw(g, PlayBoard.face(tile), xTile, y + 22, tileW - 1, Math.min(13, tileW + 3));
+            GuiTile.draw(g, PlayBoard.guiFace(tile), xTile, y + 22, tileW - 1, Math.min(13, tileW + 3));
             xTile += tileW;
         }
     }

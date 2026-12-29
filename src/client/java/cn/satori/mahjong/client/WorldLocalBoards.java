@@ -16,6 +16,7 @@ import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TableOrientation;
 import cn.satori.mahjong.protocol.TableScene.Tile;
 import cn.satori.mahjong.protocol.TileGeometry;
+import cn.satori.mahjong.protocol.WashizuTiles;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -98,8 +99,11 @@ final class WorldLocalBoards {
             String suffix = tile.key().substring(tile.key().lastIndexOf('-') + 1);
             try {
                 int index = suffix.equals("drawn") ? hand.size() - 1 : Integer.parseInt(suffix);
-                if (index >= 0 && index < hand.size())
-                    return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), tile.pitch(), PlayBoard.face(hand.get(index)));
+                if (index >= 0 && index < hand.size()) {
+                    int raw = hand.get(index);
+                    return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), tile.pitch(), PlayBoard.face(raw))
+                            .withTransparent(WashizuTiles.isTransparent(raw));
+                }
             } catch (NumberFormatException ignored) {
                 // Only the ordinary standing-hand tile keys carry a physical hand index.
             }
@@ -292,13 +296,14 @@ final class WorldLocalBoards {
                 if (drawn) drawnKeys.add(handKey(seat, i));
                 // Stand hand tiles upright in both casual (faces visible) and competitive (question marks) modes.
                 list.add(TableLayout.handTile(
-                        handKey(seat, i),
-                        seat,
-                        face,
-                        position++,
-                        1,
-                        drawn,
-                        PlayBoard.bool(p, "settlement_revealed")));
+                                handKey(seat, i),
+                                seat,
+                                face,
+                                position++,
+                                1,
+                                drawn,
+                                PlayBoard.bool(p, "settlement_revealed"))
+                        .withTransparent(WashizuTiles.isTransparent(code)));
             }
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
             List<Boolean> sideways = new ArrayList<>();
@@ -308,14 +313,16 @@ final class WorldLocalBoards {
             while (sideways.size() < river.size()) sideways.add(false);
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < river.size(); i++) {
+                int rawRiver = river.get(i);
                 list.add(TableLayout.tile(
-                        "river-" + seat + "-" + i,
-                        seat,
-                        PlayBoard.face(river.get(i)),
-                        (i % 6 - 2.5f) * pitch,
-                        TileGeometry.CENTER_HALF + .11f + Math.min(i / 6, 4) * .13f,
-                        false,
-                        sideways.get(i)));
+                                "river-" + seat + "-" + i,
+                                seat,
+                                PlayBoard.face(rawRiver),
+                                (i % 6 - 2.5f) * pitch,
+                                TileGeometry.CENTER_HALF + .11f + Math.min(i / 6, 4) * .13f,
+                                false,
+                                sideways.get(i))
+                        .withTransparent(WashizuTiles.isTransparent(rawRiver)));
             }
             List<List<Integer>> melds = new ArrayList<>();
             if (p.has("combination_mask")) {

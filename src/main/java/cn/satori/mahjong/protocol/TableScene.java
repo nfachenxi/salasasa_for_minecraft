@@ -22,11 +22,30 @@ public final class TableScene {
             float scale,
             float roll,
             TileViewTransform viewTransform,
-            int concealedMeldFace) {
+            int concealedMeldFace,
+            boolean transparent) {
+        public Tile {
+            if (face >= 0) face = WashizuTiles.baseFace(face);
+            transparent = transparent && face >= 0 && face < 37;
+        }
+
+        public Tile(String key, int seat, int face, float x, float y, float z, float yaw,
+                boolean standing, boolean sideways, float pitch, float scale, float roll,
+                TileViewTransform viewTransform, int concealedMeldFace) {
+            this(key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll,
+                    viewTransform, concealedMeldFace, false);
+        }
+
         public Tile(String key, int seat, int face, float x, float y, float z, float yaw,
                 boolean standing, boolean sideways, float pitch, float scale, float roll,
                 TileViewTransform viewTransform) {
             this(key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll, viewTransform, -1);
+        }
+
+        /** A transparent tile copy; invalid faces and face-down backs stay opaque. */
+        public Tile withTransparent(boolean value) {
+            return new Tile(key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll,
+                    viewTransform, concealedMeldFace, value);
         }
 
         public boolean faceDownMeld() { return concealedMeldFace >= 0; }
@@ -35,7 +54,7 @@ public final class TableScene {
 
         public Tile concealedMeld(int authorizedFace) {
             return new Tile(key, seat, 37, x, y, z, yaw, standing, sideways, 90, scale, roll,
-                    viewTransform, authorizedFace);
+                    viewTransform, authorizedFace, false);
         }
 
         public Tile peek(String hoveredKey) {
@@ -112,7 +131,8 @@ public final class TableScene {
 
         public Tile projected(TileViewTransform value) {
             return new Tile(
-                    key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll, value, concealedMeldFace);
+                    key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll, value,
+                    concealedMeldFace, transparent);
         }
 
         public Tile pose(float x, float y, float z, float yaw, float pitch, int face) {
@@ -129,7 +149,7 @@ public final class TableScene {
                     pitch,
                     scale,
                     roll,
-                    viewTransform, concealedMeldFace);
+                    viewTransform, concealedMeldFace, transparent);
         }
 
         public Tile rolled(float value) {
@@ -146,7 +166,7 @@ public final class TableScene {
                     pitch,
                     scale,
                     value,
-                    viewTransform, concealedMeldFace);
+                    viewTransform, concealedMeldFace, transparent);
         }
 
         public Tile scaled(float value) {
@@ -163,7 +183,7 @@ public final class TableScene {
                     pitch,
                     value,
                     roll,
-                    viewTransform, concealedMeldFace);
+                    viewTransform, concealedMeldFace, transparent);
         }
     }
 
