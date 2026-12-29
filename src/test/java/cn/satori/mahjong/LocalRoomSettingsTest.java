@@ -53,6 +53,13 @@ class LocalRoomSettingsTest {
         var edited = LocalRoomSettings.read("riichi_washizu", form);
         assertEquals("riichi/washizu", edited.get("sub_rule").getAsString());
         assertFalse(edited.get("washizu_red_opaque").getAsBoolean());
+        for (String seed : List.of("random_seed", "wallSeed", "master_seed")) {
+            form.addProperty(seed, "abcd");
+            assertFalse(LocalRoomSettings.visibleOptions("riichi_washizu", form).has(seed));
+            assertTrue(LocalRoomSettings.visibleOptions("majsoul", form).has(seed));
+        }
+        form.addProperty("local_mode", "casual");
+        assertEquals("abcd", LocalRoomSettings.visibleOptions("riichi_washizu", form).get("random_seed").getAsString());
         for (var invalid : List.of(new com.google.gson.JsonPrimitive("yes"),
                 new com.google.gson.JsonPrimitive(1), new com.google.gson.JsonPrimitive("true"))) {
             var bad = new JsonObject();

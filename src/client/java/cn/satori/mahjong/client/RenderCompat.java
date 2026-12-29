@@ -53,6 +53,18 @@ public final class RenderCompat {
         //?}
     }
 
+    /** Blended glass over the depth-tested inner face. The emissive pipeline writes color only. */
+    public static RenderType tileGlassShell(ResourceLocation tex) {
+        //? if >=26.3 {
+        /*// The no-outline form of the emissive entity pipeline.
+        return RenderTypes.breezeEyes(tex);
+        *///?} else if >=1.21.11 {
+        /*return RenderTypes.entityTranslucentEmissive(tex, false);
+        *///?} else {
+        return RenderType.entityTranslucentEmissive(tex, false);
+        //?}
+    }
+
     public static RenderType lines() {
         //? if >=1.21.11 {
         /*return RenderTypes.lines();

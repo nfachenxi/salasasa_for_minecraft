@@ -280,9 +280,7 @@ public final class TableSession implements AutoCloseable {
         j.add("players", players);
         j.addProperty("roster_revision", rosterRevision);
         j.addProperty("preset", preset);
-        var visibleOptions = options.deepCopy();
-        visibleOptions.remove("password");
-        j.add("options", visibleOptions);
+        j.add("options", LocalRoomSettings.visibleOptions(preset, options));
         j.addProperty("host", player.getUUID().equals(host));
         j.addProperty("manageMatchBots", player.getUUID().equals(host) || SatoriMahjong.isOperator(player));
         j.addProperty("ready", ready.contains(player.getUUID()));
@@ -314,6 +312,10 @@ public final class TableSession implements AutoCloseable {
         return !options.has("local_mode") || !"casual".equals(options.get("local_mode").getAsString());
     }
 
+    private boolean canRequestHandReveal() {
+        return engine != null && isCompetitiveLocal() && !"riichi_washizu".equals(preset);
+    }
+
     void broadcast() {
         updateLabel();
         syncBots();
@@ -340,7 +342,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     boolean requestHandReveal(ServerPlayer requester, int chair) {
-        if (engine == null || !isCompetitiveLocal()) return false;
+        if (!canRequestHandReveal()) return false;
         if (requester.distanceToSqr(SatoriMahjong.blockCenter(table.getBlockPos())) > 64
                 || !requester.level().mayInteract(requester, table.getBlockPos())) return false;
         var target = seated().get(chair);
@@ -506,7 +508,7 @@ public final class TableSession implements AutoCloseable {
         for (int chair = 0; chair < 4; chair++) {
             var id = last.get(chair);
             int action = TableStatus.LOCKED;
-            if (id != null && engine != null && isCompetitiveLocal() && lastWorldView != null) {
+            if (id != null && canRequestHandReveal() && lastWorldView != null) {
                 int index = physicalChairs.isEmpty() ? Math.floorMod(sceneChairOffset - chair, 4)
                         : physicalChairs.indexOf(chair);
                 action = shown(index) ? TableStatus.SHOWN : revealRequests.containsKey(id)

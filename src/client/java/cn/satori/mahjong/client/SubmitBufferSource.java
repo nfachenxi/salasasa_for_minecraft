@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 //? if >=1.21.11 {
 /^import net.minecraft.client.renderer.rendertype.RenderType;
 ^///?} else {
@@ -23,11 +24,17 @@ public final class SubmitBufferSource implements RenderBuffers {
                             boolean dropShadow, Font.DisplayMode mode, int bgColor, int light) {}
 
     private final Map<RenderType, RecordingConsumer> consumers = new LinkedHashMap<>();
+    private final Map<RenderType, RecordingConsumer> glassShells = new LinkedHashMap<>();
     private final List<TextDraw> texts = new ArrayList<>();
 
     @Override
     public VertexConsumer getBuffer(RenderType renderType) {
         return consumers.computeIfAbsent(renderType, k -> new RecordingConsumer());
+    }
+
+    @Override
+    public VertexConsumer getGlassShellBuffer(RenderType renderType) {
+        return glassShells.computeIfAbsent(renderType, k -> new RecordingConsumer());
     }
 
     @Override
@@ -37,21 +44,27 @@ public final class SubmitBufferSource implements RenderBuffers {
     }
 
     public void flush(SubmitNodeCollector collector) {
-        PoseStack identity = new PoseStack();
-        for (var entry : consumers.entrySet()) {
-            List<Vertex> verts = entry.getValue().vertices;
-            if (verts.isEmpty()) continue;
-            collector.submitCustomGeometry(identity, entry.getKey(), (pose, out) -> {
-                for (int i = 0, n = verts.size(); i < n; i++) {
-                    verts.get(i).emit(out);
-                }
-            });
-        }
+        flushGeometry(collector, consumers);
+        // The dispatcher can regroup by RenderType within a submit order. Keep the color-only
+        // glass shells in a later order than the opaque faces that populate the depth buffer.
+        if (!glassShells.isEmpty()) flushGeometry(collector.order(1), glassShells);
         for (TextDraw td : texts) {
             PoseStack ps = new PoseStack();
             ps.last().pose().set(td.pose);
             collector.submitText(ps, td.x, td.y, td.text.getVisualOrderText(),
                     td.dropShadow, td.mode, td.light, td.color, td.bgColor, 0);
+        }
+    }
+
+    private static void flushGeometry(
+            OrderedSubmitNodeCollector collector, Map<RenderType, RecordingConsumer> buffers) {
+        PoseStack identity = new PoseStack();
+        for (var entry : buffers.entrySet()) {
+            List<Vertex> verts = entry.getValue().vertices;
+            if (verts.isEmpty()) continue;
+            collector.submitCustomGeometry(identity, entry.getKey(), (pose, out) -> {
+                for (Vertex vertex : verts) vertex.emit(out);
+            });
         }
     }
 

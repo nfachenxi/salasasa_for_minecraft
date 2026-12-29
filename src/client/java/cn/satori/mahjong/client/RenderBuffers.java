@@ -16,6 +16,10 @@ import net.minecraft.network.chat.Component;
 public interface RenderBuffers {
     VertexConsumer getBuffer(RenderType renderType);
 
+    default VertexConsumer getGlassShellBuffer(RenderType renderType) {
+        return getBuffer(renderType);
+    }
+
     void drawText(PoseStack pose, Component text, float x, float y, int color, boolean dropShadow,
                   Font.DisplayMode mode, int bgColor, int light);
 

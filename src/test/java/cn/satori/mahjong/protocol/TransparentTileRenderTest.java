@@ -3,6 +3,16 @@ package cn.satori.mahjong.protocol;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.satori.mahjong.protocol.TableScene.Tile;
+import cn.satori.mahjong.client.RenderCompat;
+import net.minecraft.SharedConstants;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.Bootstrap;
+//? if >=1.21.9 {
+/*import cn.satori.mahjong.client.SubmitBufferSource;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+*///?} else {
+import net.minecraft.client.renderer.RenderType;
+//?}
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -29,6 +39,37 @@ class TransparentTileRenderTest {
         assertEquals(List.of("opaque", "masked", "rainbow"), opaque.stream().map(Tile::key).toList());
         assertTrue(glass.stream().allMatch(t -> t.face() >= 0 && t.face() <= 36));
         assertTrue(opaque.stream().allMatch(t -> t.face() == 37 || !t.transparent()));
+    }
+
+    @Test
+    void glassShellUsesColorOnlyAndSubmitsAfterTheDepthWritingFace() {
+        // Vanilla render type initialization touches built-in registries even without a renderer.
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var texture = ResourceLocation.parse("satori_mahjong:textures/block/furniture/web_tile_blank.png");
+        var shell = RenderCompat.tileGlassShell(texture);
+        var inner = RenderCompat.entitySolid(texture);
+        assertNotSame(inner, shell);
+        //? if >=26.3 {
+        /*assertFalse(shell.pipeline().getDepthStencilState().writeDepth());
+        assertTrue(inner.pipeline().getDepthStencilState().writeDepth());
+        assertTrue(shell.hasBlending());
+        *///?} else if >=1.21.9 {
+        /*assertFalse(shell.pipeline().isWriteDepth());
+        assertTrue(inner.pipeline().isWriteDepth());
+        assertTrue(shell.pipeline().getBlendFunction().isPresent());
+        *///?} else {
+        assertSame(RenderType.entityTranslucentEmissive(texture, false), shell);
+        //?}
+        //? if >=1.21.9 {
+        /*var buffers = new SubmitBufferSource();
+        // A late buffer remains after the opaque phase even when visited first.
+        buffers.getGlassShellBuffer(shell).addVertex(0, 0, 0);
+        buffers.getBuffer(inner).addVertex(0, 0, 0);
+        var collector = new SubmitNodeStorage();
+        buffers.flush(collector);
+        assertEquals(List.of(0, 1), List.copyOf(collector.getSubmitsPerOrder().keySet()));
+        *///?}
     }
 
     @Test
@@ -202,6 +243,14 @@ class TransparentTileRenderTest {
         SalasasaTableLayout.melds(plain, 0, List.of(List.of(0, 11, 0, 12, 0, 13)), value -> value);
         assertTrue(plain.stream().noneMatch(Tile::transparent));
         assertTrue(plain.stream().allMatch(t -> t.face() >= 11 && t.face() <= 13));
+
+        var ankan = new ArrayList<Tile>();
+        SalasasaTableLayout.melds(ankan, 0,
+                List.of(List.of(2, 13 | FLAG, 0, 0, 0, 13 | FLAG, 2, 13 | FLAG)), value -> value);
+        assertEquals(List.of(true, true, false, true), ankan.stream().map(Tile::transparent).toList());
+        assertEquals(List.of(13, 13, 37, 13), ankan.stream().map(Tile::face).toList());
+        assertEquals(90f, ankan.getFirst().pitch());
+        assertEquals(90f, ankan.getLast().pitch());
     }
 
     @Test

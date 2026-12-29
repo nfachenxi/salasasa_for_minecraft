@@ -15,6 +15,18 @@ final class LocalRoomSettings {
 
     private LocalRoomSettings() {}
 
+    static JsonObject visibleOptions(String preset, JsonObject options) {
+        var visible = options.deepCopy();
+        visible.remove("password");
+        if ("riichi_washizu".equals(preset) && !"casual".equals(
+                options.has("local_mode") ? options.get("local_mode").getAsString() : "")) {
+            visible.remove("random_seed");
+            visible.remove("wallSeed");
+            visible.remove("master_seed");
+        }
+        return visible;
+    }
+
     static String botSpeed(String value) {
         if ("standard".equals(value)) return "fast";
         if (!BOT_SPEEDS.contains(value)) throw new IllegalArgumentException("机器人速度无效");

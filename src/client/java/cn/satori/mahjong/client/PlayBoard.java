@@ -52,7 +52,7 @@ final class PlayBoard {
     int viewer;
     private int playerCount = 4;
     private List<Integer> physicalChairs = List.of();
-    private boolean qingque, unlimited, withdrew, washizu;
+    private boolean qingque, unlimited, withdrew, competitiveWashizu;
     private boolean endingUnlimited;
     private int unlimitedRevision = -1;
     private int hongqueVersion = -1, hongqueEvent = -1, hongqueResultRound = -1;
@@ -274,7 +274,7 @@ final class PlayBoard {
         lastDecisionSoundTick = -1;
         presentation.tenhouState(false, -1, List.of(), List.of());
         ended = false;
-        washizu = false;
+        competitiveWashizu = false;
         id = "";
         options = List.of();
         status = "";
@@ -509,6 +509,7 @@ final class PlayBoard {
             }
             boolean mergeDrawn = actor >= 0 && actor < playerCount && separateDraw(seats[actor])
                     && !bool(action, "cut_class");
+            int mergedTile = mergeDrawn ? seats[actor].hand.getLast() : 0;
             delta(action, cutSource);
             if (actor >= 0 && actor < playerCount && !bool(action, "is_claim")) {
                 applyHandProjection(actor, action);
@@ -566,8 +567,13 @@ final class PlayBoard {
                             e.addProperty("tsumogiri", bool(action, "cut_class"));
                             if (cutSource >= 0)
                                 e.addProperty("hand_key", "hand-" + discardActor + "-" + cutSource);
-                            if (mergeDrawn && !seats[discardActor].hand.isEmpty())
-                                e.addProperty("merged_draw_key", handKey(discardActor, seats[discardActor].hand.size() - 1));
+                            if (mergeDrawn && !seats[discardActor].hand.isEmpty()) {
+                                var hand = seats[discardActor].hand;
+                                int mergedIndex = hasPublicWashizuHand(seats[discardActor])
+                                        ? hand.lastIndexOf(mergedTile) : hand.size() - 1;
+                                if (mergedIndex >= 0)
+                                    e.addProperty("merged_draw_key", handKey(discardActor, mergedIndex));
+                            }
                         } else {
                             int actPlayer = number(action, "action_player", -1);
                             if (actPlayer >= 0 && actPlayer < 4) {
@@ -1218,7 +1224,7 @@ final class PlayBoard {
             var hand = ints(hands, Integer.toString(seat));
             if (hand.isEmpty()) continue;
             changed |= !seats[seat].revealed;
-            seats[seat].hand = hand;
+            if (!competitiveWashizu || seat != viewer) seats[seat].hand = hand;
             seats[seat].draw = false;
             seats[seat].revealed = true;
             seats[seat].bloodWinTile = -1;
@@ -1424,7 +1430,8 @@ final class PlayBoard {
         if (!incomingId.equals(id)) unlimitedRevision = -1;
         id = incomingId;
         qingque = roomRule.equals("qingque");
-        washizu = text(j, "sub_rule").equals("riichi/washizu");
+        competitiveWashizu = text(j, "sub_rule").equals("riichi/washizu")
+                && !text(j, "local_mode").equals("casual");
         playerCount = text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
         var chairs = ints(j, "physical_chairs");
         physicalChairs = playerCount == 3 && chairs.size() == playerCount
@@ -1533,9 +1540,21 @@ final class PlayBoard {
         wall.restore(ProjectedWall.Replacement.forRule(channel, playerCount), wallSize(), replacements, initialCount);
     }
 
+    private boolean hasPublicWashizuHand(Seat s) {
+        return competitiveWashizu && s != seats[viewer];
+    }
+
     private void remove(Seat s, int tile, boolean fromDraw) {
         if (s.hand.isEmpty()) return;
-        if (fromDraw || !washizu && s.hand.get(0) == 0) {
+        if (hasPublicWashizuHand(s)) {
+            int index = WashizuTiles.publicRemovalIndex(s.hand, tile, s.draw, fromDraw);
+            if (index >= 0) {
+                s.removeHandTile(index);
+                if (fromDraw) s.draw = false;
+            }
+            return;
+        }
+        if (fromDraw || s.hand.get(0) == 0) {
             s.removeHandTile(s.hand.size() - 1);
             return;
         }
@@ -1549,11 +1568,6 @@ final class PlayBoard {
                 s.removeHandTile(i);
                 return;
             }
-        if (washizu) {
-            // The opponent discarded a masked opaque tile: drop one unknown placeholder.
-            int masked = s.hand.indexOf(0);
-            if (masked >= 0) s.removeHandTile(masked);
-        }
     }
 
     private int discardSource(JsonObject action) {
@@ -1561,6 +1575,11 @@ final class PlayBoard {
         int slot = number(action, "cut_tile_index", -1);
         if (who < 0 || who >= seats.length || bool(action, "cut_class")) return -1;
         Seat seat = seats[who];
+        if (hasPublicWashizuHand(seat)) {
+            if (!strings(action, "action_list").stream().anyMatch(a -> a.equals("cut") || a.equals("riichi_cut")))
+                return -1;
+            return WashizuTiles.publicRemovalIndex(seat.hand, number(action, "cut_tile", 0), seat.draw, false);
+        }
         if (action.has("local_hand_index")) {
             int index = number(action, "local_hand_index", -1);
             if (index >= 0 && index < seat.hand.size() - (seat.draw ? 1 : 0)
@@ -1666,6 +1685,7 @@ final class PlayBoard {
                         meld(j, s, act);
             }
         }
+        if (hasPublicWashizuHand(s) && !s.draw) WashizuTiles.sortPublicHand(s.hand, false);
     }
 
     private void meld(JsonObject j, Seat s, String action) {
@@ -1675,12 +1695,13 @@ final class PlayBoard {
         int source = number(j, "cut_from_player", -1);
         if (action.startsWith("chi_")) mask = SalasasaTableLayout.orientChiMask(mask, actor, source);
         boolean added = action.equals("jiagang");
+        boolean fromDraw = hasPublicWashizuHand(s) && bool(j, "is_mo_gang");
         if (added) {
             int val = 0;
             for (int i = 0; i + 1 < mask.size(); i += 2)
                 if (mask.get(i) == 3) val = mask.get(i + 1);
             if (val == 0) val = mask.get(1);
-            remove(s, val, false);
+            remove(s, val, fromDraw);
             for (int m = 0; m < s.melds.size(); m++) {
                 List<Integer> old = s.melds.get(m);
                 if (old.size() == 6 && normal(old.get(1)) == normal(val)) {
@@ -1692,7 +1713,8 @@ final class PlayBoard {
         } else {
             boolean concealed = action.equals("angang");
             for (int i = 0; i + 1 < mask.size(); i += 2) {
-                if (concealed || mask.get(i) != 1) remove(s, mask.get(i + 1), false);
+                if (concealed || mask.get(i) != 1)
+                    remove(s, mask.get(i + 1), concealed && fromDraw && i == mask.size() - 2);
             }
             if (!concealed && source >= 0 && source < 4 && !seats[source].river.isEmpty()) {
                 seats[source].river.removeLast();
@@ -1777,6 +1799,10 @@ final class PlayBoard {
         List<Integer> order = new ArrayList<>();
         int drawn = separateDraw(seat) ? seat.hand.size() - 1 : -1;
         for (int i = 0; i < seat.hand.size(); i++) if (i != drawn) order.add(i);
+        if (hasPublicWashizuHand(seat) && (!seat.revealed || seat.hand.contains(0))) {
+            if (drawn >= 0) order.add(drawn);
+            return order;
+        }
         // Freezing the current layout must preserve the physical indexes used by the rules engine.
         int sorted;
         if (seat == seats[viewer]) {

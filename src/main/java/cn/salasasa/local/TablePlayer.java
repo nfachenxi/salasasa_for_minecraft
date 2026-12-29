@@ -134,15 +134,11 @@ final class TablePlayer {
                         tagList());
         if (own) row.add("hand_tiles", obj("v", hand).get("v"));
         if (own) row.add("local_hand_layout", handLayout());
-        if (!own && washizu) {
-            var tiles = new JsonArray();
-            for (int tile : hand) tiles.add(WashizuTiles.isTransparent(tile) ? tile : 0);
-            row.add("hand_tiles", tiles);
-        }
+        if (!own && washizu) row.add("hand_tiles", obj("v", WashizuTiles.publicHand(hand, drawn)).get("v"));
         return row;
     }
 
-    /** Hide opaque face-down meld tiles (ankan outer slots) from other viewers and bystanders. */
+    /** A concealed kong masks every opaque copy, including the two middle slots. */
     static List<List<Integer>> washizuMelds(List<List<Integer>> melds) {
         var result = new ArrayList<List<Integer>>(melds.size());
         for (var mask : melds) result.add(washizuMask(mask));
@@ -150,13 +146,11 @@ final class TablePlayer {
     }
 
     static List<Integer> washizuMask(List<Integer> mask) {
+        if (mask.size() != 8 || mask.get(0) != 2 || mask.get(6) != 2) return mask;
         var result = new ArrayList<Integer>(mask.size());
         for (int i = 0; i < mask.size(); i += 2) {
-            int flag = mask.get(i);
-            int raw = mask.get(i + 1);
-            if (flag == 2 && !WashizuTiles.isTransparent(raw)) raw = 0;
-            result.add(flag);
-            result.add(raw);
+            result.add(mask.get(i));
+            result.add(WashizuTiles.publicTile(mask.get(i + 1)));
         }
         return result;
     }

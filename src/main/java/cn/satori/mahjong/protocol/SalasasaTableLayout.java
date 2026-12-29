@@ -88,9 +88,11 @@ public final class SalasasaTableLayout {
                 boolean transparent = WashizuTiles.isTransparent(raw);
                 var tile = TableLayout.tile(key + slot++, seat, shown, along,
                         FELT_EDGE - depth / 2, false, side).withTransparent(transparent);
-                // Flag 2 is face-down for every slot. A private face is used only when the
-                // owner deliberately points at this tile after it has settled.
-                output.add(flag == 2 ? tile.concealedMeld(ownPrivateView && raw > 0 ? tile.face() : 37) : tile);
+                if (raw == 0 || flag == 2 && !transparent) {
+                    output.add(tile.concealedMeld(ownPrivateView && raw > 0 ? tile.face() : 37));
+                } else {
+                    output.add(flag == 2 ? tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), 90, shown) : tile);
+                }
                 edge -= width + TileGeometry.GAP;
                 if (side) {
                     claimed = true;

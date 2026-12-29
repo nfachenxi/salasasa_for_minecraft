@@ -181,8 +181,8 @@ public final class TableTilePass {
         var renderBuffers = RenderBuffers.of(BATCHED, mc.font);
         List<GlassTile> glass = new ArrayList<>();
         float[] savedColor = RenderSystem.getShaderColor().clone();
+        var savedShader = RenderSystem.getShader();
         boolean savedDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-        boolean savedDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         boolean savedBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         try {
@@ -266,8 +266,11 @@ public final class TableTilePass {
             renderGlass(renderBuffers, glass);
         } finally {
             TABLES.clear();
+            RenderSystem.setShader(() -> savedShader);
             RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
-            RenderSystem.depthMask(savedDepthMask);
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.depthMask(true);
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
             if (savedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (savedBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (savedCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
@@ -278,27 +281,13 @@ public final class TableTilePass {
     private static void renderGlass(RenderBuffers buffers, List<GlassTile> glass) {
         if (glass.isEmpty()) return;
         glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
-        float[] previousColor = RenderSystem.getShaderColor().clone();
-        boolean previousDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-        boolean previousDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
-        boolean previousBlend = GL11.glIsEnabled(GL11.GL_BLEND);
-        boolean previousCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        try {
-            for (var item : glass) submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT);
-            SOURCE.endBatch();
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.depthMask(false);
-            for (var item : glass) submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT);
-            SOURCE.endBatch();
-        } finally {
-            RenderSystem.setShaderColor(
-                    previousColor[0], previousColor[1], previousColor[2], previousColor[3]);
-            RenderSystem.depthMask(previousDepthMask);
-            if (previousDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
-            if (previousBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
-            if (previousCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
-        }
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(GL11.GL_LEQUAL);
+        RenderSystem.depthMask(true);
+        for (var item : glass) submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT);
+        SOURCE.endBatch();
+        for (var item : glass) submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT);
+        SOURCE.endBatch();
     }
 
     public static void close() {
@@ -352,7 +341,7 @@ public final class TableTilePass {
 
     /** Translucent ice-blue glass shell using one blank texture so far-to-near order stays in one batch. */
     private static void submitGlassShell(RenderBuffers buffers, GlassTile glass, int light) {
-        var vc = buffers.getBuffer(RenderCompat.entityTranslucent(GLASS_TEX));
+        var vc = buffers.getGlassShellBuffer(RenderCompat.tileGlassShell(GLASS_TEX));
         Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
         List<List<RoundedTileMesh.Vertex>> faces = RoundedTileMesh.faces();
         for (int side = 0; side < 6; side++) {

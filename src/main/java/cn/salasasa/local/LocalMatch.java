@@ -17,6 +17,7 @@ import cn.salasasa.platform.PublicTableCall;
 import cn.salasasa.platform.TurtleSticker;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableDice;
+import cn.satori.mahjong.protocol.WashizuTiles;
 
 import com.google.gson.*;
 
@@ -55,7 +56,7 @@ final class LocalMatch {
     final BigInteger seed;
     final int maxRound, stepTime, roundTime, minimum, delay, playerCount;
     final boolean gb, riichi, sichuan, sanma, qingque, hongque, doubles, exchange, xueliu, casual, untimed;
-    final boolean washizu, washizuRedOpaque;
+    final boolean washizu, washizuRedOpaque, competitiveWashizu;
     final HongqueTableFlow hongqueFlow;
     final ClassicalTableFlow classicalFlow;
     final HongzhongTableFlow hongzhongFlow;
@@ -186,6 +187,7 @@ final class LocalMatch {
         stepTime = num(config, "stepTimerValue", 5);
         roundTime = num(config, "roundTimerValue", 20);
         casual = "casual".equals(str(config, "local_mode", ""));
+        competitiveWashizu = washizu && !casual;
         untimed = casual || roundTime == 0 && stepTime == 0;
         minimum = num(config, "hepai_limit", gb ? 8 : riichi || qingque ? 1 : 0);
         delay =
@@ -195,15 +197,24 @@ final class LocalMatch {
                     case "slow" -> 1500;
                     default -> 1000;
                 };
+        String hex = str(config, "random_seed", "0").strip().replaceFirst("^(0x|0X)", "");
+        if (competitiveWashizu) {
+            for (String field : List.of("random_seed", "wallSeed", "master_seed")) {
+                config.remove(field);
+                this.options.remove(field);
+            }
+        }
         if (saved != null) {
-            seed = saved.seed();
+            // A pre-fix checkpoint can contain the same fixed seed that was sent to clients.
+            boolean exposedSeed = competitiveWashizu && hex.matches("[0-9a-fA-F]+")
+                    && new BigInteger(hex, 16).equals(saved.seed());
+            seed = exposedSeed ? new BigInteger(256, new SecureRandom()) : saved.seed();
             boundary = saved;
             saved.restoreInto(this);
             return;
         }
-        String hex = str(config, "random_seed", "0").strip().replaceFirst("^(0x|0X)", "");
         seed =
-                hex.isEmpty() || hex.equals("0")
+                competitiveWashizu || hex.isEmpty() || hex.equals("0")
                         ? new BigInteger(256, new SecureRandom())
                         : new BigInteger(hex, 16);
         names.forEach(
@@ -402,17 +413,17 @@ final class LocalMatch {
             var exposed = exposedHands.get(other.id);
             boolean revealed = exposed != null && !other.disconnected && exposed.equals(other.hand);
             if (exposed != null && !revealed) exposedHands.remove(other.id);
-            var row = other.view(i, casual || sichuanHandsRevealed, washizu && !(casual || sichuanHandsRevealed));
+            var row = other.view(i, casual || sichuanHandsRevealed, competitiveWashizu);
             if (!casual) row.remove("local_hand_layout");
             else row.getAsJsonObject("local_hand_layout").add("copy_ids", obj("v", other.hand.copyIds()).get("v"));
             if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (sichuanHandsRevealed) row.addProperty("settlement_revealed", true);
             if (!casual && !sichuanHandsRevealed) {
-                var blanks = new JsonArray();
-                for (int tile : other.hand)
-                    blanks.add(revealed || washizu && cn.satori.mahjong.protocol.WashizuTiles.isTransparent(tile)
-                            ? tile : 0);
-                row.add("hand_tiles", blanks);
+                if (!competitiveWashizu) {
+                    var blanks = new JsonArray();
+                    for (int tile : other.hand) blanks.add(revealed ? tile : 0);
+                    row.add("hand_tiles", blanks);
+                }
                 if (revealed) row.addProperty("hand_revealed", true);
                 if (hideConcealedKongs()) {
                     row.add(
@@ -475,7 +486,7 @@ final class LocalMatch {
 
     void revealHand(UUID owner) {
         var p = identities.get(owner);
-        if (casual || p == null || p.bot >= 0 || p.disconnected || p.hand.isEmpty()
+        if (casual || competitiveWashizu || p == null || p.bot >= 0 || p.disconnected || p.hand.isEmpty()
                 || phase == Phase.READY || phase == Phase.FINISHED || wall == null) return;
         List<Integer> snapshot = List.copyOf(p.hand);
         exposedHands.put(owner, snapshot);
@@ -490,9 +501,10 @@ final class LocalMatch {
 
     private JsonObject finalReadySnapshot(TablePlayer viewer) {
         var rows = new JsonArray();
-        for (int i = 0; i < playerCount; i++) rows.add(seats.get(i).view(i, false, washizu));
+        for (int i = 0; i < playerCount; i++) rows.add(seats.get(i).view(i, false, competitiveWashizu));
         var info = obj("gamestate_id", id, "room_rule", rule, "room_type", "custom",
                 "sub_rule", str(config, "sub_rule", ""), "current_round", round, "hand_serial", serial,
+                "local_mode", casual ? "casual" : "competitive",
                 "max_round", maxRound, "dealer_index", dealer, "view_player_index", seats.indexOf(viewer),
                 "action_tick", tick, "players_info", rows, "riichi_sticks", sticks, "honba", honba,
                 "tile_count", 0, "step_time", stepTime, "round_time", roundTime);
@@ -508,7 +520,7 @@ final class LocalMatch {
         var rows = new JsonArray();
         for (int i = 0; i < playerCount; i++) {
             var other = seats.get(i);
-            var row = other.view(i, other == p || casual, washizu && other != p && !casual);
+            var row = other.view(i, other == p || casual, competitiveWashizu);
             if (hideConcealedKongs() && other != p) {
                 row.add(
                         "combination_mask",
@@ -1526,7 +1538,7 @@ final class LocalMatch {
             declared.add(s.riichi);
             pub.addAll(s.river);
             for (var m : visibleMelds(s, p))
-                for (int i = 1; i < m.size(); i += 2) pub.add(m.get(i));
+                for (int i = 1; i < m.size(); i += 2) if (m.get(i) != 0) pub.add(m.get(i));
         }
         pub.addAll(wall.indicators(false));
         var legal = new ArrayList<Integer>();
@@ -1557,7 +1569,8 @@ final class LocalMatch {
                         "seat",
                         seats.indexOf(p),
                         "offered_tile",
-                        lastTile,
+                        rob && closedKong && competitiveWashizu && p != seats.get(source)
+                                ? WashizuTiles.publicTile(lastTile) : lastTile,
                         "riichi_candidate_cuts",
                         ask.has("riichi_candidate_cuts")
                                 ? ask.getAsJsonObject("riichi_candidate_cuts").keySet().stream()
@@ -1978,6 +1991,8 @@ final class LocalMatch {
             if (viewer == p || casual) {
                 data.addProperty("deal_tile", tile);
                 addHandProjection(data, p);
+            } else if (competitiveWashizu) {
+                data.addProperty("deal_tile", WashizuTiles.publicTile(tile));
             }
             send(viewer, packet("do_action", "do_action_info", data));
         }
@@ -1996,11 +2011,14 @@ final class LocalMatch {
             others.remove("local_hand_tiles");
             others.remove("local_hand_index");
         }
+        if (competitiveWashizu) others.remove("cut_tile_index");
         if (hideConcealedKongs() && a.equals("angang"))
             others.add("combination_mask", obj("v", publicMask(ints(info.getAsJsonArray("combination_mask")))).get("v"));
-        else if (washizu && a.equals("angang") && info.has("combination_mask"))
+        else if (competitiveWashizu && a.equals("angang") && info.has("combination_mask")) {
             others.add("combination_mask",
                     obj("v", TablePlayer.washizuMask(ints(info.getAsJsonArray("combination_mask")))).get("v"));
+            others.remove("combination_target");
+        }
         for (int i = 0; i < seats.size(); i++)
             send(seats.get(i), packet("do_action", "do_action_info", i == actor ? info : others));
         emitWorldView();
@@ -2034,7 +2052,8 @@ final class LocalMatch {
         return concealed(mask) ? List.of(2, 0, 2, 0, 2, 0, 2, 0) : mask;
     }
 
-    private List<List<Integer>> visibleMelds(TablePlayer owner, TablePlayer viewer) {
+    List<List<Integer>> visibleMelds(TablePlayer owner, TablePlayer viewer) {
+        if (competitiveWashizu && owner != viewer) return TablePlayer.washizuMelds(owner.melds);
         if (!hideConcealedKongs() || owner == viewer) return owner.melds;
         return owner.melds.stream().filter(m -> !concealed(m)).toList();
     }
@@ -2264,7 +2283,8 @@ final class LocalMatch {
             }
             if (shanghaiFlow == null || actions.stream().noneMatch(a -> a.startsWith("hu_"))) actions.add("pass");
             if (tacticalClaims.enabled()) actions.add("force_pass");
-            ask(p, actions, obj("cut_tile", lastTile, "chi_candidates", pairs));
+            int offered = kong && closedKong && competitiveWashizu ? WashizuTiles.publicTile(lastTile) : lastTile;
+            ask(p, actions, obj("cut_tile", offered, "chi_candidates", pairs));
         }
         tacticalClaims.open();
         if (!kong) claimDelivery.decide(seats.get(source), asks);
@@ -2832,6 +2852,20 @@ final class LocalMatch {
 
     void result(JsonObject data, TablePlayer hiddenDrawOwner) {
         String outcome = str(data, "hu_class", "");
+        if (competitiveWashizu) {
+            if (data.has("hepai_player_combination_mask")) {
+                var masks = data.getAsJsonArray("hepai_player_combination_mask").asList().stream()
+                        .map(mask -> ints(mask.getAsJsonArray())).toList();
+                data.add("hepai_player_combination_mask", obj("v", TablePlayer.washizuMelds(masks)).get("v"));
+            }
+            if (closedKong && flag(data, "is_qianggang", false)
+                    && !WashizuTiles.isTransparent(num(data, "hepai_tile", 0))) {
+                data.addProperty("hepai_tile", 0);
+                // An opaque robbed tile is appended to the winner's standing hand for settlement.
+                var hand = data.getAsJsonArray("hepai_player_hand");
+                if (hand != null && !hand.isEmpty()) hand.set(hand.size() - 1, new JsonPrimitive(0));
+            }
+        }
         if (hideConcealedKongs() && (outcome.startsWith("hu_") || outcome.equals("liuju"))) {
             var revealed = new JsonObject();
             for (int seat = 0; seat < playerCount; seat++) {
@@ -3369,11 +3403,9 @@ final class LocalMatch {
             if (doubles) row.addProperty("team_id", seats.indexOf(p) % 2);
             standings.add("" + seats.indexOf(p), row);
         }
-        broadcast(
-                packet(
-                        "game_end",
-                        "game_end_info",
-                        obj("player_final_data", standings, "master_seed", seed.toString())));
+        var info = obj("player_final_data", standings);
+        if (!competitiveWashizu) info.addProperty("master_seed", seed.toString());
+        broadcast(packet("game_end", "game_end_info", info));
         publish(null);
         long drain = claimDelivery.drainDelay();
         if (drain == 0) output.accept(obj("event", "ended", "game", id));

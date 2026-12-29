@@ -1,5 +1,7 @@
 package cn.salasasa.local;
 
+import cn.satori.mahjong.protocol.WashizuTiles;
+
 import static cn.salasasa.local.Wire.*;
 
 import cn.salasasa.local.riichi.Riichi;
@@ -235,7 +237,7 @@ final class RiichiTableFlow {
                 obj("v", game.seats.stream().map(p -> p.river).toList()).get("v"));
         view.add(
                 "opponent_melds",
-                obj("v", game.seats.stream().map(p -> p.melds).toList()).get("v"));
+                obj("v", game.seats.stream().map(p -> game.visibleMelds(p, player)).toList()).get("v"));
         view.add("dora_indicators", obj("v", game.wall.indicators(false)).get("v"));
         // Salasasa's standard four-player AI estimates live copies from rivers
         // and exposed groups. It values the turned indicators separately.
@@ -311,8 +313,9 @@ final class RiichiTableFlow {
             var waits = Riichi.waits(hand(p));
             if ((p.riichi || p.declareTenpai) && !waits.isEmpty()) {
                 game.tenpai.add(i);
-                hands.add("" + i, obj("v", p.hand).get("v"));
-                waiting.add("" + i, waits);
+                var shown = game.competitiveWashizu ? WashizuTiles.publicHand(p.hand, false) : p.hand;
+                hands.add("" + i, obj("v", shown).get("v"));
+                if (!game.competitiveWashizu) waiting.add("" + i, waits);
             }
             if (RiichiPoints.nagashi(p.oldRiver, p.river.size(), !p.melds.isEmpty(), game.config))
                 nagashi.add(i);

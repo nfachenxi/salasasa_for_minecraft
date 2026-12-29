@@ -54,11 +54,59 @@ class WashizuMatchIntegrationTest {
                         "local_mode", "competitive",
                         "open_tobi", false,
                         "open_xiru", false);
-        var game =
-                new LocalMatch(loop, events::add, "riichi_washizu", people, bots, options, () -> loop.now);
+        // Reuse a server checkpoint for deterministic rule scenarios. The competitive creation
+        // path, exercised separately below, never accepts a configured wall seed.
+        var practiceOptions = options.deepCopy();
+        practiceOptions.addProperty("local_mode", "casual");
+        var practice = new LocalMatch(loop, ignored -> {}, "riichi_washizu", people, bots, practiceOptions, () -> loop.now);
+        practice.start();
+        var opening = RoundCheckpoint.capture(practice, false);
+        practice.suspendForSave();
+        options.remove("random_seed");
+        var checkpoint = new RoundCheckpoint(opening.matchId(), opening.preset(), options, opening.seed(),
+                opening.round(), opening.serial(), opening.dealer(), opening.honba(), opening.sticks(), opening.tick(),
+                opening.seats(), opening.teamRoundDifferences(), opening.previousGold(), opening.withdrawalRevision(),
+                null, opening.openingDice());
+        var game = LocalMatch.restore(loop, events::add, checkpoint, () -> loop.now, false);
         game.checkpoints = checkpoints::add;
         game.start();
+        for (var p : game.seats) if (p.bot < 0) game.connection(p.id, true);
         return game;
+    }
+
+    static List<Integer> expectedPublicHand(List<Integer> hand, boolean drawn) {
+        int standing = drawn ? hand.size() - 1 : hand.size();
+        var visible = new ArrayList<>(hand.subList(0, standing).stream()
+                .filter(WashizuTiles::isTransparent).sorted().toList());
+        visible.addAll(java.util.Collections.nCopies(standing - visible.size(), 0));
+        if (drawn) visible.add(WashizuTiles.isTransparent(hand.getLast()) ? hand.getLast() : 0);
+        return visible;
+    }
+
+    private static void assertNoSeed(JsonObject packet) {
+        String json = packet.toString();
+        for (String field : List.of("wallSeed", "random_seed", "master_seed"))
+            assertFalse(json.contains("\"" + field + "\""), field);
+    }
+
+    @Test
+    void competitiveStartAndEndKeepWallSeedOnServer() {
+        var people = new LinkedHashMap<UUID, String>();
+        for (int i = 0; i < 4; i++) people.put(playerId(i), "player" + i);
+        String fixed = "5c".repeat(32);
+        var options = obj("random_seed", fixed, "wallSeed", fixed, "master_seed", fixed);
+        var game = new LocalMatch(loop, events::add, "riichi_washizu", people, Map.of(), options, () -> loop.now);
+        var another = new LocalMatch(loop, ignored -> {}, "riichi_washizu", people, Map.of(), options, () -> loop.now);
+        assertNotEquals(new java.math.BigInteger(fixed, 16), game.seed);
+        assertNotEquals(game.seed, another.seed);
+        game.checkpoints = checkpoints::add;
+        game.start();
+        assertEquals(game.seed, checkpoints.getLast().seed());
+        assertNoSeed(checkpoints.getLast().options());
+        assertPrivacy(game);
+        game.end();
+        assertNotNull(gameEnd(events));
+        events.forEach(WashizuMatchIntegrationTest::assertNoSeed);
     }
 
     // ------------------------------------------------------------------ invariants
@@ -150,11 +198,12 @@ class WashizuMatchIntegrationTest {
     }
 
     private static List<Integer> washizuMask(List<Integer> mask) {
+        if (mask.size() != 8 || mask.get(0) != 2 || mask.get(6) != 2) return mask;
         var result = new ArrayList<Integer>(mask.size());
         for (int i = 0; i < mask.size(); i += 2) {
             int flag = mask.get(i);
             int raw = mask.get(i + 1);
-            if (flag == 2 && !WashizuTiles.isTransparent(raw)) raw = 0;
+            if (!WashizuTiles.isTransparent(raw)) raw = 0;
             result.add(flag);
             result.add(raw);
         }
@@ -175,21 +224,8 @@ class WashizuMatchIntegrationTest {
             assertEquals(player.hand.size(), row.get("hand_tiles_count").getAsInt(), "hand count");
             var hand = ints(row.getAsJsonArray("hand_tiles"));
             assertEquals(player.hand.size(), hand.size(), "hand_tiles size");
-            for (int j = 0; j < player.hand.size(); j++) {
-                int raw = player.hand.get(j);
-                int expected;
-                if (publicView) {
-                    expected = WashizuTiles.isTransparent(raw) ? raw : 0;
-                } else if (seat == viewer || casual) {
-                    expected = raw;
-                } else {
-                    expected = WashizuTiles.isTransparent(raw) ? raw : 0;
-                }
-                assertEquals(expected, hand.get(j),
-                        (publicView ? "public" : "viewer " + viewer) + " seat " + seat + " tile " + j);
-                if (expected == 0) assertFalse(WashizuTiles.isTransparent(raw),
-                        "masked entry must not carry transparency");
-            }
+            assertEquals(seat == viewer || casual ? player.hand : expectedPublicHand(player.hand, player.drawn), hand,
+                    (publicView ? "public" : "viewer " + viewer) + " seat " + seat);
             if (!publicView && !casual && seat != viewer && player.drawn && !player.hand.isEmpty()) {
                 int drawn = player.hand.getLast();
                 assertEquals(WashizuTiles.isTransparent(drawn) ? drawn : 0, hand.getLast(),
@@ -225,18 +261,111 @@ class WashizuMatchIntegrationTest {
         var expectedDora = game.wall.indicators(false);
         for (int viewer = 0; viewer < 4; viewer++) {
             var info = game.snapshot(game.seats.get(viewer)).getAsJsonObject("game_info");
+            assertNoSeed(info);
             assertEquals(visibleIndicators(info), expectedDora, "viewer dora flags");
             assertRows(game, info.getAsJsonArray("players_info"), viewer, false);
         }
         var pub = game.publicSnapshot();
+        assertNoSeed(pub);
         assertEquals(visibleIndicators(pub), expectedDora, "public dora flags");
         assertRows(game, pub.getAsJsonArray("players_info"), -1, true);
+    }
+
+    /** Runs the in-seat client's packet entry point without starting Minecraft. */
+    private void assertSeatedClient(JsonObject snapshot, TablePlayer recipient, LocalMatch game)
+            throws ReflectiveOperationException {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var boardClass = Class.forName("cn.satori.mahjong.client.PlayBoard");
+        var constructor = boardClass.getDeclaredConstructors()[0];
+        constructor.setAccessible(true);
+        var board = constructor.newInstance((Object) null);
+        var accept = boardClass.getDeclaredMethod("accept", JsonObject.class);
+        accept.setAccessible(true);
+        accept.invoke(board, snapshot);
+        for (var event : events) {
+            if (!recipient.id.toString().equals(str(event, "player", ""))) continue;
+            var packet = event.getAsJsonObject("packet");
+            if (packet.has("do_action_info")) accept.invoke(board, packet);
+        }
+        var seats = boardClass.getDeclaredField("seats");
+        seats.setAccessible(true);
+        var projected = (Object[]) seats.get(board);
+        for (int i = 0; i < projected.length; i++) {
+            var player = game.seats.get(i);
+            if (player == recipient) continue;
+            var hand = projected[i].getClass().getDeclaredField("hand");
+            hand.setAccessible(true);
+            var draw = projected[i].getClass().getDeclaredField("draw");
+            draw.setAccessible(true);
+            assertEquals(expectedPublicHand(player.hand, player.drawn), hand.get(projected[i]), "client hand seat " + i);
+            assertEquals(player.drawn, draw.getBoolean(projected[i]), "client draw slot seat " + i);
+        }
+    }
+
+    @Test
+    void seatedClientReceivesAndRemovesTransparentDrawAndOpaqueDrawIndependently()
+            throws ReflectiveOperationException {
+        var game = create(true, Map.of(), 1);
+        var recipient = game.seats.get(0);
+        var actor = game.seats.get(1);
+        game.clearWindow();
+        for (boolean transparent : List.of(true, false)) {
+            int index = java.util.stream.IntStream.range(0, game.wall.remaining())
+                    .filter(i -> WashizuTiles.isTransparent(game.wall.tiles.get(i)) == transparent)
+                    .findFirst().orElseThrow();
+            java.util.Collections.swap(game.wall.tiles, 0, index);
+            events.clear();
+            var beforeDraw = game.snapshot(recipient);
+            game.draw(1, "deal_tile");
+            var packet = events.stream().filter(e -> recipient.id.toString().equals(str(e, "player", "")))
+                    .map(e -> e.getAsJsonObject("packet")).filter(e -> e.has("do_action_info")).findFirst().orElseThrow();
+            var draw = packet.getAsJsonObject("do_action_info");
+            assertEquals(transparent ? actor.hand.getLast() : 0, num(draw, "deal_tile", -1));
+            assertFalse(draw.has("local_hand_tiles"));
+            assertSeatedClient(beforeDraw, recipient, game);
+            cutAt(game, actor, actor.hand.size() - 1);
+            assertSeatedClient(beforeDraw, recipient, game);
+            if (game.phase == LocalMatch.Phase.CLAIM) passClaims(game);
+            game.clearWindow();
+        }
     }
 
     // -------------------------------------------------------------- action helpers
 
     private static JsonObject actionPacket(LocalMatch game, String action) {
         return SalasasaProtocol.action("riichi", game.id, action, 0, 0, null, null, game.tick, null);
+    }
+
+    @Test
+    void kokushiCanRobAnOpaqueAnkanWithoutReceivingItsRawTile() {
+        var game = create(true, Map.of(), 1);
+        game.clearWindow();
+        game.detail.addProperty("kokushi_ankan_ron", true);
+        var owner = game.seats.get(0);
+        var claimant = game.seats.get(1);
+        int tile = findFaceWithAllCopiesInPool(game, 41, 47);
+        var orphans = List.of(11, 19, 21, 29, 31, 39, 41, 42, 43, 44, 45, 46, 47).stream()
+                .filter(face -> face != tile).map(WashizuMatchIntegrationTest::any)
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        orphans.add(any(11));
+        arrangeHands(game, Map.of(owner, List.of(op(tile), tr(tile), tr(tile), tr(tile)), claimant, orphans), 0);
+        java.util.Collections.swap(owner.hand, 0, owner.hand.size() - 1);
+        game.turn = 0;
+        game.handWindow();
+        events.clear();
+        sendAction(game, owner, "angang", tile);
+        assertTrue(LocalMatch.choices(game.asks.get(claimant)).contains("hu_first"));
+        var offer = events.stream().filter(e -> claimant.id.toString().equals(str(e, "player", "")))
+                .map(e -> e.getAsJsonObject("packet")).filter(e -> e.has("ask_other_action_info"))
+                .findFirst().orElseThrow().getAsJsonObject("ask_other_action_info");
+        assertEquals(0, num(offer, "cut_tile", -1));
+        sendAction(game, claimant, "hu_first", 0);
+        if (game.phase == LocalMatch.Phase.CLAIM) passClaims(game);
+        var win = resultWithClass(events, "hu_first");
+        assertNotNull(win);
+        assertEquals(0, num(win, "hepai_tile", -1));
+        assertEquals(0, ints(win.getAsJsonArray("hepai_player_hand")).getLast());
     }
 
     private static void sendAction(LocalMatch game, TablePlayer player, String action, int target) {
@@ -561,7 +690,7 @@ class WashizuMatchIntegrationTest {
     }
 
     @Test
-    void chiAndPonThroughRealClaimsPreserveFlagsAndHideOpaqueHands() {
+    void chiAndPonThroughRealClaimsPreserveFlagsAndHideOpaqueHands() throws ReflectiveOperationException {
         // Chi from the left seat.
         var chi = create(true, Map.of(), 1);
         chi.clearWindow();
@@ -573,6 +702,9 @@ class WashizuMatchIntegrationTest {
         arrangeHands(chi, wants, 0);
         chi.turn = 0;
         chi.handWindow();
+        var chiViewer = chi.seats.get(3);
+        var beforeChi = chi.snapshot(chiViewer);
+        events.clear();
         int discardedRaw = discarder.hand.get(0);
         cutAt(chi, discarder, 0);
         assertEquals(LocalMatch.Phase.CLAIM, chi.phase);
@@ -594,6 +726,7 @@ class WashizuMatchIntegrationTest {
         assertTrue(discarder.oldRiver.contains(discardedRaw));
         assertInvariants(chi, true);
         assertPrivacy(chi);
+        assertSeatedClient(beforeChi, chiViewer, chi);
         chi.clearWindow();
 
         // Pon keeps mixed physical copies from both hands.
@@ -607,6 +740,9 @@ class WashizuMatchIntegrationTest {
         arrangeHands(pon, ponWants, 0);
         pon.turn = 0;
         pon.handWindow();
+        var ponViewer = pon.seats.get(3);
+        var beforePon = pon.snapshot(ponViewer);
+        events.clear();
         int ponDiscard = source.hand.get(0);
         cutAt(pon, source, 0);
         assertTrue(pon.asks.containsKey(ponCaller), "pon prompt missing");
@@ -622,11 +758,13 @@ class WashizuMatchIntegrationTest {
         assertTrue(ponTiles.stream().anyMatch(t -> !WashizuTiles.isTransparent(t)));
         assertInvariants(pon, true);
         assertPrivacy(pon);
+        assertSeatedClient(beforePon, ponViewer, pon);
         pon.clearWindow();
     }
 
     @Test
-    void mingGangAnGangAndAddedKongThroughRealActionsKeepFlagsAndMaskConcealedKong() {
+    void mingGangAnGangAndAddedKongThroughRealActionsKeepFlagsAndMaskConcealedKong()
+            throws ReflectiveOperationException {
         // Daiminkan claim, replacement draw and dora flip.
         var ming = create(true, Map.of(), 1);
         ming.clearWindow();
@@ -639,6 +777,9 @@ class WashizuMatchIntegrationTest {
         arrangeHands(ming, wants, 0);
         ming.turn = 0;
         ming.handWindow();
+        var mingViewer = ming.seats.get(3);
+        var beforeMing = ming.snapshot(mingViewer);
+        events.clear();
         cutAt(ming, source, 0);
         assertTrue(ming.asks.containsKey(caller), "gang prompt missing");
         for (var p : List.copyOf(ming.asks.keySet()))
@@ -654,22 +795,26 @@ class WashizuMatchIntegrationTest {
         assertEquals(1, ming.wall.replacements());
         assertInvariants(ming, true);
         assertPrivacy(ming);
+        assertSeatedClient(beforeMing, mingViewer, ming);
         ming.clearWindow();
 
-        // Ankan: the opaque outer face-down tile must stay out of opponent and bystander snapshots.
+        // Ankan: even an opaque middle tile stays hidden, while a transparent draw is consumed.
         var ankan = create(true, Map.of(), 1);
         ankan.clearWindow();
         int ankanFace = findFaceWithAllCopiesInPool(ankan);
         var owner = ankan.seats.get(0);
         arrangeHands(
                 ankan,
-                Map.of(owner, List.of(op(ankanFace), tr(ankanFace), tr(ankanFace), tr(ankanFace))),
+                Map.of(owner, List.of(tr(ankanFace), op(ankanFace), tr(ankanFace), tr(ankanFace))),
                 0);
+        java.util.Collections.swap(owner.hand, 3, owner.hand.size() - 1);
         ankan.turn = 0;
         ankan.handWindow();
         var ask = ankan.asks.get(owner);
         assertNotNull(ask);
         assertTrue(LocalMatch.choices(ask).contains("angang"));
+        var ankanViewer = ankan.seats.get(2);
+        var beforeAnkan = ankan.snapshot(ankanViewer);
         events.clear();
         sendAction(ankan, owner, "angang", ankanFace);
         assertEquals(1, owner.melds.size());
@@ -677,8 +822,8 @@ class WashizuMatchIntegrationTest {
         assertEquals(8, ankanMask.size());
         assertEquals(List.of(2, 0, 0, 2),
                 List.of(ankanMask.get(0), ankanMask.get(2), ankanMask.get(4), ankanMask.get(6)));
-        assertFalse(WashizuTiles.isTransparent(ankanMask.get(1)),
-                "first hand copy was opaque: " + ankanMask);
+        assertFalse(WashizuTiles.isTransparent(ankanMask.get(3)),
+                "middle hand copy was opaque: " + ankanMask);
         assertTrue(WashizuTiles.isTransparent(ankanMask.get(7)),
                 "fourth hand copy was transparent: " + ankanMask);
         assertInvariants(ankan, true);
@@ -691,7 +836,7 @@ class WashizuMatchIntegrationTest {
             var info = ankan.snapshot(ankan.seats.get(viewer)).getAsJsonObject("game_info");
             var opponentMask = ints(info.getAsJsonArray("players_info").get(0).getAsJsonObject()
                     .getAsJsonArray("combination_mask").get(0).getAsJsonArray());
-            assertEquals(0, opponentMask.get(1), "opaque hidden ankan face leaked to viewer " + viewer);
+            assertEquals(washizuMask(ankanMask), opponentMask, "masked ankan for viewer " + viewer);
             assertEquals(2, opponentMask.get(0));
             assertEquals(2, opponentMask.get(6));
             assertEquals(ankanMask.get(7), opponentMask.get(7),
@@ -699,7 +844,7 @@ class WashizuMatchIntegrationTest {
         }
         var pubMask = ints(ankan.publicSnapshot().getAsJsonArray("players_info").get(0).getAsJsonObject()
                 .getAsJsonArray("combination_mask").get(0).getAsJsonArray());
-        assertEquals(0, pubMask.get(1), "opaque hidden ankan face leaked to bystanders");
+        assertEquals(washizuMask(ankanMask), pubMask, "masked ankan for bystanders");
         assertEquals(ankanMask.get(7), pubMask.get(7));
         boolean sawMaskedActivity = false;
         for (var event : events) {
@@ -712,13 +857,16 @@ class WashizuMatchIntegrationTest {
             if (mask.size() != 8) continue;
             if (event.get("player").getAsString().equals(owner.id.toString())) {
                 assertEquals(ankanMask, mask, "actor activity keeps full mask");
+                assertEquals("G" + ankanFace, action.get("combination_target").getAsString());
             } else {
-                assertEquals(0, mask.get(1), "activity leaked opaque ankan face");
-                assertEquals(ankanMask.get(7), mask.get(7));
+                assertEquals(washizuMask(ankanMask), mask, "masked ankan activity");
+                assertFalse(action.has("combination_target"));
+                assertFalse(action.has("local_hand_tiles"));
                 sawMaskedActivity = true;
             }
         }
         assertTrue(sawMaskedActivity, "no opponent angang activity observed");
+        assertSeatedClient(beforeAnkan, ankanViewer, ankan);
         ankan.clearWindow();
 
         // Added kong upgrades a real pung and keeps every raw copy.
@@ -748,11 +896,15 @@ class WashizuMatchIntegrationTest {
         kakan.clearWindow();
         arrangeHands(kakan, Map.of(upgrade, List.of(any(31))),
                 Map.of(upgrade, 11, kakan.seats.get(2), 13), 1);
+        java.util.Collections.swap(upgrade.hand, 0, upgrade.hand.size() - 1);
         kakan.turn = 1;
         kakan.handWindow();
         var kakanAsk = kakan.asks.get(upgrade);
         assertNotNull(kakanAsk);
         assertTrue(LocalMatch.choices(kakanAsk).contains("jiagang"), kakanAsk.toString());
+        var kakanViewer = kakan.seats.get(3);
+        var beforeKakan = kakan.snapshot(kakanViewer);
+        events.clear();
         sendAction(kakan, upgrade, "jiagang", 31);
         for (var p : List.copyOf(kakan.asks.keySet())) {
             if (p == upgrade) continue;
@@ -773,6 +925,7 @@ class WashizuMatchIntegrationTest {
         assertEquals(1, kakan.wall.replacements());
         assertInvariants(kakan, true);
         assertPrivacy(kakan);
+        assertSeatedClient(beforeKakan, kakanViewer, kakan);
         kakan.clearWindow();
     }
 
@@ -892,10 +1045,8 @@ class WashizuMatchIntegrationTest {
         int opponent = (viewer + 1) % 4;
         var opponentHand = ints(info.getAsJsonArray("players_info").get(opponent).getAsJsonObject()
                 .getAsJsonArray("hand_tiles"));
-        for (int i = 0; i < opponentHand.size(); i++) {
-            int raw = game.seats.get(opponent).hand.get(i);
-            assertEquals(WashizuTiles.isTransparent(raw) ? raw : 0, opponentHand.get(i));
-        }
+        var other = game.seats.get(opponent);
+        assertEquals(expectedPublicHand(other.hand, other.drawn), opponentHand);
 
         drive(game, playerId(0), true, () -> false);
         assertEquals(LocalMatch.Phase.FINISHED, game.phase);
@@ -973,7 +1124,7 @@ class WashizuMatchIntegrationTest {
 
     @Test
     void nagashiManganAndFourWindsExhaustiveDrawsFinishCleanly() {
-        // Nagashi mangan plus tenpai hand reveal with raw flags.
+        // Nagashi mangan plus a tenpai reveal that preserves the opaque placeholders.
         var nagashi = create(true, Map.of(), 1);
         nagashi.clearWindow();
         var winner = nagashi.seats.get(0);
@@ -1024,7 +1175,8 @@ class WashizuMatchIntegrationTest {
         assertEquals(List.of(0), ints(drawResult.getAsJsonArray("nagashi_mangan_winners")));
         assertTrue(drawResult.getAsJsonObject("tenpai_hands").has("1"));
         var revealed = ints(drawResult.getAsJsonObject("tenpai_hands").getAsJsonArray("1"));
-        assertEquals(tenpai.hand, revealed, "tenpai hand reveals its transparency flags");
+        assertEquals(expectedPublicHand(tenpai.hand, false), revealed);
+        assertFalse(drawResult.getAsJsonObject("tenpai_tiles").has("1"));
         var change = drawResult.getAsJsonObject("score_changes");
         assertEquals(12000, change.get("" + winner.original).getAsInt());
         for (var p : nagashi.seats)
@@ -1033,10 +1185,7 @@ class WashizuMatchIntegrationTest {
         assertPrivacy(nagashi);
         var pub = nagashi.publicSnapshot().getAsJsonArray("players_info").get(1).getAsJsonObject()
                 .getAsJsonArray("hand_tiles");
-        for (int i = 0; i < tenpai.hand.size(); i++) {
-            int raw = tenpai.hand.get(i);
-            assertEquals(WashizuTiles.isTransparent(raw) ? raw : 0, pub.get(i).getAsInt());
-        }
+        assertEquals(expectedPublicHand(tenpai.hand, tenpai.drawn), ints(pub));
 
         // Four-winds abort through four real first discards of the same wind.
         var winds = create(true, Map.of(), 1);

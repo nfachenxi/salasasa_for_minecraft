@@ -14,7 +14,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.math.BigInteger;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -480,7 +479,11 @@ class WashizuLocalTest {
             var b = plain.settlements.getLast().getAsJsonObject("show_result_info");
             assertEquals(b.get("hu_fan"), a.get("hu_fan"));
             assertEquals(b.get("hu_score"), a.get("hu_score"));
-            assertEquals(b.get("score_changes"), a.get("score_changes"));
+            // Each match may roll a different first dealer, so compare deltas by table position.
+            for (int seat = 0; seat < 4; seat++) {
+                assertEquals(b.getAsJsonObject("score_changes").get("" + plain.seats.get(seat).original),
+                        a.getAsJsonObject("score_changes").get("" + washizu.seats.get(seat).original));
+            }
             assertEquals(tr(38), a.get("hepai_tile").getAsInt());
             assertEquals(38, b.get("hepai_tile").getAsInt());
             var handA = a.getAsJsonArray("hepai_player_hand");
@@ -513,10 +516,11 @@ class WashizuLocalTest {
     }
 
     @Test
-    void snapshotsFilterOpaqueTilesPerIndexWhileRevealRestoresThem() throws Exception {
+    void snapshotsGroupOpaqueTilesAndKeepCompetitiveHandsMasked() {
         var g = dealt("riichi_washizu", new JsonObject());
         List<Integer> base = List.of(11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24);
         for (int i = 0; i < 4; i++) setMixedHand(g.seats.get(i), base, i == 0, i);
+        g.seats.get(2).bot = 0;
         // Ensure every seat has both transparent and opaque tiles.
         for (var p : g.seats)
             assertTrue(p.hand.stream().anyMatch(WashizuTiles::isTransparent));
@@ -534,16 +538,8 @@ class WashizuLocalTest {
                 assertNotNull(tiles, "viewer " + viewer + " seat " + seat);
                 assertEquals(hand.size(), tiles.size());
                 assertEquals(hand.size(), row.get("hand_tiles_count").getAsInt());
-                for (int j = 0; j < hand.size(); j++) {
-                    int raw = hand.get(j);
-                    if (seat == viewer) {
-                        assertEquals(raw, tiles.get(j).getAsInt(), "own tile " + j);
-                    } else if (WashizuTiles.isTransparent(raw)) {
-                        assertEquals(raw, tiles.get(j).getAsInt(), "transparent seat " + seat + " tile " + j);
-                    } else {
-                        assertEquals(0, tiles.get(j).getAsInt(), "opaque seat " + seat + " tile " + j);
-                    }
-                }
+                assertEquals(seat == viewer ? hand : WashizuMatchIntegrationTest.expectedPublicHand(
+                        hand, g.seats.get(seat).drawn), Wire.ints(tiles));
                 if (seat == viewer) assertTrue(row.has("local_hand_layout"));
                 else assertFalse(row.has("local_hand_layout"));
             }
@@ -555,30 +551,18 @@ class WashizuLocalTest {
             var hand = g.seats.get(seat).hand;
             var tiles = row.getAsJsonArray("hand_tiles");
             assertEquals(hand.size(), tiles.size());
-            for (int j = 0; j < hand.size(); j++) {
-                int raw = hand.get(j);
-                assertEquals(WashizuTiles.isTransparent(raw) ? raw : 0, tiles.get(j).getAsInt());
-            }
+            assertEquals(WashizuMatchIntegrationTest.expectedPublicHand(hand, g.seats.get(seat).drawn), Wire.ints(tiles));
             assertFalse(row.has("local_hand_layout"));
             assertFalse(row.has("hand_revealed"));
         }
 
-        // Deliberate reveal shows the whole hand, then the timeout restores per-index masking.
         var owner = g.seats.get(1);
         g.revealHand(owner.id);
         var revealed = g.publicSnapshot().getAsJsonArray("players_info").get(1).getAsJsonObject();
-        assertTrue(revealed.get("hand_revealed").getAsBoolean());
-        for (int j = 0; j < owner.hand.size(); j++)
-            assertEquals((int) owner.hand.get(j), revealed.getAsJsonArray("hand_tiles").get(j).getAsInt());
-        loop.advance(loop.now + TimeUnit.SECONDS.toNanos(16));
-        var restored = g.publicSnapshot().getAsJsonArray("players_info").get(1).getAsJsonObject();
-        assertFalse(restored.has("hand_revealed"));
-        for (int j = 0; j < owner.hand.size(); j++) {
-            int raw = owner.hand.get(j);
-            assertEquals(WashizuTiles.isTransparent(raw) ? raw : 0,
-                    restored.getAsJsonArray("hand_tiles").get(j).getAsInt());
-        }
-        // Settlement/restored boundary snapshots use the same per-index masking.
+        assertFalse(revealed.has("hand_revealed"));
+        assertEquals(WashizuMatchIntegrationTest.expectedPublicHand(owner.hand, owner.drawn),
+                Wire.ints(revealed.getAsJsonArray("hand_tiles")));
+        // Settlement/restored boundary snapshots use the same grouped masking.
         g.wall = null;
         g.phase = LocalMatch.Phase.READY;
         var finalInfo = g.snapshot(g.seats.get(0)).getAsJsonObject("game_info");
@@ -587,16 +571,13 @@ class WashizuLocalTest {
             var tiles = finalRows.get(seat).getAsJsonObject().getAsJsonArray("hand_tiles");
             var hand = g.seats.get(seat).hand;
             assertEquals(hand.size(), tiles.size());
-            for (int j = 0; j < hand.size(); j++) {
-                int raw = hand.get(j);
-                assertEquals(WashizuTiles.isTransparent(raw) ? raw : 0, tiles.get(j).getAsInt());
-            }
+            assertEquals(WashizuMatchIntegrationTest.expectedPublicHand(hand, g.seats.get(seat).drawn), Wire.ints(tiles));
             assertFalse(finalRows.get(seat).getAsJsonObject().has("local_hand_layout"));
         }
     }
 
     @Test
-    void exhaustiveDrawRevealsTenpaiWithFlagsButStillMasksBystanders() {
+    void exhaustiveDrawKeepsOpaqueTenpaiTilesMasked() {
         var g = dealt("riichi_washizu", new JsonObject());
         for (var p : g.seats) {
             p.hand.clear();
@@ -617,19 +598,12 @@ class WashizuLocalTest {
         assertTrue(hands.has("1"));
         var shown = hands.getAsJsonArray("1");
         assertEquals(13, shown.size());
-        for (int i = 0; i < shown.size(); i++) {
-            assertEquals(tenpai.hand.get(i), shown.get(i).getAsInt());
-            assertTrue(i % 4 == 0 ? !WashizuTiles.isTransparent(shown.get(i).getAsInt())
-                    : WashizuTiles.isTransparent(shown.get(i).getAsInt()));
-        }
-        assertTrue(withTenpai.getAsJsonObject("tenpai_tiles").has("1"));
+        assertEquals(WashizuMatchIntegrationTest.expectedPublicHand(tenpai.hand, false), Wire.ints(shown));
+        assertFalse(withTenpai.getAsJsonObject("tenpai_tiles").has("1"));
         // The public bystander packet still masks the opaque tiles of the revealed tenpai hand.
         var pubRow = g.publicSnapshot().getAsJsonArray("players_info").get(1).getAsJsonObject();
         var pubHand = pubRow.getAsJsonArray("hand_tiles");
-        for (int i = 0; i < tenpai.hand.size(); i++) {
-            int raw = tenpai.hand.get(i);
-            assertEquals(WashizuTiles.isTransparent(raw) ? raw : 0, pubHand.get(i).getAsInt());
-        }
+        assertEquals(WashizuMatchIntegrationTest.expectedPublicHand(tenpai.hand, tenpai.drawn), Wire.ints(pubHand));
     }
 
     @Test
@@ -672,10 +646,8 @@ class WashizuLocalTest {
             var tiles = info.getAsJsonArray("players_info").get(seat).getAsJsonObject().getAsJsonArray("hand_tiles");
             var hand = restoredHands.get(seat);
             assertEquals(hand.size(), tiles.size());
-            for (int j = 0; j < hand.size(); j++) {
-                int raw = hand.get(j);
-                assertEquals(seat == 0 || WashizuTiles.isTransparent(raw) ? raw : 0, tiles.get(j).getAsInt());
-            }
+            assertEquals(seat == 0 ? hand : WashizuMatchIntegrationTest.expectedPublicHand(
+                    hand, restored.seats.get(seat).drawn), Wire.ints(tiles));
         }
         packets.clear();
         restored.connection(viewer.id, false);
@@ -688,10 +660,8 @@ class WashizuLocalTest {
         for (int seat = 0; seat < 4; seat++) {
             var tiles = reconnect.getAsJsonArray("players_info").get(seat).getAsJsonObject().getAsJsonArray("hand_tiles");
             var hand = restoredHands.get(seat);
-            for (int j = 0; j < hand.size(); j++) {
-                int raw = hand.get(j);
-                assertEquals(seat == 0 || WashizuTiles.isTransparent(raw) ? raw : 0, tiles.get(j).getAsInt());
-            }
+            assertEquals(seat == 0 ? hand : WashizuMatchIntegrationTest.expectedPublicHand(
+                    hand, restored.seats.get(seat).drawn), Wire.ints(tiles));
         }
     }
 
