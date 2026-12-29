@@ -54,6 +54,7 @@ class WashizuLocalizationTest {
                     "salasasa.washizu.cc",
                     "salasasa.washizu.blood",
                     "salasasa.washizu.critical",
+                    "salasasa.washizu.critical_hint",
                     "salasasa.washizu.blood_meter",
                     "salasasa.washizu.result_blood",
                     "salasasa.washizu.blood_limit_reached")) {

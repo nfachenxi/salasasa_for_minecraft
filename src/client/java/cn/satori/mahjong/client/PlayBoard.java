@@ -78,6 +78,7 @@ final class PlayBoard {
     private RoundResultPanel roundResult;
     private final WashizuBloodHud bloodHud = new WashizuBloodHud();
     private net.minecraft.client.resources.sounds.SimpleSoundInstance bloodAlert;
+    private net.minecraft.client.resources.sounds.SimpleSoundInstance bloodCritical;
     private String standingsReason = "";
     private SichuanSettlementLedger sichuanLedger;
     private final ArrayDeque<JsonObject> sichuanResults = new ArrayDeque<>();
@@ -1214,15 +1215,27 @@ final class PlayBoard {
     void stopYakuAnnouncement() {
         calls.clearSettlement();
         bloodHud.takeAlert();
+        bloodHud.takeCriticalCue();
         stopBloodAlert();
     }
 
     boolean showsWashizuBlood() { return bloodHud.enabled(); }
 
+    boolean washizuCriticalView() { return bloodHud.criticalView(active, ended, pausedAt != 0); }
+
+    int[] washizuBloodBags() { return bloodHud.bloodBags(); }
+
+    int washizuBloodLimit() { return bloodHud.bloodLimit(); }
+
     private void stopBloodAlert() {
-        if (bloodAlert == null) return;
-        client.mc.getSoundManager().stop(bloodAlert);
-        bloodAlert = null;
+        if (bloodAlert != null) {
+            client.mc.getSoundManager().stop(bloodAlert);
+            bloodAlert = null;
+        }
+        if (bloodCritical != null) {
+            client.mc.getSoundManager().stop(bloodCritical);
+            bloodCritical = null;
+        }
     }
 
     boolean hasRiichiResult() {
@@ -1463,6 +1476,11 @@ final class PlayBoard {
 
         if (!id.equals(text(j, "gamestate_id"))) stickers.clear();
         clearRound();
+        washizu = bool(j, "washizu_layouts") || text(j, "sub_rule").equals("riichi/washizu");
+        washizuDeskProjection =
+                washizu && (!j.has("washizu_desk_projection") || bool(j, "washizu_desk_projection"));
+        washizuHoleWall = washizu;
+        washizuDefaultManual = washizu && (!j.has("auto_sort_default") || !bool(j, "auto_sort_default"));
         active = true;
         String incomingId = text(j, "gamestate_id");
         if (!incomingId.equals(id)) unlimitedRevision = -1;
@@ -2885,6 +2903,7 @@ final class PlayBoard {
             } : !roundResult.isDraw() && !roundResult.isStaged() && !ended && !hasReady ? () -> {
                 calls.resetSettlement();
                 bloodHud.takeAlert();
+                bloodHud.takeCriticalCue();
                 stopBloodAlert();
                 roundResult = null;
                 client.update();
@@ -3143,18 +3162,31 @@ final class PlayBoard {
         scene.setAnimationSpeed(PlayPreferences.animationSpeed());
         if (pausedAt != 0 || roundResult != null && roundResult.hidden) {
             bloodHud.takeAlert();
+            bloodHud.takeCriticalCue();
             stopBloodAlert();
-        } else if (bloodHud.takeAlert()) {
-            stopBloodAlert();
-            bloodAlert = net.minecraft.client.resources.sounds.SimpleSoundInstance.forLocalAmbience(
-                    net.minecraft.sounds.SoundEvents.WARDEN_HEARTBEAT, 0.9f, 0.35f);
-            client.mc.getSoundManager().play(bloodAlert);
+        } else {
+            if (bloodHud.takeAlert()) {
+                stopBloodAlert();
+                bloodAlert = net.minecraft.client.resources.sounds.SimpleSoundInstance.forLocalAmbience(
+                        net.minecraft.sounds.SoundEvents.WARDEN_HEARTBEAT, 0.9f, 0.35f);
+                client.mc.getSoundManager().play(bloodAlert);
+            }
+            if (bloodHud.takeCriticalCue()) {
+                if (bloodCritical != null) client.mc.getSoundManager().stop(bloodCritical);
+                bloodCritical = net.minecraft.client.resources.sounds.SimpleSoundInstance.forLocalAmbience(
+                        net.minecraft.sounds.SoundEvents.WARDEN_HURT, 0.7f, 0.45f);
+                client.mc.getSoundManager().play(bloodCritical);
+            }
         }
         calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
                 this::voiceCharacter, roundResult != null && roundResult.isVoiceReady() && !roundResult.hidden);
     }
 
     void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
+        render(g, font, width, height, mouseX, mouseY, 0);
+    }
+
+    void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY, int rightOverlayWidth) {
         if (!active) return;
         syncTenhouHighlights();
         if (sichuanLedger != null && sichuanLedger.tick()) client.update();
@@ -3165,8 +3197,11 @@ final class PlayBoard {
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
         long now = scene.now();
-        if (!ended && pausedAt == 0 && (roundResult == null || !roundResult.hidden))
+        if (!ended && pausedAt == 0 && (roundResult == null || !roundResult.hidden)) {
+            if (washizuCriticalView())
+                bloodHud.renderCriticalFilter(g, width, height);
             bloodHud.renderPulse(g, width, height, now);
+        }
         var visibleCenter = scene.center(now);
         TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);
@@ -3194,7 +3229,8 @@ final class PlayBoard {
         renderOpeningDice(g, font, width, height);
         if (bloodHud.enabled() && pausedAt == 0 && !openingDiceHud(now).visible()) {
             var right = scoreSlot((viewer + 1) % playerCount, width, height);
-            int edge = right.y() < WashizuBloodHud.TOP + WashizuBloodHud.height(font) ? right.x() - 4 : width - 8;
+            int edge = WashizuBloodHud.rightEdge(width, WashizuBloodHud.height(font, true), right,
+                    rightOverlayWidth);
             bloodHud.render(g, font, edge);
         }
         // Show active prompt for Sichuan phase, Riichi discard selection, or Tenhou claim guidance

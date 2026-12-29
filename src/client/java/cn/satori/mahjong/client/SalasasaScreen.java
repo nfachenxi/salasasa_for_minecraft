@@ -1055,7 +1055,9 @@ final class SalasasaScreen extends CompatScreen {
                 return;
             }
             c.board.hover(mx, my, width, height);
-            c.board.render(g, font, width, height, mx, my);
+            int rightOverlay = settingsOpen ? 276
+                    : c.tools.mayVote() && (voteOpen || c.tools.isVoteActive()) ? 196 : 0;
+            c.board.render(g, font, width, height, mx, my, rightOverlay);
             if (c.board.hasBlockingResultOverlay()) {
                 c.board.renderTopOverlay(g, font, width, height);
                 super.render(g, mx, my, t);

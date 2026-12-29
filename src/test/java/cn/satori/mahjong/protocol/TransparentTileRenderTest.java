@@ -189,7 +189,10 @@ class TransparentTileRenderTest {
         var inner = RenderCompat.tileGlassInner(texture);
         var shell = RenderCompat.tileGlassShell(texture);
         assertNotSame(inner, shell);
-        //? if >=1.21.9 {
+        //? if >=26.3 {
+        /*assertTrue(inner.pipeline().getColorTargetStates().stream().anyMatch(s -> s.blendFunction().isPresent()));
+        assertTrue(shell.pipeline().getColorTargetStates().stream().anyMatch(s -> s.blendFunction().isPresent()));
+        *///?} else if >=1.21.9 {
         /*assertTrue(inner.pipeline().getBlendFunction().isPresent());
         assertTrue(shell.pipeline().getBlendFunction().isPresent());
         *///?} else {

@@ -1156,6 +1156,7 @@
   "salasasa.washizu.cc": "%s cc",
   "salasasa.washizu.blood": "Blood drawn",
   "salasasa.washizu.critical": "Critical blood loss",
+  "salasasa.washizu.critical_hint": "Critical vision · stop the bleeding",
   "salasasa.washizu.blood_meter": "%s/%s cc",
   "salasasa.washizu.result_blood": "%s / %s cc",
   "salasasa.washizu.blood_limit_reached": "Blood limit reached. Match ended.",

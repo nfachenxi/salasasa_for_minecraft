@@ -684,10 +684,18 @@ final class RoundResultPanel {
             var tiles = waits.getOrDefault(s.seat, List.of());
             var blood = bloodLosses.get(s.seat);
             if (showDelta && blood != null) {
+                if (blood.critical()) {
+                    int border = 0xffd84a5c;
+                    g.fill(cx - 1, cy - 1, cx + cardW + 1, cy, border);
+                    g.fill(cx - 1, cy + cardH, cx + cardW + 1, cy + cardH + 1, border);
+                    g.fill(cx - 1, cy, cx, cy + cardH, border);
+                    g.fill(cx + cardW, cy, cx + cardW + 1, cy + cardH, border);
+                }
                 int bloodY = cy + (waits.isEmpty() ? 23 : 37);
                 int bloodColor = blood.delta() > 0 ? 0xffffa5b2 : blood.delta() < 0 ? 0xff9de0cb : 0xffc9aab1;
-                String bloodText = font.plainSubstrByWidth(blood.text(), cardW - 8);
-                g.drawString(font, bloodText, cx + 4, bloodY, bloodColor, false);
+                WashizuBloodHud.drawBagIcon(g, cx + 3, bloodY - 1, 7, 11, blood.fraction(), blood.critical());
+                String bloodText = font.plainSubstrByWidth(blood.text(), cardW - 18);
+                g.drawString(font, bloodText, cx + 13, bloodY, bloodColor, false);
             }
             if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }

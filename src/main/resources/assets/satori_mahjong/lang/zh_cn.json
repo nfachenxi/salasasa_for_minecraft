@@ -1156,6 +1156,7 @@
   "salasasa.washizu.cc": "%s cc",
   "salasasa.washizu.blood": "采血量",
   "salasasa.washizu.critical": "失血危急",
+  "salasasa.washizu.critical_hint": "视野灰化 · 立即止血",
   "salasasa.washizu.blood_meter": "%s/%s cc",
   "salasasa.washizu.result_blood": "%s / %s cc",
   "salasasa.washizu.blood_limit_reached": "达到抽血上限，对局结束",
