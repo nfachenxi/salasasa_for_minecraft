@@ -13,11 +13,9 @@ import java.util.concurrent.*;
 import java.util.function.Predicate;
 
 class LocalHostAccessTest {
-    static JsonObject until(BlockingQueue<JsonObject> queue, Predicate<JsonObject> test)
-            throws InterruptedException {
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    static JsonObject until(LocalHostInbox queue, Predicate<JsonObject> test) throws Exception {
         while (true) {
-            var item = queue.poll(Math.max(1, end - System.nanoTime()), TimeUnit.NANOSECONDS);
+            var item = queue.poll(10, TimeUnit.SECONDS);
             assertNotNull(item, "Expected event was not delivered");
             assertNotEquals("failed", str(item, "event", ""), item::toString);
             if (test.test(item)) return item;
@@ -35,8 +33,9 @@ class LocalHostAccessTest {
     void fourHumansCanPauseResumeAndResubmitOnlyValidActions() throws Exception {
         var players = new LinkedHashMap<UUID, String>();
         for (int i = 0; i < 4; i++) players.put(UUID.randomUUID(), "MC" + i);
-        var q = new LinkedBlockingQueue<JsonObject>();
-        try (var host = LocalRulesHost.open(q::add)) {
+        var clock = new LocalHostClock();
+        var q = new LocalHostInbox(clock);
+        try (var host = new LocalRulesHost(q::add, clock, () -> clock.now, true)) {
             host.start(
                     "beginner",
                     players,
@@ -155,8 +154,9 @@ class LocalHostAccessTest {
 
     @Test
     void waitingPreviewRunsInClientJvmForEveryRule() throws Exception {
-        var q = new LinkedBlockingQueue<JsonObject>();
-        try (var host = LocalRulesHost.openHints(q::add)) {
+        var clock = new LocalHostClock();
+        var q = new LocalHostInbox(clock);
+        try (var host = new LocalRulesHost(q::add, clock, () -> clock.now, true)) {
             for (String rule : List.of("GB", "riichi", "sichuan")) {
                 host.hints(
                         obj(

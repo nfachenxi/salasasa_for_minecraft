@@ -43,7 +43,8 @@ class LocalMatchIntegrationTest {
                 "wuhan"
             })
     void mixedSeatsFinishWithoutExternalServices(String preset) throws Exception {
-        var inbox = new LinkedBlockingQueue<JsonObject>();
+        var clock = new LocalHostClock();
+        var inbox = new LocalHostInbox(clock);
         var players = new LinkedHashMap<UUID, String>();
         int seatCount = RuleCatalog.seatCountForPreset(preset);
         for (int i = 0; i < seatCount; i++) players.put(UUID.randomUUID(), "MC" + i);
@@ -68,7 +69,7 @@ class LocalMatchIntegrationTest {
         boolean ended = false, sawWorldView = false, sawNuki = false, sawTeamSettlement = false;
         Set<Integer> cuts = new HashSet<>();
         Set<Integer> rounds = new HashSet<>();
-        try (var host = LocalRulesHost.open(inbox::add)) {
+        try (var host = new LocalRulesHost(inbox::add, clock, () -> clock.now, true)) {
             var bots = new LinkedHashMap<UUID, Integer>();
             for (int i = 1; i < seatCount; i++) bots.put(ids.get(i), new int[]{0, 2, 3}[i - 1]);
             host.start(preset, players, bots, config);
@@ -215,7 +216,8 @@ class LocalMatchIntegrationTest {
 
     @Test
     void hongqueMixedSeatsFinishUsingOnlyTheLocalProtocol() throws Exception {
-        var inbox = new LinkedBlockingQueue<JsonObject>();
+        var clock = new LocalHostClock();
+        var inbox = new LocalHostInbox(clock);
         var players = new LinkedHashMap<UUID, String>();
         for (int i = 0; i < 4; i++) players.put(new UUID(0, i + 1), "MC" + i);
         var ids = new ArrayList<>(players.keySet());
@@ -223,7 +225,7 @@ class LocalMatchIntegrationTest {
         int latestRound = 0, totalDraws = 0;
         var hand = new ArrayList<String>();
         boolean ended = false, scored = false;
-        try (var host = LocalRulesHost.open(inbox::add)) {
+        try (var host = new LocalRulesHost(inbox::add, clock, () -> clock.now, true)) {
             host.start("hongque", players, Map.of(ids.get(1), 0, ids.get(2), 2, ids.get(3), 3),
                     obj("gameround", 1, "roundTimerValue", 0, "stepTimerValue", 0, "bot_speed", "instant",
                             "random_seed", "%064x".formatted(20261206)));

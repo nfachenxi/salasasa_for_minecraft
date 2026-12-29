@@ -7,8 +7,10 @@ import com.google.gson.JsonObject;
 import java.math.BigInteger;
 import java.util.*;
 import net.minecraft.nbt.CompoundTag;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("loader")
 class TableSaveDataTest {
     private TableSnapshot savedTable(String preset) {
         var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());

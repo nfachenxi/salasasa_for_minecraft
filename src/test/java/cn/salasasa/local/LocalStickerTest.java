@@ -15,9 +15,10 @@ class LocalStickerTest {
         for (int i=0;i<4;i++) names.put(new UUID(0,i+1), "Player"+i);
         var ids = List.copyOf(names.keySet());
         var watcher = new UUID(1,0);
-        try (var loop = new ScheduledThreadPoolExecutor(1)) {
+        try (var loop = new LocalTestClock()) {
             var game = new LocalMatch(loop, events::add, "beginner", names, Map.of(ids.get(3), 0),
-                    obj("round_timer",60,"step_timer",60,"use_flowers",false,"bot_speed","slow"));
+                    obj("round_timer",60,"step_timer",60,"use_flowers",false,"bot_speed","slow"),
+                    () -> loop.now);
             game.start();
             try {
                 var actor = game.human(ids.getFirst());

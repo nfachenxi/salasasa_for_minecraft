@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("loader")
 class VoiceQueueTest {
     private static final long MS = 1_000_000L;
     private static final ResourceLocation YAKU = VoiceCharacters.characterEvent("ichihime", "fan_rich");

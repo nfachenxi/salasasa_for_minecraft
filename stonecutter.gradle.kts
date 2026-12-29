@@ -13,14 +13,30 @@ stonecutter parameters {
 
 tasks.register<Sync>("collectJars") {
     group = "build"
-    description = "Build all Stonecutter targets and collect release JARs into build/release."
+    description = "Collect release JARs from all Stonecutter targets into build/release."
     val modVersion = providers.gradleProperty("mod_version").get()
     into(layout.buildDirectory.dir("release"))
     subprojects.forEach { sub ->
-        dependsOn("${sub.path}:build")
+        val jarTask = sub.provider {
+            val name = if (sub.tasks.findByName("remapJar") != null) "remapJar" else "jar"
+            "${sub.path}:$name"
+        }
+        dependsOn(jarTask)
         from(sub.layout.buildDirectory.dir("libs")) {
             include("salasasa_for_minecraft-${modVersion}+mc*.jar")
             exclude("*-sources.jar", "*-dev.jar")
         }
     }
+}
+
+val testAllTargets = tasks.register("testAllTargets") {
+    group = "verification"
+    description = "Run tests for every Stonecutter target."
+    dependsOn(subprojects.map { "${it.path}:test" })
+}
+
+tasks.register("verifyAll") {
+    group = "verification"
+    description = "Collect release JARs and run tests for every Stonecutter target."
+    dependsOn("collectJars", testAllTargets)
 }

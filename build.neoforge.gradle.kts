@@ -106,11 +106,18 @@ tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
 
+val testTmpDir = layout.buildDirectory.dir("tmp/test").get().asFile
+val benchmarkTestTarget = providers.gradleProperty("benchmarkTestTarget").getOrElse("1.21.1-fabric")
+val fullAllTargetsTest = providers.gradleProperty("fullAllTargetsTest").getOrElse("false").toBoolean()
+val runFullTests = fullAllTargetsTest || project.name == benchmarkTestTarget
 tasks.test {
-    useJUnitPlatform()
-    systemProperty("java.io.tmpdir", layout.buildDirectory.dir("tmp/test").get().asFile.absolutePath)
+    useJUnitPlatform {
+        if (!runFullTests) includeTags("loader")
+    }
+    maxParallelForks = 2
+    systemProperty("java.io.tmpdir", testTmpDir.absolutePath)
     doFirst {
-        layout.buildDirectory.dir("tmp/test").get().asFile.mkdirs()
+        testTmpDir.mkdirs()
     }
 }
 

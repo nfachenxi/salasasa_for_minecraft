@@ -56,9 +56,9 @@ class NanchangStandardTest {
         var players = new LinkedHashMap<UUID, String>();
         for (int i = 0; i < 4; i++) players.put(new UUID(0, i), "MC" + i);
         var packets = new java.util.ArrayList<JsonObject>();
-        try (var loop = new ScheduledThreadPoolExecutor(1)) {
+        try (var loop = new LocalTestClock()) {
             var match = new LocalMatch(loop, packets::add, "nanchang_standard", players, Map.of(),
-                    obj("random_seed", "12"), System::nanoTime);
+                    obj("random_seed", "12"), () -> loop.now);
             match.round = 15;
             var dealer = match.seats.getFirst();
             var next = match.seats.get(1);

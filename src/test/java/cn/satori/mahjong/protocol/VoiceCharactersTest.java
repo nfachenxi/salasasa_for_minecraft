@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.google.gson.JsonPrimitive;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("loader")
 class VoiceCharactersTest {
     @Test void callsUseTheSelectedCharacterAndFallBackWhenUnavailable() {
         for (String action : List.of("chi", "pon", "kan", "reach", "ron", "tsumo", "ryukyoku", "nuki")) {

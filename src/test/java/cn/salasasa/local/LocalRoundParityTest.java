@@ -12,12 +12,12 @@ import java.util.*;
 import java.util.concurrent.*;
 
 class LocalRoundParityTest {
-    private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
+    private final LocalTestClock clock = new LocalTestClock();
     private final List<JsonObject> events = new ArrayList<>();
 
     @AfterEach
     void release() {
-        executor.shutdownNow();
+        clock.shutdownNow();
     }
 
     LocalMatch table(String preset, JsonObject options) {
@@ -25,7 +25,7 @@ class LocalRoundParityTest {
         for (int i = 0; i < 4; i++) names.put(new UUID(0, i + 1), "P" + i);
         options.addProperty("random_seed", "%064x".formatted(20261202));
         options.addProperty("round_timer", 100);
-        var match = new LocalMatch(executor, events::add, preset, names, Map.of(), options);
+        var match = new LocalMatch(clock, events::add, preset, names, Map.of(), options, () -> clock.now);
         match.start();
         match.clearWindow();
         events.clear();
@@ -208,7 +208,7 @@ class LocalRoundParityTest {
         g.ask(answered,List.of("peng","pass"),obj("cut_tile",13));
         g.answered(answered,obj("action","pass"));
         long left=7_000L;
-        g.deadlines.put(owner,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(left));
+        g.deadlines.put(owner,clock.now+TimeUnit.MILLISECONDS.toNanos(left));
         g.action(owner.id,cn.salasasa.platform.SalasasaProtocol.vote(g.id,"pause"));
         for(var p:g.seats)if(p!=owner)g.action(p.id,cn.salasasa.platform.SalasasaProtocol.vote(g.id,"agree"));
         assertTrue(g.frozen());

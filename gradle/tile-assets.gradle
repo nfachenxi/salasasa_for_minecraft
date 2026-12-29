@@ -4,9 +4,11 @@ def repositoryRoot = new File(minecraftRoot, 'asset-sources')
 def textureRoot = new File(minecraftRoot, 'src/main/resources/assets/satori_mahjong/textures/tiles')
 def names = ['m', 'p', 's'].collectMany { suit -> (1..9).collect { "${it}${suit}" } } +
         (1..7).collect { "${it}z" } + ['0m', '0p', '0s', 'blank']
+def verifiedMarker = project.layout.buildDirectory.file('tmp/tile-assets-verified.ok').get().asFile
 def verifyTileTextures = tasks.register('verifyTileTextures') {
     group = 'verification'
     description = 'Verify online SVG provenance, texture hashes, dimensions and sampling metadata.'
+    outputs.file verifiedMarker
     inputs.dir textureRoot
     inputs.file new File(repositoryRoot, 'services/web/packages/mahjong-board-3d/src/engine/tile-appearance.ts')
     inputs.file new File(repositoryRoot, 'services/web/packages/mahjong-board-3d/src/engine/board-consts.ts')
@@ -21,7 +23,14 @@ def verifyTileTextures = tasks.register('verifyTileTextures') {
     inputs.files names.collect { new File(repositoryRoot, "services/web/packages/tile-kit/src/assets/${it}.svg") }
     doLast {
         def manifest = new groovy.json.JsonSlurper().parse(new File(textureRoot, 'manifest.json'))
-        def sha = { file -> java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
+        // Hash text assets with LF line endings so Windows checkout CRLF does not break provenance on committed LF files.
+        def sha = { file ->
+            def bytes = file.bytes
+            if (!file.name.toLowerCase().endsWith('.png')) {
+                bytes = new String(bytes, 'UTF-8').replace('\r\n', '\n').getBytes('UTF-8')
+            }
+            java.security.MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+        }
         def require = { condition ->
             if (!condition) throw new GradleException('Tile assets differ from asset-sources/. Run npm ci && npm run assets in tools/, review and commit the generated assets.')
         }
@@ -69,6 +78,8 @@ def verifyTileTextures = tasks.register('verifyTileTextures') {
                     .count { it == placeholderRed }
             require(matches < face.width)
         }
+        verifiedMarker.parentFile.mkdirs()
+        verifiedMarker.text = 'ok\n'
     }
 }
 tasks.matching { it.name in ['processResources', 'processSmokeResources'] }.configureEach {

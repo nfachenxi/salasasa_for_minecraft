@@ -71,7 +71,7 @@ final class ClaimDelivery {
 
     void flush() {
         generation++;
-        long now = System.nanoTime();
+        long now = game.now();
         for (var entry : hidden.entrySet()) {
             for (var item : entry.getValue()) queue(item);
             unveiled.put(entry.getKey(), Math.max(now, fifo.getOrDefault(entry.getKey(), 0L)));
@@ -86,7 +86,7 @@ final class ClaimDelivery {
 
     private void queue(Message item) {
         JsonObject action = item.data.getAsJsonObject("do_action_info");
-        long now = System.nanoTime(), next = Math.max(now, fifo.getOrDefault(item.view, 0L));
+        long now = game.now(), next = Math.max(now, fifo.getOrDefault(item.view, 0L));
         boolean meld =
                 action != null
                         && action.getAsJsonArray("action_list").asList().stream()
@@ -115,6 +115,6 @@ final class ClaimDelivery {
     long drainDelay() {
         return Math.max(
                 0,
-                Collections.max(fifo.isEmpty() ? List.of(0L) : fifo.values()) - System.nanoTime());
+                Collections.max(fifo.isEmpty() ? List.of(0L) : fifo.values()) - game.now());
     }
 }

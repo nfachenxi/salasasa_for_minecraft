@@ -14,7 +14,7 @@ import java.util.*;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 
 class RiichiTableFlowTest {
-    private final ScheduledThreadPoolExecutor loop = new ScheduledThreadPoolExecutor(1);
+    private final LocalTestClock loop = new LocalTestClock();
     private final List<JsonObject> packets = new ArrayList<>();
 
     @AfterEach
@@ -27,7 +27,7 @@ class RiichiTableFlowTest {
         for (int i = 0; i < RuleCatalog.seatCountForPreset(preset); i++)
             people.put(new UUID(0, i + 1), "player" + i);
         options.addProperty("random_seed", "5c".repeat(32));
-        LocalMatch g = new LocalMatch(loop, packets::add, preset, people, Map.of(), options);
+        LocalMatch g = new LocalMatch(loop, packets::add, preset, people, Map.of(), options, () -> loop.now);
         g.start();
         g.clearWindow();
         for (TablePlayer p : g.seats) {
