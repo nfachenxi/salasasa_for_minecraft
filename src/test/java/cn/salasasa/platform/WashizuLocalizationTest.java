@@ -24,10 +24,27 @@ class WashizuLocalizationTest {
         var ja = locale("ja_jp");
         assertEquals(zh.keySet(), en.keySet());
         assertEquals(zh.keySet(), ja.keySet());
-        String key = "salasasa.rule.washizu_red_opaque";
-        assertEquals("赤五固定为实体牌", zh.get(key).getAsString());
-        assertEquals("Red fives are the opaque tile", en.get(key).getAsString());
-        assertEquals("赤五を実体牌に固定", ja.get(key).getAsString());
+        String valueKey = "salasasa.rule.washizu_red_opaque";
+        assertEquals("赤五固定为实体牌", zh.get(valueKey).getAsString());
+        assertEquals("Red fives are the opaque tile", en.get(valueKey).getAsString());
+        assertEquals("赤五を実体牌に固定", ja.get(valueKey).getAsString());
+        String nameKey = "salasasa.rule.riichi.washizu";
+        assertEquals("鹫巢麻将", zh.get(nameKey).getAsString());
+        assertEquals("Washizu Mahjong", en.get(nameKey).getAsString());
+        assertEquals("鷲巣麻雀", ja.get(nameKey).getAsString());
+        for (var table : java.util.List.of(zh, en, ja)) {
+            for (String key : java.util.List.of(
+                    nameKey,
+                    valueKey,
+                    "salasasa.rule.enabled",
+                    "salasasa.rule.disabled",
+                    "salasasa.ui.washizu_mahjong",
+                    "salasasa.ui.washizu_doubles",
+                    "salasasa.ui.washizu_live_hands")) {
+                assertTrue(table.has(key), key);
+                assertFalse(table.get(key).getAsString().isBlank(), key);
+            }
+        }
         for (String file : new String[] {"zh_cn", "en_us", "ja_jp"}) {
             try (var in = getClass().getResourceAsStream("/assets/satori_mahjong/lang/" + file + ".json")) {
                 byte[] bytes = in.readAllBytes();

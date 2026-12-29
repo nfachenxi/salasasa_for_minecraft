@@ -35,6 +35,10 @@ sourceSets {
     main {
         resources.srcDir(rootProject.file("src/neoforge/resources"))
     }
+    test {
+        compileClasspath += clientSourceSet.output
+        runtimeClasspath += clientSourceSet.output
+    }
 }
 
 neoForge {

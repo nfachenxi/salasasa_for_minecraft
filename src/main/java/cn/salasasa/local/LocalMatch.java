@@ -1998,6 +1998,9 @@ final class LocalMatch {
         }
         if (hideConcealedKongs() && a.equals("angang"))
             others.add("combination_mask", obj("v", publicMask(ints(info.getAsJsonArray("combination_mask")))).get("v"));
+        else if (washizu && a.equals("angang") && info.has("combination_mask"))
+            others.add("combination_mask",
+                    obj("v", TablePlayer.washizuMask(ints(info.getAsJsonArray("combination_mask")))).get("v"));
         for (int i = 0; i < seats.size(); i++)
             send(seats.get(i), packet("do_action", "do_action_info", i == actor ? info : others));
         emitWorldView();

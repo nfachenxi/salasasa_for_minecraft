@@ -115,7 +115,7 @@ final class TablePlayer {
                         "discard_riichi_flags",
                         sideways,
                         "combination_mask",
-                        melds,
+                        washizu && !own ? washizuMelds(melds) : melds,
                         "huapai_list",
                         flowers,
                         "has_draw_slot",
@@ -140,6 +140,25 @@ final class TablePlayer {
             row.add("hand_tiles", tiles);
         }
         return row;
+    }
+
+    /** Hide opaque face-down meld tiles (ankan outer slots) from other viewers and bystanders. */
+    static List<List<Integer>> washizuMelds(List<List<Integer>> melds) {
+        var result = new ArrayList<List<Integer>>(melds.size());
+        for (var mask : melds) result.add(washizuMask(mask));
+        return result;
+    }
+
+    static List<Integer> washizuMask(List<Integer> mask) {
+        var result = new ArrayList<Integer>(mask.size());
+        for (int i = 0; i < mask.size(); i += 2) {
+            int flag = mask.get(i);
+            int raw = mask.get(i + 1);
+            if (flag == 2 && !WashizuTiles.isTransparent(raw)) raw = 0;
+            result.add(flag);
+            result.add(raw);
+        }
+        return result;
     }
 
     JsonObject handLayout() {
