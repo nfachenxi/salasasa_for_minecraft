@@ -99,7 +99,11 @@ public final class SeatedCamera {
             oldPerspective = mc.options.getCameraType();
             transition(650_000_000L);
             // Player dimensions keep Camera's eye-height interpolation continuous at entry.
+            //? if >=26.2 {
+            /*camera = new Marker(EntityTypes.PLAYER, mc.level);
+            *///?} else {
             camera = new Marker(EntityType.PLAYER, mc.level);
+            //?}
             camera.setPos(from.x, from.y - camera.getEyeHeight(), from.z);
             camera.setYRot(fromYaw);
             camera.setXRot(fromPitch);

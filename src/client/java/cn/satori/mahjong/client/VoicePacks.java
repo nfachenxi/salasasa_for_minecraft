@@ -25,7 +25,7 @@ final class VoicePacks {
         // The 1.21.1 resource stack is ordered from lowest to highest priority.
         for (var resource : Minecraft.getInstance().getResourceManager().getResourceStack(MANIFEST)) {
             try (var reader = resource.openAsReader()) {
-                VoicePackManifest.readCharacters(JsonParser.parseReader(reader), characters, I18n::exists, I18n::get);
+                VoicePackManifest.readCharacters(JsonParser.parseReader(reader), characters, GuiCompat::hasTranslation, I18n::get);
             } catch (IOException | RuntimeException ignored) {
                 // A malformed optional pack must not hide characters from the other packs.
             }

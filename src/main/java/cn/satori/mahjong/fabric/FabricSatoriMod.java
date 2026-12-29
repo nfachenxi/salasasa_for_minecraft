@@ -8,7 +8,11 @@ import cn.satori.mahjong.platform.SatoriPlatform;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+//? if >=26.1 {
+/*import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+*///?} else {
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+//?}
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationNetworking;
@@ -69,10 +73,17 @@ public final class FabricSatoriMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(SatoriMahjong::onServerStopping);
         ServerLifecycleEvents.SERVER_STOPPED.register(SatoriMahjong::onServerStopped);
 
+        //? if >=26.1 {
+        /*PayloadTypeRegistry.serverboundPlay().register(HostedPackets.Request.TYPE, HostedPackets.Request.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HostedPackets.State.TYPE, HostedPackets.State.CODEC);
+        PayloadTypeRegistry.clientboundConfiguration().register(HostedPackets.ClientSupport.TYPE, HostedPackets.ClientSupport.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(TablePackets.Leave.TYPE, TablePackets.Leave.CODEC);
+        *///?} else {
         PayloadTypeRegistry.playC2S().register(HostedPackets.Request.TYPE, HostedPackets.Request.CODEC);
         PayloadTypeRegistry.playS2C().register(HostedPackets.State.TYPE, HostedPackets.State.CODEC);
         PayloadTypeRegistry.configurationS2C().register(HostedPackets.ClientSupport.TYPE, HostedPackets.ClientSupport.CODEC);
         PayloadTypeRegistry.playC2S().register(TablePackets.Leave.TYPE, TablePackets.Leave.CODEC);
+        //?}
 
         ServerConfigurationConnectionEvents.BEFORE_CONFIGURE.register((handler, server) -> {
             if (!ServerConfigurationNetworking.canSend(handler, HostedPackets.ClientSupport.TYPE))
@@ -88,9 +99,15 @@ public final class FabricSatoriMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(TablePackets.Leave.TYPE, (packet, context) ->
                 SatoriMahjong.handleLeave(context.player()));
 
+        //? if >=26.1 {
+        /*CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries -> {
+            entries.accept(SatoriMahjong.TABLE);
+        });
+        *///?} else {
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries -> {
             entries.accept(SatoriMahjong.TABLE);
         });
+        //?}
     }
 }
 //?}

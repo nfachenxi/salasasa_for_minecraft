@@ -1,6 +1,8 @@
 package cn.satori.mahjong;
 
+//? if <26.3 {
 import com.mojang.serialization.MapCodec;
+//?}
 
 import net.minecraft.core.*;
 import net.minecraft.server.level.ServerLevel;
@@ -21,10 +23,12 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
     }
 
+    //? if <26.3 {
     @Override
     protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
         return simpleCodec(ChairBlock::new);
     }
+    //?}
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> b) {

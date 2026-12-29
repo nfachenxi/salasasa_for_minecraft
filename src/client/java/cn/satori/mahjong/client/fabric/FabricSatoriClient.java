@@ -1,7 +1,11 @@
 //? if fabric {
 package cn.satori.mahjong.client.fabric;
 
+//? if >=26.1 {
+/*import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
+*///?} else {
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
+//?}
 
 import cn.satori.mahjong.HostedPackets;
 import cn.satori.mahjong.SatoriMahjong;
@@ -24,7 +28,11 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
+//? if >=26.1 {
+/*import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+*///?} else {
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+//?}
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -72,7 +80,11 @@ public final class FabricSatoriClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(SatoriClient::onStartClientTick);
         ClientTickEvents.END_CLIENT_TICK.register(SatoriClient::onEndClientTick);
 
+        //? if >=26.1 {
+        /*HudElementRegistry.addLast(SatoriMahjong.id("hud"), (graphics, tickCounter) -> SatoriClient.onRenderHud(graphics));
+        *///?} else {
         HudRenderCallback.EVENT.register((graphics, tickCounter) -> SatoriClient.onRenderHud(graphics));
+        //?}
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SatoriClient.onDisconnect());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> SatoriClient.onClientStopping());

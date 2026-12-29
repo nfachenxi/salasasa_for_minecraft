@@ -14,6 +14,7 @@
 versions/*/.gradle/
 versions/*/build/
 versions/*/run/
+versions/*/logs/
 /tools/node_modules/
 __pycache__/
 .venv/

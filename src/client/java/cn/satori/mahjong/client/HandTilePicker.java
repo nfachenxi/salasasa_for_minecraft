@@ -24,7 +24,12 @@ final class HandTilePicker {
     private static Matrix4f currentProjection(Minecraft mc) {
         Matrix4f captured = lastProjection;
         if (captured != null) return captured;
+        //? if >=26.1 {
+        /*float aspect = (float) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
+        return new Matrix4f().perspective((float) Math.toRadians(mc.options.fov().get()), aspect, 0.05f, 128f);
+        *///?} else {
         return mc.gameRenderer.getProjectionMatrix((float) mc.options.fov().get());
+        //?}
     }
 
     record Point(double x, double y) {}

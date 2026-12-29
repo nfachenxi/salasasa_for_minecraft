@@ -1,6 +1,8 @@
 package cn.satori.mahjong;
 
+//? if <26.3 {
 import com.mojang.serialization.MapCodec;
+//?}
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -81,10 +83,12 @@ public final class TableBlock extends BaseEntityBlock {
     }
     //?}
 
+    //? if <26.3 {
     @Override
     protected MapCodec<? extends BaseEntityBlock> codec() {
         return simpleCodec(TableBlock::new);
     }
+    //?}
 
     @Override
     public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {

@@ -72,7 +72,11 @@ public final class SatoriMahjong {
                 *///?}
                 .strength(4.5f, 1.5f)
                 .noOcclusion()
+                //? if >=26.3 {
+                /*.pushReaction(PushReaction.IMMOVEABLE);
+                *///?} else {
                 .pushReaction(PushReaction.BLOCK);
+                //?}
         return props.sound(SoundType.WOOD);
     }
 
@@ -182,7 +186,11 @@ public final class SatoriMahjong {
         if (player instanceof ServerPlayer sp) {
             sp.sendSystemMessage(message, true);
         } else {
+            //? if >=26.1 {
+            /*player.sendOverlayMessage(message);
+            *///?} else {
             player.displayClientMessage(message, true);
+            //?}
         }
     }
 

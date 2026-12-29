@@ -1,0 +1,30 @@
+// Rewrites 1.21.2+ recipe ingredient JSON into a dedicated generated directory.
+// processResources must never mutate its destinationDir in place (breaks build cache / Gradle 9).
+def mcVersion = property('minecraft_version') as String
+if (mcVersion != '1.21.1') {
+    def resourcesRoot = new File(project.rootProject.projectDir, 'src/main/resources')
+    def generatedDir = layout.buildDirectory.dir('generated/recipe-compat').get().asFile
+    def recipeCompat = tasks.register('recipeCompat') {
+        inputs.dir(new File(resourcesRoot, 'data'))
+        outputs.dir(generatedDir)
+        doLast {
+            generatedDir.deleteDir()
+            def itemRe = ~/\{\s*"item"\s*:\s*"([^"]+)"\s*\}/
+            def tagRe = ~/\{\s*"tag"\s*:\s*"([^"]+)"\s*\}/
+            fileTree(new File(resourcesRoot, 'data')) {
+                include '*/recipe/*.json'
+            }.each { src ->
+                def relative = resourcesRoot.toPath().relativize(src.toPath()).toString()
+                def target = new File(generatedDir, relative)
+                target.parentFile.mkdirs()
+                def original = src.getText('UTF-8')
+                def next = tagRe.matcher(itemRe.matcher(original).replaceAll('"$1"')).replaceAll('"#$1"')
+                target.setText(next, 'UTF-8')
+            }
+        }
+    }
+    sourceSets.main.resources.exclude('data/*/recipe/*.json')
+    tasks.named('processResources') {
+        from(recipeCompat)
+    }
+}
