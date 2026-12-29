@@ -4,9 +4,9 @@ import cn.satori.mahjong.protocol.TableScene.Tile;
 
 /** Presentation only. The end tile keeps its wall slot until a replacement is actually drawn. */
 public final class Rinshan {
-    public static final float START = 3.60f;
+    public static final float START = TableDice.SINGLE_DEAL_START + 1.45f;
     public static final float DURATION = .25f;
-    public static final long CONTACT_NS = 3_850_000_000L;
+    public static final long CONTACT_NS = Math.round((double) (START + DURATION) * 1_000_000_000);
 
     private Rinshan() {}
 

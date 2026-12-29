@@ -293,9 +293,11 @@ public final class TableScene {
                 }
             }
             var transition = new TableTransition(target, next, events, start, wall);
-            transition.announcements().forEach(announcements::add);
+            for (var call : transition.announcements())
+                if (call.at() >= now) announcements.add(call);
             for (var sound : transition.sounds())
-                sounds.add(new Sound(++soundSerial, sound.name(), sound.actor(), sound.at()));
+                if (sound.at() >= now)
+                    sounds.add(new Sound(++soundSerial, sound.name(), sound.actor(), sound.at()));
             Frame frame = new Frame(
                             transition,
                             center,
@@ -465,6 +467,15 @@ public final class TableScene {
     public List<TableDice.Die> dice(long now) {
         advance(now);
         return queue.isEmpty() ? List.of() : queue.getFirst().motion().dice(now);
+    }
+
+    /** Local HUD readout for the opening throws, hidden outside the opening deal or after settlement. */
+    public OpeningDiceHud.State openingDiceHud(long now) {
+        advance(now);
+        var frame = queue.peekFirst();
+        if (frame == null || !frame.motion().isOpening() || now >= frame.motion().endsAt())
+            return OpeningDiceHud.HIDDEN;
+        return OpeningDiceHud.sample(frame.motion().openingDice(), frame.motion().elapsed(now));
     }
 
     /** Center information is frozen beside the same queued frame as its tile animation. */

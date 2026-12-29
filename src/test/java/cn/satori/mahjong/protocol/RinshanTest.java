@@ -63,15 +63,15 @@ class RinshanTest {
             target.replaceAll(t -> t.key().equals("wall-4") ? t.pose(t.x(), t.y(), t.z(), t.yaw(), -90, 12) : t);
             var cues = JsonParser.parseString("[{type:start_kyoku}]").getAsJsonArray();
             var animation = new TableTransition(List.of(), target, cues, 0, frame);
-            assertEquals(-1, find(animation.sample(3_599_000_000L), "wall-4").face());
+            assertEquals(-1, find(animation.sample(5_299_000_000L), "wall-4").face());
             var top = TableLayout.wall(0, 0);
-            for (int ms = 3500; ms <= 3900; ms += 5) {
+            for (int ms = 5200; ms <= 5600; ms += 5) {
                 var sample = animation.sample(ms * 1_000_000L);
                 var moving = find(sample, "wall-0");
                 assertEquals(-1, moving.face());
                 assertEquals(90, moving.pitch());
                 assertEquals(frame.tile(1), find(sample, "wall-1"));
-                if (ms <= 3740) assertEquals(top.y(), moving.y(), .00001);
+                if (ms <= 5440) assertEquals(top.y(), moving.y(), .00001);
                 else assertEquals(frame.tile(0).x(), moving.x(), .00001);
                 assertEquals(1, sample.stream().filter(t -> t.key().equals("wall-0")).count());
             }
@@ -81,7 +81,7 @@ class RinshanTest {
             var scene = new TableScene();
             scene.updateProjected(UUID.randomUUID(), 1, target, null, null, frame, new JsonArray(), 0, true);
             assertEquals(target, scene.sample(0));
-            assertTrue(scene.sounds(0, 4_000_000_000L).isEmpty());
+            assertTrue(scene.sounds(0, 6_000_000_000L).isEmpty());
         }
     }
 

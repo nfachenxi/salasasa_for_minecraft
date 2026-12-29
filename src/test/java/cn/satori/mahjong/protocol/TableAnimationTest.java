@@ -248,9 +248,9 @@ class TableAnimationTest {
                         .orElseThrow();
         assertTrue(lifted.y() - hidden.y() > .36);
         assertTrue(scene.animating(now + 2_000_000_000L));
-        assertFalse(scene.animating(now + 4_300_000_000L));
-        assertEquals(0, scene.shutter(now + 4_300_000_000L));
-        assertEquals(TableScene.layout(view), scene.sample(now + 4_300_000_000L));
+        assertFalse(scene.animating(now + 6_000_000_000L));
+        assertEquals(0, scene.shutter(now + 6_000_000_000L));
+        assertEquals(TableScene.layout(view), scene.sample(now + 6_000_000_000L));
     }
 
     @Test
@@ -276,14 +276,14 @@ class TableAnimationTest {
         long now = 10_000_000_000L;
         scene.update(view(1), events("[{\"type\":\"start_kyoku\"}]"), now);
         scene.update(view(1), events("[{\"type\":\"start_kyoku\"}]"), now + 3_000_000_000L);
-        assertFalse(scene.animating(now + 4_300_000_000L));
+        assertFalse(scene.animating(now + 6_000_000_000L));
         scene.update(
                 view(2),
                 events("[{\"type\":\"tsumo\",\"actor\":1,\"pai\":\"?\"}]"),
-                now + 4_000_000_000L);
-        scene.update(view(3), new JsonArray(), now + 4_100_000_000L);
-        assertFalse(scene.animating(now + 4_100_000_000L));
-        assertEquals(TableScene.layout(view(3)), scene.sample(now + 4_100_000_000L));
+                now + 6_100_000_000L);
+        scene.update(view(3), new JsonArray(), now + 6_200_000_000L);
+        assertFalse(scene.animating(now + 6_200_000_000L));
+        assertEquals(TableScene.layout(view(3)), scene.sample(now + 6_200_000_000L));
     }
 
     @Test

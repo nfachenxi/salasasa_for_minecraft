@@ -44,7 +44,15 @@ final class TableTransition {
 
     TableTransition(
             List<Tile> before, List<Tile> after, JsonArray events, long start, TableWall wall) {
-        this.start = start;
+        boolean hasStart = events.asList().stream()
+                .map(JsonElement::getAsJsonObject)
+                .anyMatch(e -> e.get("type").getAsString().equals("start_kyoku"));
+        long fullOpeningNs = wall != null && !wall.counted && !wall.openingDice.isEmpty()
+                ? TableDice.openingMillis(wall.openingDice.size()) * 1_000_000L : 0L;
+        long remainingNs = wall == null ? 0L : Math.min(
+                Math.max(wall.openingRemainingMillis, 0L), fullOpeningNs / 1_000_000L) * 1_000_000L;
+        this.start = hasStart && remainingNs > 0 && fullOpeningNs > 0
+                ? start - (fullOpeningNs - remainingNs) : start;
         this.wall = wall;
         target = after;
         var exchangeEvent =
@@ -232,7 +240,7 @@ final class TableTransition {
         return target;
     }
 
-    private float elapsed(long now) {
+    float elapsed(long now) {
         return Math.max(0, (now - start) / 1_000_000_000f);
     }
 
@@ -258,12 +266,13 @@ final class TableTransition {
                 long offset = wall == null ? 0 : wall.extraRollMillis() * 1_000_000L;
                 int seats = wall != null && wall.deal.size() == 39 ? 3 : 4;
                 for (int r = 0; r < 4; r++) {
-                    float base = cue.start + 2.15f + r * seats * .075f;
+                    float base = cue.start + TableDice.SINGLE_DEAL_START + r * seats * .075f;
                     sounds.add(new TableScene.Sound(0, "tile.draw", r % seats, start + offset + Math.round(base * 1_000_000_000.0)));
                     sounds.add(new TableScene.Sound(0, "tile.draw", (r + 1) % seats, start + offset + Math.round((base + .055f) * 1_000_000_000.0)));
                 }
                 if (!jumpDeal && !openingHasTsumo && openingHasDrawn) {
-                    sounds.add(new TableScene.Sound(0, "tile.draw", 0, start + offset + Math.round((cue.start + 3.67f) * 1_000_000_000.0)));
+                    sounds.add(new TableScene.Sound(0, "tile.draw", 0,
+                            start + offset + Math.round((cue.start + TableDice.SINGLE_DEAL_START + 1.52f) * 1_000_000_000.0)));
                 }
                 if (wall != null && wall.rinshanSlot >= 0)
                     sounds.add(new TableScene.Sound(0, "tile.rinshan", -1, start + offset + Rinshan.CONTACT_NS));
@@ -358,6 +367,10 @@ final class TableTransition {
         return opening;
     }
 
+    List<List<Integer>> openingDice() {
+        return wall == null ? List.of() : wall.openingDice;
+    }
+
     boolean isNormalTurn() {
         if (opening || exchange != null || cues.isEmpty()) return false;
         for (Cue c : cues) {
@@ -444,7 +457,7 @@ final class TableTransition {
         if (openingHasExtraDeal && wall.firstDraw >= 0 && wall.firstDraw < wall.wallSize) initialWall.add(wall.firstDraw);
         float rise = ease((time - .45f) / .95f);
         time -= wall.extraRollMillis() / 1000f;
-        if (time < 2.15f) {
+        if (time < TableDice.SINGLE_DEAL_START) {
             for (int i = 0; i < wall.wallSize; i++)
                 if (initialWall.contains(i)) frame.add(wall.openingTile(i, -.37f * (1 - rise)));
             return List.copyOf(frame);
@@ -471,11 +484,11 @@ final class TableTransition {
                 }
                 float raw;
                 if (extra) {
-                    if (drawn && openingHasTsumo) raw = (time - 3.912f) / .120f;
-                    else if (jumpDeal) raw = (time - 2.15f - 12 * .075f) / .3f; // Guobiao 庄家跳墩一次摸14张
-                    else raw = (time - 3.55f) / .24f; // Smooth final 14th tile draw before duration=3.9f
+                    if (drawn && openingHasTsumo) raw = (time - TableDice.SINGLE_DEAL_START - 1.762f) / .120f;
+                    else if (jumpDeal) raw = (time - TableDice.SINGLE_DEAL_START - 12 * .075f) / .3f; // Guobiao 庄家跳墩一次摸14张
+                    else raw = (time - TableDice.SINGLE_DEAL_START - 1.40f) / .24f; // Smooth final 14th tile draw inside the opening hold
                 } else {
-                    raw = (time - 2.15f - deal.packet() * .075f) / .3f;
+                    raw = (time - TableDice.SINGLE_DEAL_START - deal.packet() * .075f) / .3f;
                 }
                 if (raw <= 0) continue;
                 moving.add(slot);

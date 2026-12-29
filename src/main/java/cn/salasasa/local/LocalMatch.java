@@ -290,7 +290,8 @@ final class LocalMatch {
         var opening = RoundCheckpoint.capture(this, false);
         if (hongque) {
             output.accept(obj("event", "seating", "players", seats.stream().map(p -> p.id.toString()).toList()));
-            openingHoldUntil = realClock ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(3850) : 0L;
+            openingHoldUntil = realClock
+                    ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(TableDice.openingMillis(0)) : 0L;
             hongqueFlow.begin();
             if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening);
             return;
@@ -331,6 +332,9 @@ final class LocalMatch {
                         "seating",
                         "players",
                         seats.stream().map(p -> p.id.toString()).toList()));
+        long holdMs = TableDice.openingMillis(riichi && wall != null ? wall.openingDice.size() : 0);
+        openingHoldUntil = realClock && !(riichi && redealing)
+                ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(holdMs) : 0L;
         boolean matchOpening = riichi && !redealing && round == 1 && honba == 0 && serial == 1;
         for (var p : seats) {
             var openingPacket = snapshot(p);
@@ -338,9 +342,6 @@ final class LocalMatch {
             send(p, openingPacket);
         }
         emitWorldView(!redealing);
-        long holdMs = riichi ? TableDice.openingMillis(wall.openingDice.size()) : 3850;
-        openingHoldUntil = realClock && !(riichi && redealing)
-                ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(holdMs) : 0L;
         if (sichuan && !doubles) opening(exchange ? Phase.EXCHANGE : Phase.VOID);
         else if (doubles) handWindow();
         else if (classicalFlow != null) classicalFlow.begin();
@@ -441,9 +442,15 @@ final class LocalMatch {
                 "dora_indicators", baseDora,
                 "kan_dora_indicators", kanDora,
                 "players_info", rows);
-        if (wall != null) wall.addSnapshot(snapshot, phase == null);
+        if (wall != null) wall.addSnapshot(snapshot, phase == null, riichi ? openingRemainingMillis() : 0L);
         addRegionalInfo(snapshot, null);
         return snapshot;
+    }
+
+    private long openingRemainingMillis() {
+        if (openingHoldUntil <= 0L) return 0L;
+        long left = openingHoldUntil - nanoTime.getAsLong();
+        return left <= 0L ? 0L : (left + 999_999L) / 1_000_000L;
     }
 
     void emitWorldView() {
@@ -453,7 +460,11 @@ final class LocalMatch {
     private void emitWorldView(boolean opening) {
         if (wall == null || phase == Phase.FINISHED) return;
         var packet = publicSnapshot();
-        if (opening && riichi) packet.addProperty("opening_deal", true);
+        if (opening && riichi) {
+            packet.addProperty("opening_deal", true);
+            long remaining = openingRemainingMillis();
+            if (remaining > 0) packet.addProperty("opening_millis", remaining);
+        }
         output.accept(obj("event", "worldView", "casual", casual, "packet", packet));
     }
 
@@ -565,7 +576,9 @@ final class LocalMatch {
                                 "sbr_exchange_direction",
                                 direction)
                         .entrySet()) info.add(e.getKey(), e.getValue());
-        wall.addSnapshot(info, phase == null);
+        long openingRemaining = riichi ? openingRemainingMillis() : 0L;
+        wall.addSnapshot(info, phase == null, openingRemaining);
+        if (openingRemaining > 0) info.addProperty("opening_millis", openingRemaining);
         var msg = packet("game_start", "game_info", info);
         msg.addProperty("timeout_auto_moqie", p.hosted);
         if (!settlements.isEmpty()) msg.add("settlement_restore", obj("v", settlements).get("v"));
@@ -935,15 +948,18 @@ final class LocalMatch {
                 : tacticalClaims.graceSeconds() * 1000L;
         long now = nanoTime.getAsLong();
         Long frozenNs = frozenClocks.remove(p);
+        // Opening throws are an unskippable presentation hold: keep it off the player's clock
+        // so neither humans nor bots are timed out or act before the deal finishes.
+        boolean openingHeld = openingHoldUntil > now && (riichi || p.bot >= 0);
+        long openingHoldNs = openingHeld ? openingHoldUntil - now : 0L;
+        Long existing = deadlines.get(p);
         long deadline = frozenNs != null ? now + frozenNs
-                : deadlines.getOrDefault(p, now + TimeUnit.MILLISECONDS.toNanos(ms));
+                : existing != null ? existing
+                : now + openingHoldNs + TimeUnit.MILLISECONDS.toNanos(ms);
         // The decision's deadline belongs to the window. Offline/hosted play schedules an
         // earlier automatic move without replacing the deadline the returning player owns.
         deadlines.put(p, deadline);
         long waitNs = Math.max(0, deadline - now);
-        if (!riichi && p.bot >= 0 && openingHoldUntil > now) {
-            waitNs = Math.max(waitNs, openingHoldUntil - now);
-        }
         if (hongque && phase == Phase.CLAIM && p.bot >= 0) {
             waitNs = Math.max(waitNs, hongqueFlow.nextBotCall() - now);
             waitNs += TimeUnit.MILLISECONDS.toNanos(num(asks.get(p), "bot_claim_order", 0));
@@ -951,7 +967,7 @@ final class LocalMatch {
         if (substitutes.contains(p)) waitNs = TimeUnit.MILLISECONDS.toNanos(50);
         else if (p.hosted || p.bot < 0 && p.name.isEmpty())
             waitNs = Math.min(waitNs, TimeUnit.MILLISECONDS.toNanos(50));
-        if (riichi && openingHoldUntil > now) waitNs = Math.max(waitNs, openingHoldUntil - now);
+        if (openingHoldNs > 0) waitNs = Math.max(waitNs, openingHoldNs);
         boolean graceTimedOut =
                 recheck
                         && (p.bot >= 0

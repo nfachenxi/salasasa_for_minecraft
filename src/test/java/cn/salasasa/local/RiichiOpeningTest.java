@@ -7,7 +7,9 @@ import cn.satori.mahjong.protocol.*;
 import com.google.gson.*;
 import java.math.BigInteger;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -19,10 +21,14 @@ class RiichiOpeningTest {
     @AfterEach void close() { clock.shutdownNow(); }
 
     private LocalMatch open(int count) {
+        return open(count, Map.of(), false);
+    }
+
+    private LocalMatch open(int count, Map<UUID, Integer> bots, boolean realClock) {
         var players = new LinkedHashMap<UUID, String>();
         for (int i = 0; i < count; i++) players.put(new UUID(0, i), "玩家" + i);
         var game = new LocalMatch(clock, events::add, count == 3 ? "riichi_sanma" : "majsoul",
-                players, Map.of(), obj("random_seed", "12345", "game_round", 2), () -> clock.now);
+                players, bots, obj("random_seed", "12345", "game_round", 2), () -> clock.now, realClock);
         game.checkpoints = checkpoint -> saved = checkpoint;
         game.start();
         return game;
@@ -187,20 +193,108 @@ class RiichiOpeningTest {
             var scene = new TableScene();
             var cues = JsonParser.parseString("[{type:start_kyoku}]").getAsJsonArray();
             scene.updateProjected(UUID.randomUUID(), 1, target, null, null, wall, cues, 0, true);
-            long delay = rolls == 2 ? 1_200_000_000L : 0;
-            long end = delay + 3_900_000_000L;
+            long delay = wall.extraRollMillis() * 1_000_000L;
+            long end = TableDice.openingMillis(wall.openingDice.size()) * 1_000_000L;
+            long dealStart = TableDice.dealStartMillis(wall.openingDice.size()) * 1_000_000L;
+            assertEquals(delay, rolls == 2 ? 2_000_000_000L : 0L);
+            assertEquals(TableDice.openingMillis(rolls), end / 1_000_000L);
+            assertEquals(rolls == 2 ? 5_850 : 3_850, dealStart / 1_000_000L);
             assertEquals(wall.openingDice.getFirst(), scene.dice(2_010_000_000L).stream().map(TableDice.Die::top).toList());
             assertEquals(wall.dice, scene.dice(delay + 2_010_000_000L).stream().map(TableDice.Die::top).toList());
             var all = scene.sample(delay + 2_100_000_000L);
             assertEquals(wall.wallSize, all.size());
             assertTrue(all.stream().allMatch(t -> t.key().startsWith("wall-") && t.face() < 0));
             if (count == 3) assertEquals(28, all.stream().filter(t -> t.seat() == 0).count());
-            var mid = scene.sample(delay + 3_000_000_000L);
+            // The second throw must wait for the first throw's settled hold, and the deal must
+            // wait for the final throw's settled hold instead of overlapping it.
+            long secondStart = delay + Math.round(TableDice.ROLL_START * 1_000_000_000f);
+            if (rolls == 2) {
+                assertEquals(wall.openingDice.getFirst(),
+                        scene.dice(secondStart - 1_000_000L).stream().map(TableDice.Die::top).toList());
+                assertTrue(scene.dice(secondStart - 1_000_000L).stream().allMatch(d -> d.scale() == 1f));
+            }
+            long finalSettle = (rolls == 2 ? 4_000_000_000L : 2_000_000_000L);
+            var settled = scene.dice(finalSettle + 10_000_000L);
+            assertEquals(wall.dice, settled.stream().map(TableDice.Die::top).toList());
+            assertEquals(settled, scene.dice(dealStart - 1_000_000L));
+            var beforeDeal = scene.sample(dealStart - 1_000_000L);
+            assertEquals(wall.wallSize, beforeDeal.size());
+            assertTrue(beforeDeal.stream().allMatch(t -> t.key().startsWith("wall-")));
+            var dealing = scene.sample(dealStart + 200_000_000L);
+            assertTrue(dealing.stream().anyMatch(t -> t.key().startsWith("hand-")));
+            var fading = scene.dice(dealStart + 150_000_000L);
+            assertEquals(2, fading.size());
+            assertTrue(fading.stream().allMatch(d -> d.scale() > 0f && d.scale() < 1f));
+            assertTrue(scene.dice(dealStart + 310_000_000L).isEmpty());
+            var mid = scene.sample(dealStart + 850_000_000L);
             assertEquals(wall.wallSize, mid.stream().map(TableScene.Tile::key).distinct().count());
             assertTrue(scene.openingDealPending(end - 1));
             assertFalse(scene.openingDealPending(end));
             assertEquals(target, scene.sample(end));
             assertTrue(scene.dice(end).isEmpty());
         }
+    }
+
+    @Test
+    void openingSnapshotPublishesRemainingMillisAndExpiresAfterTheHold() throws Exception {
+        var game = open(4, Map.of(), true);
+        long hold = TableDice.openingMillis(game.wall.openingDice.size());
+        assertEquals(TableDice.openingMillis(2), hold);
+        var world = events.stream()
+                .filter(e -> "worldView".equals(e.has("event") ? e.get("event").getAsString() : ""))
+                .map(e -> e.getAsJsonObject("packet"))
+                .findFirst().orElseThrow();
+        assertTrue(world.get("opening_deal").getAsBoolean());
+        assertEquals(hold, world.get("opening_millis").getAsLong());
+        assertEquals(hold, world.getAsJsonObject("wall").get("opening_millis").getAsLong());
+        clock.advance(clock.now + TimeUnit.SECONDS.toNanos(3));
+        var p = game.seats.getFirst();
+        var info = game.snapshot(p).getAsJsonObject("game_info");
+        assertEquals(hold - 3000, info.get("opening_millis").getAsLong());
+        assertEquals(hold - 3000, info.getAsJsonObject("wall").get("opening_millis").getAsLong());
+        var wall = new TableWall(info.getAsJsonObject("wall"), true, List.of(), 0);
+        assertEquals(hold - 3000, wall.openingRemainingMillis);
+        clock.advance(clock.now + TimeUnit.MILLISECONDS.toNanos(hold - 3000));
+        var expired = game.snapshot(p).getAsJsonObject("game_info");
+        assertFalse(expired.has("opening_millis"));
+        assertFalse(expired.getAsJsonObject("wall").has("opening_millis"));
+        assertEquals(0L, new TableWall(expired.getAsJsonObject("wall"), true, List.of(), 0).openingRemainingMillis);
+    }
+
+    @Test
+    void openingHoldKeepsHumanAndBotDecisionTimersOffDuringTheThrows() throws Exception {
+        var human = open(4, Map.of(), true);
+        long hold = TableDice.openingMillis(human.wall.openingDice.size());
+        var dealer = human.seats.getFirst();
+        assertTrue(dealer.bot < 0);
+        var ask = human.asks.get(dealer);
+        assertNotNull(ask);
+        long humanBase = Math.max(300L, (dealer.bank + human.stepTime) * 1000L);
+        assertEquals(hold + humanBase, TimeUnit.NANOSECONDS.toMillis(human.deadlines.get(dealer) - clock.now));
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(hold + humanBase),
+                human.alarms.get(dealer).getDelay(TimeUnit.NANOSECONDS));
+        clock.advance(clock.now + TimeUnit.MILLISECONDS.toNanos(hold) - 1);
+        assertSame(ask, human.asks.get(dealer));
+        assertTrue(human.seats.getFirst().consecutiveTimeouts == 0);
+    }
+
+    @Test
+    void openingHoldKeepsBotDecisionTimersOffDuringTheThrows() throws Exception {
+        var players = new LinkedHashMap<UUID, String>();
+        for (int i = 0; i < 4; i++) players.put(new UUID(0, i), "玩家" + i);
+        var bots = new HashMap<UUID, Integer>();
+        for (int i = 0; i < 3; i++) bots.put(new UUID(0, i), 0);
+        var game = new LocalMatch(clock, events::add, "majsoul", players, bots,
+                obj("random_seed", "12345", "game_round", 2), () -> clock.now, true);
+        game.start();
+        var bot = game.seats.stream().filter(p -> p.bot >= 0).findFirst().orElseThrow();
+        game.ask(bot, List.of("pass"), new JsonObject());
+        long hold = TableDice.openingMillis(game.wall.openingDice.size());
+        long expected = hold + game.delay;
+        assertEquals(expected, TimeUnit.NANOSECONDS.toMillis(game.deadlines.get(bot) - clock.now));
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(expected),
+                game.alarms.get(bot).getDelay(TimeUnit.NANOSECONDS));
+        clock.advance(clock.now + TimeUnit.MILLISECONDS.toNanos(hold) - 1);
+        assertTrue(game.asks.containsKey(bot));
     }
 }

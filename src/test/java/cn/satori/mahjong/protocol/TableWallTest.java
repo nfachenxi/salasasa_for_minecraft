@@ -69,12 +69,12 @@ class TableWallTest {
         }
         var animation = new TableTransition(List.of(), target, events, 0, view.wall);
         String source = "wall-" + view.wall.firstDraw;
-        var beforeDeal = animation.sample(2_100_000_000L);
+        var beforeDeal = animation.sample(3_700_000_000L);
         assertTrue(beforeDeal.stream().anyMatch(tile -> tile.key().equals(source)));
-        var midDeal = animation.sample(3_100_000_000L);
+        var midDeal = animation.sample(4_900_000_000L);
         assertTrue(midDeal.stream().anyMatch(tile -> tile.key().equals(standing.key())));
         assertFalse(midDeal.stream().anyMatch(tile -> tile.key().equals(source)));
-        assertEquals(target, animation.sample(4_300_000_000L));
+        assertEquals(target, animation.sample(6_000_000_000L));
     }
 
     @Test
@@ -119,7 +119,7 @@ class TableWallTest {
         assertEquals(view.wall.dice.getFirst(), scene.dice(2_010_000_000L).getFirst().top());
         var first = view.wall.deal.getFirst();
         var firstWall = TableLayout.wall(first.slot(), 0);
-        var frame = scene.sample(2_151_000_000L);
+        var frame = scene.sample(3_851_000_000L);
         assertEquals(136, frame.size());
         assertFalse(frame.stream().anyMatch(t -> t.key().equals("wall-" + first.slot())));
         var hand =
@@ -129,7 +129,7 @@ class TableWallTest {
                         .orElseThrow();
         assertEquals(firstWall.x(), hand.x(), .001);
         assertEquals(firstWall.z(), hand.z(), .001);
-        assertEquals(TableScene.layout(view), scene.sample(4_300_000_000L));
+        assertEquals(TableScene.layout(view), scene.sample(6_000_000_000L));
         var slots =
                 TableScene.layout(view).stream()
                         .filter(t -> t.key().startsWith("wall-"))
@@ -145,5 +145,75 @@ class TableWallTest {
             assertEquals(indicator.face(), tile.face());
             assertEquals(-90, tile.pitch());
         }
+    }
+
+    private static JsonObject openingWall(long openingMillis, boolean twoThrows) throws IOException {
+        var wall = opening().getAsJsonObject("view")
+                .getAsJsonObject("display").getAsJsonObject("wall").deepCopy();
+        if (twoThrows) {
+            wall.add("opening_dice", JsonParser.parseString("[[1,2],[3,4]]"));
+            wall.add("dice", JsonParser.parseString("[3,4]"));
+        } else if (wall.has("opening_dice")) {
+            wall.remove("opening_dice");
+        }
+        if (openingMillis >= 0) wall.addProperty("opening_millis", openingMillis);
+        return wall;
+    }
+
+    @Test
+    void openingTimelineHoldsBetweenThrowsAndFadesAtDealStart() throws IOException {
+        assertEquals(5600L, TableDice.openingMillis(1));
+        assertEquals(7600L, TableDice.openingMillis(2));
+        assertTrue(TableDice.FIRST_HOLD >= 1.2f && TableDice.FIRST_HOLD <= 1.5f);
+        assertTrue(TableDice.FINAL_HOLD >= 1.8f && TableDice.FINAL_HOLD <= 2.2f);
+        assertEquals(2000L, TableDice.openingMillis(2) - TableDice.openingMillis(1));
+        var doubleWall = new TableWall(openingWall(-1, true), true);
+        assertEquals(2000L, doubleWall.extraRollMillis());
+        assertTrue(TableDice.sample(doubleWall, 1.44f).isEmpty());
+        var first = TableDice.sample(doubleWall, TableDice.FIRST_ROLL_SETTLE + .01f);
+        assertEquals(List.of(1, 2), first.stream().map(TableDice.Die::top).toList());
+        assertEquals(first, TableDice.sample(doubleWall, TableDice.SECOND_ROLL_START - .001f));
+        var second = TableDice.sample(doubleWall, TableDice.SECOND_ROLL_SETTLE + .01f);
+        assertEquals(List.of(3, 4), second.stream().map(TableDice.Die::top).toList());
+        assertEquals(second, TableDice.sample(doubleWall, TableDice.DOUBLE_DEAL_START - .001f));
+        assertTrue(second.stream().allMatch(die -> die.scale() == 1f));
+        double separation = Math.hypot(second.get(1).x() - second.get(0).x(),
+                second.get(1).z() - second.get(0).z());
+        assertTrue(separation > .35, "Dice are too close: " + separation);
+        var fading = TableDice.sample(doubleWall, TableDice.DOUBLE_DEAL_START + TableDice.FADE_TIME / 2);
+        assertEquals(2, fading.size());
+        assertTrue(fading.stream().allMatch(die -> die.scale() > 0f && die.scale() < 1f));
+        assertTrue(TableDice.sample(doubleWall,
+                TableDice.DOUBLE_DEAL_START + TableDice.FADE_TIME + .001f).isEmpty());
+
+        var singleWall = new TableWall(openingWall(-1, false), true);
+        assertEquals(0L, singleWall.extraRollMillis());
+        var settled = TableDice.sample(singleWall, TableDice.FIRST_ROLL_SETTLE + .01f);
+        assertEquals(singleWall.dice, settled.stream().map(TableDice.Die::top).toList());
+        assertEquals(settled, TableDice.sample(singleWall, TableDice.SINGLE_DEAL_START - .001f));
+        assertTrue(TableDice.sample(singleWall,
+                TableDice.SINGLE_DEAL_START + TableDice.FADE_TIME + .001f).isEmpty());
+    }
+
+    @Test
+    void openingRemainingMillisClampsAndAlignsTheTransitionTimeline() throws IOException {
+        assertEquals(0L, new TableWall(openingWall(-50, true), true).openingRemainingMillis);
+        assertEquals(7600L, new TableWall(openingWall(999_999, true), true).openingRemainingMillis);
+        var malformed = openingWall(0, true);
+        malformed.addProperty("opening_millis", "not-a-number");
+        assertEquals(0L, new TableWall(malformed, true).openingRemainingMillis);
+        assertEquals(0L, new TableWall(openingWall(-1, true), true).openingRemainingMillis);
+        var wall = new TableWall(openingWall(3000, true), true);
+        assertEquals(3000L, wall.openingRemainingMillis);
+        var cues = JsonParser.parseString("[{type:start_kyoku}]").getAsJsonArray();
+        var aligned = new TableTransition(List.of(), List.of(), cues, 0, wall);
+        assertEquals(-4_600_000_000L, aligned.startsAt());
+        assertEquals(3_000_000_000L, aligned.endsAt());
+        assertEquals(List.of(3, 4), aligned.dice(0).stream().map(TableDice.Die::top).toList());
+        var full = new TableTransition(List.of(), List.of(), cues, 0,
+                new TableWall(openingWall(-1, true), true));
+        assertEquals(0L, full.startsAt());
+        assertEquals(7_600_000_000L, full.endsAt());
+        assertTrue(full.dice(0).isEmpty());
     }
 }

@@ -76,7 +76,7 @@ final class DiceWallInteractionChecks {
                         () -> true,
                         () -> {
                             var client = SatoriClient.TABLES.active();
-                            clock.set(4_300_000_000L);
+                            clock.set(6_000_000_000L);
                             require(
                                     client.scene
                                             .sample(clock.get())

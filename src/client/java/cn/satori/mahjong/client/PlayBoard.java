@@ -14,6 +14,7 @@ import cn.salasasa.platform.SalasasaProtocol;
 import cn.salasasa.platform.TableActionCatalog;
 import cn.salasasa.platform.TableCallSound;
 import cn.satori.mahjong.protocol.TableCenter;
+import cn.satori.mahjong.protocol.OpeningDiceHud;
 import cn.satori.mahjong.protocol.TableAnnouncements;
 import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TableOrientation;
@@ -2838,8 +2839,54 @@ final class PlayBoard {
         }
     }
 
+    private boolean openingDealPending(long now) {
+        return ("GB".equals(channel) || "riichi".equals(channel)) && scene.openingDealPending(now);
+    }
+
     private boolean openingDealPending() {
-        return ("GB".equals(channel) || "riichi".equals(channel)) && scene.openingDealPending(scene.now());
+        return openingDealPending(scene.now());
+    }
+
+    OpeningDiceHud.State openingDiceHud(long now) {
+        if (!active || ended || !finalRanks.isEmpty() || roundResult != null || sichuanLedger != null)
+            return OpeningDiceHud.HIDDEN;
+        if (!"GB".equals(channel) && !"riichi".equals(channel)) return OpeningDiceHud.HIDDEN;
+        return scene.openingDiceHud(now);
+    }
+
+    private void renderOpeningDice(GuiGraphics g, Font font, int width, int height) {
+        var hud = openingDiceHud(scene.now());
+        if (!hud.visible() || hud.alpha() <= .01f) return;
+        var lines = new ArrayList<String>(3);
+        lines.add(tr("salasasa.hud.opening_dice.first", joinDice(hud.first())));
+        if (hud.hasSecond()) lines.add(tr("salasasa.hud.opening_dice.second", joinDice(hud.second())));
+        if (hud.totalReady()) lines.add(tr("salasasa.hud.opening_dice.total", Integer.toString(hud.total())));
+        int textW = lines.stream().mapToInt(font::width).max().orElse(0);
+        int lineH = font.lineHeight + 2;
+        int boxW = Math.max(24, Math.min(width - 12, textW + 12));
+        int boxH = lines.size() * lineH + 6;
+        int x = Math.max(8, width - boxW - 8);
+        int y = 32;
+        if (y + boxH > height) y = Math.max(4, height - boxH - 4);
+        int alpha = Math.clamp((int) Math.round(hud.alpha() * 255f), 0, 255);
+        int background = (Math.clamp((int) (hud.alpha() * 170f), 0, 170) << 24) | 0x0A1218;
+        int border = (alpha << 24) | 0xE2B25A;
+        g.fill(x, y, x + boxW, y + boxH, background);
+        g.fill(x, y, x + boxW, y + 1, border);
+        g.fill(x, y + boxH - 1, x + boxW, y + boxH, border);
+        g.fill(x, y, x + 1, y + boxH, border);
+        g.fill(x + boxW - 1, y, x + boxW, y + boxH, border);
+        int color = (alpha << 24) | 0xFFF2CC;
+        int lineY = y + 4;
+        for (var line : lines) {
+            g.drawString(font, font.plainSubstrByWidth(line, boxW - 8), x + 6, lineY, color);
+            lineY += lineH;
+        }
+    }
+
+    private static String joinDice(List<Integer> dice) {
+        return dice.stream().map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(" · "));
     }
 
     private static net.minecraft.client.gui.components.Button actionButton(SalasasaScreen screen, Choice item,
@@ -2989,6 +3036,7 @@ final class PlayBoard {
         renderRegionalMarkers(g, font);
         String sichuanInfo = sichuanStatus();
         if (!finalRanks.isEmpty() || roundResult != null) return;
+        renderOpeningDice(g, font, width, height);
         // Show active prompt for Sichuan phase, Riichi discard selection, or Tenhou claim guidance
         String prompt = choosingRiichi
                 ? tr(channel.equals("shanxi") ? "salasasa.regional.shanxi_pick_ready"

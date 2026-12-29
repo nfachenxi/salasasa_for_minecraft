@@ -118,16 +118,23 @@ final class LocalWall {
     }
 
     void addSnapshot(JsonObject info, boolean dealing) {
+        addSnapshot(info, dealing, 0L);
+    }
+
+    void addSnapshot(JsonObject info, boolean dealing, long openingMillis) {
         if (!riichi) return;
         int live = remaining();
         var markers = new ArrayList<TableWall.Indicator>();
         for (int i = 0; i < indicators; i++)
             markers.add(new TableWall.Indicator(indicatorSlots.get(i), TableWall.face(dora.get(i))));
         info.addProperty("wall_count", tiles.size());
-        info.add("wall", obj("wall_size", wallSize, "roller", 0, "dice", openingDice.getLast(),
-                "opening_dice", openingDice, "dealing", dealing, "deal", deal, "first_draw", firstDraw,
-                "drawn_slots", drawnSlots, "indicators", markers, "remaining", slots.subList(0, live),
-                "dead_wall", slots.subList(live, slots.size()).reversed()));
+        var wall =
+                obj("wall_size", wallSize, "roller", 0, "dice", openingDice.getLast(),
+                        "opening_dice", openingDice, "dealing", dealing, "deal", deal, "first_draw", firstDraw,
+                        "drawn_slots", drawnSlots, "indicators", markers, "remaining", slots.subList(0, live),
+                        "dead_wall", slots.subList(live, slots.size()).reversed());
+        if (openingMillis > 0) wall.addProperty("opening_millis", openingMillis);
+        info.add("wall", wall);
     }
 
     int remaining() {

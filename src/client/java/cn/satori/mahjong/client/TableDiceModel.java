@@ -17,8 +17,10 @@ final class TableDiceModel {
                     CubeListBuilder.create().addBox(-.8f, -.8f, -.8f, 1.6f, 1.6f, 1.6f));
 
     void submit(TableDice.Die die, PoseStack pose, RenderBuffers buffers, int light) {
+        if (die.scale() <= .001f) return;
         pose.pushPose();
         pose.translate(die.x(), die.y(), die.z());
+        pose.scale(die.scale(), die.scale(), die.scale());
         pose.mulPose(Axis.YP.rotationDegrees(die.yaw()));
         pose.mulPose(Axis.XP.rotationDegrees(die.pitch()));
         pose.mulPose(Axis.ZP.rotationDegrees(die.roll()));

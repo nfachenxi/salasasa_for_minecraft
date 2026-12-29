@@ -22,6 +22,8 @@ public final class TableWall {
     public final List<Deal> deal;
     public final List<Indicator> indicators;
     public final int firstDraw;
+    /** Remaining server opening hold carried by an opening snapshot, clamped to the full timeline. */
+    public final long openingRemainingMillis;
     private final JsonArray drawn;
     private final boolean shortWall;
 
@@ -50,6 +52,7 @@ public final class TableWall {
             for (var pair : raw.getAsJsonArray("opening_dice")) rolls.add(ints(pair.getAsJsonArray()));
         else rolls.add(dice);
         openingDice = List.copyOf(rolls);
+        openingRemainingMillis = openingRemaining(raw, openingDice);
         remaining = ints(raw.getAsJsonArray("remaining"));
         deadWall = ints(raw.getAsJsonArray("dead_wall"));
         var visible = new LinkedHashSet<>(remaining);
@@ -132,6 +135,7 @@ public final class TableWall {
         chairs = List.of();
         rotation = slotOffset = 0;
         openingDice = List.of();
+        openingRemainingMillis = 0L;
         roller=0;
         dealing=false;
         dice=List.of(1,1);
@@ -158,6 +162,18 @@ public final class TableWall {
         var result = new ArrayList<Integer>();
         values.forEach(v -> result.add(v.getAsInt()));
         return List.copyOf(result);
+    }
+
+    private static long openingRemaining(JsonObject raw, List<List<Integer>> rolls) {
+        if (rolls.isEmpty() || rolls.size() > 2 || !raw.has("opening_millis")
+                || !raw.get("opening_millis").isJsonPrimitive()) return 0L;
+        long value;
+        try {
+            value = raw.get("opening_millis").getAsLong();
+        } catch (RuntimeException invalid) {
+            return 0L;
+        }
+        return Math.clamp(value, 0L, TableDice.openingMillis(rolls.size()));
     }
 
     int displaySeat(int seat) {
