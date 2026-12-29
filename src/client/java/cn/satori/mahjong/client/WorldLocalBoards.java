@@ -39,7 +39,8 @@ final class WorldLocalBoards {
     record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
                     int serial, Map<String, Integer> copyIds, Set<String> drawn, TableScene opening,
                     int[] hover, int[] revisions, HandDragPreview[] drags,
-                    Map<Integer, List<Integer>> reveals, PlayHints hints, Map<String, Motion> motions) {
+                    Map<Integer, List<Integer>> reveals, PlayHints hints, Map<String, Motion> motions,
+                    boolean holeWall) {
         List<Tile> renderTiles() {
             return renderTiles(System.nanoTime(), null);
         }
@@ -224,6 +225,14 @@ final class WorldLocalBoards {
         var drawnKeys = new HashSet<String>();
         String rule = PlayBoard.text(j, "room_rule");
         boolean casual = PlayBoard.bool(j, "casual");
+        boolean washizu =
+                PlayBoard.bool(j, "washizu_layouts")
+                        || PlayBoard.text(j, "sub_rule").equals("riichi/washizu");
+        boolean deskProjection =
+                washizu
+                        && (!j.has("washizu_desk_projection")
+                                || PlayBoard.bool(j, "washizu_desk_projection"));
+        boolean holeWall = washizu;
         int playersCount = PlayBoard.bool(j, "public_board") ? j.getAsJsonArray("players_info").size()
                 : PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
         var chairs = PlayBoard.ints(j, "physical_chairs");
@@ -289,8 +298,10 @@ final class WorldLocalBoards {
             if (ids.size() == hand.size() && new HashSet<>(ids).size() == ids.size())
                 for (int i = 0; i < ids.size(); i++) copyIds.put(handKey(seat, i), ids.get(i));
             int position = 0;
+            List<Integer> glassSources = deskProjection ? new ArrayList<>() : null;
             for (int i : order) {
                 int code = hand.get(i);
+                if (glassSources != null) glassSources.add(code);
                 int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = question mark for competitive masking
                 boolean drawn = draw && i == hand.size() - 1 && position == hand.size() - 1;
                 if (drawn) drawnKeys.add(handKey(seat, i));
@@ -305,6 +316,7 @@ final class WorldLocalBoards {
                                 PlayBoard.bool(p, "settlement_revealed"))
                         .withTransparent(WashizuTiles.isTransparent(code)));
             }
+            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, glassSources));
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
             List<Boolean> sideways = new ArrayList<>();
             if (p.has("discard_riichi_flags")) {
@@ -352,7 +364,7 @@ final class WorldLocalBoards {
             var motions = computeMotions(previous, list, copyIds, revisions, drawnKeys, false, System.nanoTime());
             return new Snapshot(List.copyOf(list), null, TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
                     PlayBoard.text(j, "gamestate_id"), casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), null,
-                    hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions);
+                    hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions, holeWall);
         }
         // Count-only recordings still use the projected wall.
         var wuhan = cn.salasasa.platform.RegionalGamePackets.info(j, "wuhan");
@@ -372,10 +384,31 @@ final class WorldLocalBoards {
         var shanxi = cn.salasasa.platform.RegionalGamePackets.info(j, "shanxi");
         int initialCount = shanxi == null ? (playersCount == 3 ? 108 : 136) : PlayBoard.number(shanxi, "wall_size", 136);
         projected.restore(replacementRule, wallCount, PlayBoard.number(j, "replacement_draws", completedKans), initialCount);
-        var wall = rule.equals("riichi") && j.has("wall")
-                ? new TableWall(j.getAsJsonObject("wall"), true, chairs, 0) : projected.frame(wallCount);
-        for (int i : wall.visibleSlots)
-            list.add(wall.displayTile(i, rule.equals("riichi") ? dora : List.of()));
+        var wall = (rule.equals("riichi") && j.has("wall")
+                ? new TableWall(j.getAsJsonObject("wall"), true, chairs, 0) : projected.frame(wallCount))
+                .withHole(holeWall);
+        if (holeWall) {
+            int rackIndex = 0;
+            if (!wall.indicators.isEmpty()) {
+                for (var indicator : wall.indicators)
+                    list.add(TableLayout.doraRackTile(
+                            "wall-" + indicator.slot(),
+                            WashizuTiles.baseFace(indicator.face()),
+                            WashizuTiles.isTransparent(indicator.face()),
+                            rackIndex++));
+            } else if (rule.equals("riichi")) {
+                for (int raw : dora) {
+                    list.add(TableLayout.doraRackTile(
+                            "wall-" + (4 + 2 * rackIndex),
+                            PlayBoard.face(raw),
+                            WashizuTiles.isTransparent(raw),
+                            rackIndex++));
+                }
+            }
+        } else {
+            for (int i : wall.visibleSlots)
+                list.add(wall.displayTile(i, rule.equals("riichi") ? dora : List.of()));
+        }
         TableCenter center = new TableCenter(
                 0,
                 rule.equals("GB") ? "guobiao" : PlayBoard.text(j, "sub_rule")
@@ -412,7 +445,7 @@ final class WorldLocalBoards {
         return new Snapshot(List.copyOf(list), center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
                 gameId, casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), opening,
-                hover, revisions, drags, Map.copyOf(reveals), hints, motions);
+                hover, revisions, drags, Map.copyOf(reveals), hints, motions, holeWall);
     }
 
     /** Computes smooth 3D draw, discard, meld (Chi/Pon/Kan), and hand-reflow animations between snapshots. */

@@ -25,6 +25,9 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     private final Map<RenderType, RecordingConsumer> consumers = new LinkedHashMap<>();
     private final Map<RenderType, RecordingConsumer> glassShells = new LinkedHashMap<>();
+    private final Map<RenderType, RecordingConsumer> glassBacks = new LinkedHashMap<>();
+    private final Map<RenderType, RecordingConsumer> glassInners = new LinkedHashMap<>();
+    private final Map<RenderType, RecordingConsumer> glassFronts = new LinkedHashMap<>();
     private final List<TextDraw> texts = new ArrayList<>();
 
     @Override
@@ -38,6 +41,21 @@ public final class SubmitBufferSource implements RenderBuffers {
     }
 
     @Override
+    public VertexConsumer getGlassBackBuffer(RenderType renderType) {
+        return glassBacks.computeIfAbsent(renderType, k -> new RecordingConsumer());
+    }
+
+    @Override
+    public VertexConsumer getGlassInnerBuffer(RenderType renderType) {
+        return glassInners.computeIfAbsent(renderType, k -> new RecordingConsumer());
+    }
+
+    @Override
+    public VertexConsumer getGlassFrontBuffer(RenderType renderType) {
+        return glassFronts.computeIfAbsent(renderType, k -> new RecordingConsumer());
+    }
+
+    @Override
     public void drawText(PoseStack pose, Component text, float x, float y, int color, boolean dropShadow,
                          Font.DisplayMode mode, int bgColor, int light) {
         texts.add(new TextDraw(new Matrix4f(pose.last().pose()), text, x, y, color, dropShadow, mode, bgColor, light));
@@ -45,9 +63,12 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     public void flush(SubmitNodeCollector collector) {
         flushGeometry(collector, consumers);
-        // The dispatcher can regroup by RenderType within a submit order. Keep the color-only
-        // glass shells in a later order than the opaque faces that populate the depth buffer.
+        // Fixed submit layers keep back shell, translucent embedded face and front shell in
+        // compositing order regardless of RenderType grouping inside one submit node.
         if (!glassShells.isEmpty()) flushGeometry(collector.order(1), glassShells);
+        if (!glassBacks.isEmpty()) flushGeometry(collector.order(1), glassBacks);
+        if (!glassInners.isEmpty()) flushGeometry(collector.order(2), glassInners);
+        if (!glassFronts.isEmpty()) flushGeometry(collector.order(3), glassFronts);
         for (TextDraw td : texts) {
             PoseStack ps = new PoseStack();
             ps.last().pose().set(td.pose);

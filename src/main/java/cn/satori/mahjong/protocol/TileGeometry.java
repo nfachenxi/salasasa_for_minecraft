@@ -14,6 +14,7 @@ public final class TileGeometry {
     public static final int RIVER_ROWS = 4;
     public static final float RIVER_SCALE = .82f;
     public static final float WALL_SCALE = .92f;
+    public static final float GLASSMAP_SCALE = .56f;
     public static final float WALL_AWAY = 1.025f;
     public static final float HAND_PITCH = WIDTH * ReferenceHandProjection.step();
     // MahjongBoard3D aligns six normal discards with each edge of the center panel.
@@ -49,8 +50,10 @@ public final class TileGeometry {
     }
 
     public static float scale(String key) {
-        return (key.startsWith("river-") || key.startsWith("world-river-") || key.startsWith("flower-"))
-                ? RIVER_SCALE
-                : key.startsWith("wall-") ? WALL_SCALE : 1;
+        if (key.startsWith("river-") || key.startsWith("world-river-") || key.startsWith("flower-"))
+            return RIVER_SCALE;
+        if (key.startsWith("wall-")) return WALL_SCALE;
+        if (key.startsWith("glassmap-")) return GLASSMAP_SCALE;
+        return 1;
     }
 }

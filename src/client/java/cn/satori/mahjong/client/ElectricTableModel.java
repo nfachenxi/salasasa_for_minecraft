@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.SatoriMahjong;
+import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TileGeometry;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -18,8 +19,14 @@ final class ElectricTableModel {
     private final Map<String, CubeListBuilder> boxes = new LinkedHashMap<>();
     private final Map<String, ModelPart> parts = new LinkedHashMap<>();
     private final ModelPart shutter;
+    private final boolean hole;
 
     ElectricTableModel() {
+        this(false);
+    }
+
+    ElectricTableModel(boolean hole) {
+        this.hole = hole;
         box("steel", -1.47f, .71f, -1.47f, 2.94f, .06f, 2.94f);
         for (int side = 0; side < 4; side++) {
             rail(side, "walnut", -1.47f, .76f, 1.39f, 2.94f, .18f, .085f);
@@ -50,27 +57,54 @@ final class ElectricTableModel {
                         .18f,
                         .035f,
                         .18f);
-        float half = TileGeometry.CENTER_HALF;
-        float frame = half - .013f, display = half - .04f;
-        box("brass", -half, 1.002f, -half, half * 2, .014f, half * 2);
-        box("steel", -frame, 1.018f, -frame, frame * 2, .018f, frame * 2);
-        box("screen", -display, 1.037f, -display, display * 2, .003f, display * 2);
-        for (int side = 0; side < 4; side++)
-            rail(
-                    side,
-                    "light",
-                    -display + .03f,
-                    1.041f,
-                    display - .014f,
-                    (display - .03f) * 2,
-                    .001f,
-                    .009f);
+        if (hole) {
+            holeCenter();
+        } else {
+            float half = TileGeometry.CENTER_HALF;
+            float frame = half - .013f, display = half - .04f;
+            box("brass", -half, 1.002f, -half, half * 2, .014f, half * 2);
+            box("steel", -frame, 1.018f, -frame, frame * 2, .018f, frame * 2);
+            box("screen", -display, 1.037f, -display, display * 2, .003f, display * 2);
+            for (int side = 0; side < 4; side++)
+                rail(
+                        side,
+                        "light",
+                        -display + .03f,
+                        1.041f,
+                        display - .014f,
+                        (display - .03f) * 2,
+                        .001f,
+                        .009f);
+        }
         boxes.forEach((name, cubes) -> parts.put(name, bake(cubes)));
         shutter =
                 bake(
                         CubeListBuilder.create()
                                 .texOffs(0, 0)
                                 .addBox(-14.94f, 15.53f, 15.03f, 29.88f, .42f, 2.76f));
+    }
+
+    /** Recessed dark draw hole in the center; the full score plate is replaced by a rim around it. */
+    private void holeCenter() {
+        float h = TableLayout.HOLE_HALF;
+        float rim = TableLayout.HOLE_RIM;
+        float outer = h + rim;
+        float top = 1.002f;
+        float floor = TableLayout.HOLE_FLOOR_Y;
+        float wall = .012f;
+        box("brass", -outer, top, -outer, outer * 2, .016f, rim);
+        box("brass", -outer, top, h, outer * 2, .016f, rim);
+        box("brass", -outer, top, -h, rim, .016f, h * 2);
+        box("brass", h, top, -h, rim, .016f, h * 2);
+        box("screen", -h, floor, -h, h * 2, .012f, h * 2);
+        float height = top - floor;
+        box("steel", -h, floor, -h, h * 2, height, wall);
+        box("steel", -h, floor, h - wall, h * 2, height, wall);
+        box("steel", -h + wall, floor, -h + wall, wall, height, h * 2 - wall * 2);
+        box("steel", h - wall - .001f, floor, -h + wall, wall, height, h * 2 - wall * 2);
+        // A recessed dark lip frames the inner opening without covering the cavity.
+        box("screen", -h + wall, top - .004f, -h + wall, h * 2 - wall * 2, .004f, .004f);
+        box("screen", -h + wall, top - .004f, h - wall - .004f, h * 2 - wall * 2, .004f, .004f);
     }
 
     private void box(String material, float x, float y, float z, float w, float h, float d) {

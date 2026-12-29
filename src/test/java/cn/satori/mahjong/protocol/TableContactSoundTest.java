@@ -62,6 +62,40 @@ class TableContactSoundTest {
     }
 
     @Test
+    void holeWallOpeningHasNoPrelaidWallAndDrawContactMatchesTheHoleOrigin() {
+        var raw = ProtocolTest.projection(0);
+        raw.getAsJsonObject("public").addProperty("washizu_layouts", true);
+        raw.getAsJsonObject("display")
+                .getAsJsonArray("drawn_seats")
+                .set(0, new JsonPrimitive(true));
+        raw.getAsJsonObject("private").addProperty("last_tsumo_tile", 34 | WashizuTiles.TRANSPARENT_BIT);
+        raw.getAsJsonObject("private").getAsJsonArray("hand")
+                .get(0).getAsJsonObject()
+                .addProperty("tile_id", 34 | WashizuTiles.TRANSPARENT_BIT);
+        var view = new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        assertTrue(view.wall.hole);
+        var target = TableScene.layout(view);
+        var drawn = target.stream().filter(t -> t.key().endsWith("-drawn")).findFirst().orElseThrow();
+        var events = JsonParser.parseString(
+                "[{\"type\":\"start_kyoku\"},{\"type\":\"tsumo\",\"actor\":0}]").getAsJsonArray();
+        var motion = new TableTransition(List.of(), target, events, 1_000_000_000L, view.wall);
+        var preDeal = motion.sample(2_000_000_000L);
+        assertTrue(preDeal.stream().noneMatch(t -> t.key().startsWith("wall-") && t.face() < 0));
+        long contactAt = motion.sounds().stream()
+                .filter(s -> s.name().equals("tile.draw"))
+                .mapToLong(TableScene.Sound::at).max().orElseThrow();
+        var contact = motion.sample(contactAt).stream()
+                .filter(t -> t.key().equals(drawn.key()))
+                .findFirst();
+        if (contact.isPresent()) {
+            assertEquals(drawn.x(), contact.get().x(), .00001f);
+            assertEquals(drawn.y(), contact.get().y(), .00001f);
+            assertEquals(drawn.z(), contact.get().z(), .00001f);
+        }
+        assertEquals(target, motion.sample(8_000_000_000L));
+    }
+
+    @Test
     void contactsWaitForLandingAndRemainConsumableAfterFrameCompletion() {
         var raw = ProtocolTest.projection(0);
         var game = UUID.fromString(raw.get("game_id").getAsString());

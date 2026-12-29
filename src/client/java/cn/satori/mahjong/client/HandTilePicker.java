@@ -119,6 +119,7 @@ final class HandTilePicker {
         Matrix4f projection = currentProjection(mc);
         List<Region> regions = new ArrayList<>();
         for (var tile : tiles) {
+            if (tile.key().startsWith("glassmap-")) continue;
             if (viewer>=0 && (!tile.key().startsWith("hand-") || tile.seat()!=viewer)) continue;
             if (viewer<0 && (tile.face()<0 || tile.face()==37) && !tile.canPeek()) continue;
             Matrix4f model = TileGeometry.transform(tile, rotation);

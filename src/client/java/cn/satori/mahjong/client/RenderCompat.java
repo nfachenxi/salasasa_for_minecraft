@@ -53,6 +53,11 @@ public final class RenderCompat {
         //?}
     }
 
+    /** Translucent embedded glass face; blends while still writing depth ahead of the front shell. */
+    public static RenderType tileGlassInner(ResourceLocation tex) {
+        return entityTranslucent(tex);
+    }
+
     /** Blended glass over the depth-tested inner face. The emissive pipeline writes color only. */
     public static RenderType tileGlassShell(ResourceLocation tex) {
         //? if >=26.3 {

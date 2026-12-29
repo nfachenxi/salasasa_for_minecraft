@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.protocol.TableCenter;
+import cn.satori.mahjong.protocol.TableLayout;
 import static cn.salasasa.platform.PlatformText.tr;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -17,15 +18,32 @@ final class TableCenterRenderer {
     private static final ResourceLocation WHITE_TEX = cn.satori.mahjong.SatoriMahjong.id("textures/misc/white.png");
 
     void submit(TableCenter center, PoseStack pose, RenderBuffers buffers, float indicatorPulse) {
+        submit(center, pose, buffers, indicatorPulse, false);
+    }
+
+    void submit(
+            TableCenter center,
+            PoseStack pose,
+            RenderBuffers buffers,
+            float indicatorPulse,
+            boolean holeWall) {
         float u = TableCenter.UNIT;
-        rect(-218, -218, 218, 218, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
-        rect(-211, -211, 211, 211, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
-        float inner = TableCenter.INNER_HALF / u;
-        rect(-inner - 1, -inner - 1, inner + 1, inner + 1, MARKING_Y, 0xFF526D8B, pose, buffers);
-        rect(-inner, -inner, inner, inner, INNER_SURFACE_Y, 0xFF0D1A30, pose, buffers);
+        if (holeWall) {
+            float cut = (TableLayout.HOLE_HALF + TableLayout.HOLE_RIM) / u;
+            ring(-218, cut, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
+            ring(-211, cut, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
+        } else {
+            rect(-218, -218, 218, 218, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
+            rect(-211, -211, 211, 211, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
+            float inner = TableCenter.INNER_HALF / u;
+            rect(-inner - 1, -inner - 1, inner + 1, inner + 1, MARKING_Y, 0xFF526D8B, pose, buffers);
+            rect(-inner, -inner, inner, inner, INNER_SURFACE_Y, 0xFF0D1A30, pose, buffers);
+        }
         if (center == null) {
-            text("SALASASA", 0, -24, 30, 0xFFF0D489, pose, buffers);
-            text(tr("salasasa.center.left", 0), 0, 34, 34, 0xFFCFE0F2, pose, buffers);
+            if (!holeWall) {
+                text("SALASASA", 0, -24, 30, 0xFFF0D489, pose, buffers);
+                text(tr("salasasa.center.left", 0), 0, 34, 34, 0xFFCFE0F2, pose, buffers);
+            }
             return;
         }
         float clampedPulse = Math.clamp(indicatorPulse, 0f, 1f);
@@ -73,6 +91,7 @@ final class TableCenterRenderer {
                         buffers);
             pose.popPose();
         }
+        if (holeWall) return;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(center.displaySeat(center.viewer()) * 90));
         boolean guobiao = center.ruleMode().equals("guobiao");
@@ -135,6 +154,14 @@ final class TableCenterRenderer {
             PoseStack pose,
             RenderBuffers buffers) {
         TableCenterGlyphs.submit(value, x, z, size, color, pose, buffers);
+    }
+
+    private void ring(
+            float outer, float cut, float y, int color, PoseStack pose, RenderBuffers buffers) {
+        rect(-outer, -outer, outer, -cut, y, color, pose, buffers);
+        rect(-outer, cut, outer, outer, y, color, pose, buffers);
+        rect(-outer, -cut, -cut, cut, y, color, pose, buffers);
+        rect(cut, -cut, outer, cut, y, color, pose, buffers);
     }
 
     private void rect(

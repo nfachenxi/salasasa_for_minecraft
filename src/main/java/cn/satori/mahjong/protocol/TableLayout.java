@@ -16,6 +16,18 @@ public final class TableLayout {
     private static final float RIVER_AWAY =
             TileGeometry.CENTER_HALF + .045f + TileGeometry.HEIGHT * TileGeometry.RIVER_SCALE / 2;
 
+    /** Washizu center draw-hole geometry shared by the table model, layout and transitions. */
+    public static final float HOLE_HALF = .11f;
+    public static final float HOLE_RIM = .022f;
+    public static final float HOLE_FLOOR_Y = .957f;
+    public static final float HOLE_SURFACE_Y = 1.012f;
+    public static final float HOLE_TILE_SCALE = .82f;
+    /** Purely decorative flat hand projection row between the river and the standing hand. */
+    public static final float GLASSMAP_AWAY = .94f;
+    /** Revealed dora indicator rack row between the projection row and the standing hand. */
+    public static final float DORA_RACK_AWAY = 1.06f;
+    public static final float DORA_RACK_SCALE = .62f;
+
     private TableLayout() {}
 
     /** A seat-specific board snapshot for layout and animation. */
@@ -72,6 +84,13 @@ public final class TableLayout {
     public static List<Tile> layout(View view) {
         List<Tile> tiles = new ArrayList<>();
         JsonObject p = view.publicData();
+        boolean washizu = washizu(p);
+        boolean hole = washizu;
+        boolean deskProjection =
+                washizu
+                        && (!p.has("washizu_desk_projection")
+                                || p.get("washizu_desk_projection").isJsonNull()
+                                || p.get("washizu_desk_projection").getAsBoolean());
         for (int seat = 0; seat < 4; seat++) {
             List<Integer> hand = new ArrayList<>(view.hand(seat));
             var winning = view.winningTile(seat);
@@ -109,6 +128,7 @@ public final class TableLayout {
                         Comparator.comparingInt(
                                 tile -> tile.face < 27 && tile.face / 9 == voidSuit ? 1 : 0));
             if (drawn) handDisplay.add(new HandFace("hand-" + seat + "-drawn", drawnFace, true));
+            List<Integer> deskSources = deskProjection ? new ArrayList<>() : null;
             for (int i = 0; i < handDisplay.size(); i++) {
                 HandFace tile = handDisplay.get(i);
                 int shownFace = WashizuTiles.baseFace(tile.face);
@@ -122,7 +142,9 @@ public final class TableLayout {
                                         tile.drawn,
                                         view.tableObserver() || view.revealed(seat))
                                 .withTransparent(WashizuTiles.isTransparent(tile.face)));
+                if (deskSources != null) deskSources.add(tile.face);
             }
+            if (deskSources != null) tiles.addAll(glassMapTiles(seat, deskSources));
             if (winning.isPresent()) {
                 int winningFace = WashizuTiles.baseFace(winning.getAsInt());
                 tiles.add(
@@ -232,20 +254,31 @@ public final class TableLayout {
             }
         }
         if (!Set.of("waiting_players", "ready", "cancelled").contains(view.status())) {
-            for (int i : view.wall().visibleSlots) {
-                Tile wall = view.wall().tile(i);
+            if (hole) {
+                int index = 0;
                 for (var indicator : view.wall().indicators)
-                    if (i == indicator.slot())
-                        wall =
-                                wall.pose(
-                                                wall.x(),
-                                                wall.y(),
-                                                wall.z(),
-                                                wall.yaw(),
-                                                -90,
-                                                indicator.face())
-                                        .withTransparent(WashizuTiles.isTransparent(indicator.face()));
-                tiles.add(wall);
+                    tiles.add(
+                            doraRackTile(
+                                    "wall-" + indicator.slot(),
+                                    WashizuTiles.baseFace(indicator.face()),
+                                    WashizuTiles.isTransparent(indicator.face()),
+                                    index++));
+            } else {
+                for (int i : view.wall().visibleSlots) {
+                    Tile wall = view.wall().tile(i);
+                    for (var indicator : view.wall().indicators)
+                        if (i == indicator.slot())
+                            wall =
+                                    wall.pose(
+                                                    wall.x(),
+                                                    wall.y(),
+                                                    wall.z(),
+                                                    wall.yaw(),
+                                                    -90,
+                                                    indicator.face())
+                                            .withTransparent(WashizuTiles.isTransparent(indicator.face()));
+                    tiles.add(wall);
+                }
             }
         }
         if (p.has("riichi_accepted"))
@@ -257,6 +290,79 @@ public final class TableLayout {
     }
 
     private record HandFace(String key, int face, boolean drawn) {}
+
+    private static boolean washizu(JsonObject p) {
+        if (p.has("washizu_layouts")
+                && !p.get("washizu_layouts").isJsonNull()
+                && p.get("washizu_layouts").getAsBoolean()) return true;
+        return p.has("sub_rule")
+                && !p.get("sub_rule").isJsonNull()
+                && "riichi/washizu".equals(p.get("sub_rule").getAsString());
+    }
+
+    /** True only for public transparent tiles that may appear in the decorative desk projection. */
+    public static boolean publicGlassMapSource(int raw) {
+        if (!WashizuTiles.isTransparent(raw)) return false;
+        int base = WashizuTiles.baseFace(raw);
+        if (base == 0 || base == 37 || base < 0) return false;
+        int face = TableWall.face(base);
+        return face >= 0 && face <= TileGlass.LAST_GLASS_FACE;
+    }
+
+    /** Decorative top-down copies of only public transparent hand/draw tiles; opaque masks are skipped. */
+    public static List<Tile> glassMapTiles(int seat, List<Integer> rawCodes) {
+        List<Tile> result = new ArrayList<>();
+        int count = 0;
+        for (int raw : rawCodes) if (publicGlassMapSource(raw)) count++;
+        int index = 0;
+        for (int i = 0; i < rawCodes.size(); i++) {
+            int raw = rawCodes.get(i);
+            if (!publicGlassMapSource(raw)) continue;
+            int face = TableWall.face(WashizuTiles.baseFace(raw));
+            result.add(glassMapTile("glassmap-" + seat + "-" + i, seat, face, index++, count));
+        }
+        return List.copyOf(result);
+    }
+
+    public static Tile glassMapTile(String key, int seat, int face, int index, int count) {
+        float step = TileGeometry.WIDTH * TileGeometry.GLASSMAP_SCALE + TileGeometry.GAP;
+        float along = (index - (count - 1) * .5f) * step;
+        Tile base = tile(key, seat, face, along, GLASSMAP_AWAY, false, false);
+        float y = 1.003f + TileGeometry.THICKNESS * TileGeometry.GLASSMAP_SCALE / 2;
+        return base.pose(base.x(), y, base.z(), base.yaw(), -90, face)
+                .scaled(TileGeometry.GLASSMAP_SCALE)
+                .withTransparent(true);
+    }
+
+    /** Revealed dora indicator resting face-up on the table dora rack (hole wall mode). */
+    public static Tile doraRackTile(String key, int face, boolean transparent, int index) {
+        float step = TileGeometry.WIDTH * DORA_RACK_SCALE + TileGeometry.GAP;
+        float along = (index - 2) * step;
+        Tile base = tile(key, 0, face, along, DORA_RACK_AWAY, false, false);
+        float y = 1.003f + TileGeometry.THICKNESS * DORA_RACK_SCALE / 2;
+        return base.pose(base.x(), y, base.z(), base.yaw(), -90, face)
+                .scaled(DORA_RACK_SCALE)
+                .withTransparent(transparent && face >= 0 && face <= TileGlass.LAST_GLASS_FACE);
+    }
+
+    public static Tile holeTile(String key, int seat, int face, float lift) {
+        return new Tile(
+                key,
+                seat,
+                face,
+                0f,
+                HOLE_SURFACE_Y + lift,
+                0f,
+                seat * 90f,
+                false,
+                false,
+                90,
+                HOLE_TILE_SCALE);
+    }
+
+    public static Tile holeTile(String key, int seat, float lift) {
+        return holeTile(key, seat, -1, lift);
+    }
 
     public static Tile handTile(
             String key, int seat, int face, int index, float scale, boolean drawn, boolean faceUp) {

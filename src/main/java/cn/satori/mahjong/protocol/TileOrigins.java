@@ -47,6 +47,8 @@ final class TileOrigins {
                                 && !used.contains(t.key())).findFirst().orElse(null);
                     put(tile, drawn != null ? drawn : matchingHand(tile));
                 }
+            } else if (tile.key().startsWith("wall-") && wall != null && wall.hole) {
+                put(tile, holeOrigin("hole-wall-" + tile.key(), tile.seat()));
             } else if (tile.key().startsWith("meld-")) {
                 JsonObject event =
                         event(
@@ -121,14 +123,18 @@ final class TileOrigins {
             boolean useWall = projected ? tile.key().endsWith("-drawn") : origin == null;
             JsonObject draw = event(events, tile.seat(), Set.of("tsumo"));
             if (useWall && wall != null && draw != null && !draw.has("hand_key")) {
-                String key = "wall-" + wall.drawnSlot(tile.seat());
-                origin =
-                        before.stream()
-                                .filter(t -> t.key().equals(key) && !used.contains(t.key()))
-                                .findFirst()
-                                .orElse(null);
-                if(origin == null && !wall.counted)
-                    throw new IllegalArgumentException("missing_draw_origin:" + key);
+                if (wall.hole) {
+                    origin = holeOrigin("hole-draw-" + wall.drawnSlot(tile.seat()), tile.seat());
+                } else {
+                    String key = "wall-" + wall.drawnSlot(tile.seat());
+                    origin =
+                            before.stream()
+                                    .filter(t -> t.key().equals(key) && !used.contains(t.key()))
+                                    .findFirst()
+                                    .orElse(null);
+                    if(origin == null && !wall.counted)
+                        throw new IllegalArgumentException("missing_draw_origin:" + key);
+                }
             }
             if (origin == null) {
                 JsonObject winEv = event(events, tile.seat(), Set.of("hora", "hu"));
@@ -165,9 +171,16 @@ final class TileOrigins {
     }
 
     private Tile wallOrigin(TableWall wall, int seat) {
+        if (wall.hole) return holeOrigin("hole-draw-" + wall.drawnSlot(seat), seat);
         String key = "wall-" + wall.drawnSlot(seat);
         return before.stream().filter(t -> t.key().equals(key) && !used.contains(t.key()))
                 .findFirst().orElse(null);
+    }
+
+    private Tile holeOrigin(String key, int seat) {
+        Tile origin = Rinshan.holeOrigin(key, seat, -1);
+        used.add(origin.key());
+        return origin;
     }
 
     private void put(Tile tile, Tile origin) {

@@ -28,6 +28,8 @@ public final class TableWall {
     private final boolean shortWall;
 
     public final int rinshanSlot;
+    /** Washizu hole wall mode: no four-sided unflipped wall; draws and dora come from the center hole. */
+    public final boolean hole;
 
     TableWall(JsonObject raw) {
         this(raw, false);
@@ -38,6 +40,11 @@ public final class TableWall {
     }
 
     public TableWall(JsonObject raw, boolean riichi, List<Integer> physicalChairs, int rotation) {
+        this(raw, riichi, physicalChairs, rotation, false);
+    }
+
+    public TableWall(JsonObject raw, boolean riichi, List<Integer> physicalChairs, int rotation, boolean hole) {
+        this.hole = hole;
         counted = false;
         int players = raw.getAsJsonArray("drawn_slots").size();
         wallSize = raw.has("wall_size") ? raw.get("wall_size").getAsInt() : players == 3 ? 108 : 136;
@@ -106,6 +113,11 @@ public final class TableWall {
         return new TableWall(java.util.stream.IntStream.range(0, size).boxed().toList(), Math.min(135, size), false, 4, 136, 13, false);
     }
 
+    /** Return the same physical wall with the Washizu center-hole presentation flag applied. */
+    public TableWall withHole(boolean value) {
+        return hole == value ? this : new TableWall(this, value);
+    }
+
     public static TableWall projected(List<Integer> slots, int drawnSlot) {
         return projected(slots, drawnSlot, 4);
     }
@@ -127,6 +139,7 @@ public final class TableWall {
     }
 
     private TableWall(List<Integer> slots, int drawnSlot, boolean upperFirst, int players, int initialCount, int handSize, boolean riichi) {
+        hole = false;
         rinshanSlot = riichi && slots.contains(0) ? 0 : -1;
         counted=true;
         wallSize = initialCount;
@@ -156,6 +169,29 @@ public final class TableWall {
         firstDraw=upperFirst ? slot ^ 1 : slot;
         drawn=new JsonArray();
         for(int seat=0;seat < players; seat++) drawn.add(drawnSlot);
+    }
+
+    private TableWall(TableWall source, boolean hole) {
+        this.hole = hole;
+        wallSize = source.wallSize;
+        openingDice = source.openingDice;
+        visibleSlots = source.visibleSlots;
+        chairs = source.chairs;
+        rotation = source.rotation;
+        slotOffset = source.slotOffset;
+        counted = source.counted;
+        roller = source.roller;
+        dealing = source.dealing;
+        dice = source.dice;
+        remaining = source.remaining;
+        deadWall = source.deadWall;
+        deal = source.deal;
+        indicators = source.indicators;
+        firstDraw = source.firstDraw;
+        openingRemainingMillis = source.openingRemainingMillis;
+        drawn = source.drawn;
+        shortWall = source.shortWall;
+        rinshanSlot = source.rinshanSlot;
     }
 
     private static List<Integer> ints(JsonArray values) {

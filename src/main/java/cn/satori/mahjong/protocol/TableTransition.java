@@ -479,6 +479,7 @@ final class TableTransition {
     }
 
     private List<Tile> opening(float time, UnaryOperator<Tile> viewTransform) {
+        if (wall != null && wall.hole) return openingHole(time, viewTransform);
         List<Tile> frame = new ArrayList<>();
         // Include the extra opening tile even when it joins the dealer's standing hand.
         Set<Integer> remaining = new HashSet<>(wall.visibleSlots);
@@ -538,7 +539,8 @@ final class TableTransition {
                                         t < .5f ? -1 : tile.face())
                                 .rolled(tile.roll() * t)
                                 .projected(TileViewTransform.blend(null, tile.viewTransform(), t)));
-            } else if (!tile.key().startsWith("wall-")) frame.add(tile);
+            } else if (!tile.key().startsWith("wall-") && !tile.key().startsWith("glassmap-"))
+                frame.add(tile);
         }
         for (int i = 0; i < wall.wallSize; i++) {
             if (!initialWall.contains(i) || moving.contains(i)) continue;
@@ -549,6 +551,62 @@ final class TableTransition {
                         ? Rinshan.opening(settled, wall.rinshanSlot, (time - Rinshan.START) / Rinshan.DURATION, wall)
                         : settled);
             } else frame.add(wall.openingTile(i, 0));
+        }
+        return List.copyOf(frame);
+    }
+
+    /** Washizu hole wall mode: no pre-laid four-sided wall, every deal tile leaves the center hole. */
+    private List<Tile> openingHole(float time, UnaryOperator<Tile> viewTransform) {
+        List<Tile> frame = new ArrayList<>();
+        time -= wall.extraRollMillis() / 1000f;
+        if (time < TableDice.SINGLE_DEAL_START) return List.copyOf(frame);
+        int[] handIndex = new int[4];
+        for (Tile original : target) {
+            Tile tile = viewTransform.apply(original);
+            if (openingHand(tile)) {
+                int index = handIndex[tile.seat()]++;
+                boolean drawn = tile.key().endsWith("-drawn");
+                var deal = wall.deal.stream()
+                        .filter(d -> d.seat() == tile.seat() && d.index() == index)
+                        .findFirst().orElse(null);
+                boolean extra = drawn || deal == null && index == 13;
+                if (!extra && deal == null) {
+                    frame.add(tile);
+                    continue;
+                }
+                float raw;
+                if (extra) {
+                    if (drawn && openingHasTsumo) raw = (time - TableDice.SINGLE_DEAL_START - 1.75f) / .120f;
+                    else if (jumpDeal) raw = (time - TableDice.SINGLE_DEAL_START - 12 * .075f) / .3f;
+                    else raw = (time - TableDice.SINGLE_DEAL_START - 1.40f) / .24f;
+                } else {
+                    raw = (time - TableDice.SINGLE_DEAL_START - deal.packet() * .075f) / .3f;
+                }
+                if (raw <= 0) continue;
+                float t = drawn && openingHasTsumo ? Math.clamp(raw, 0, 1) : ease(raw);
+                Tile origin =
+                        TableLayout.holeTile(
+                                "hole-deal-" + tile.seat() + "-" + index,
+                                tile.seat(),
+                                -1,
+                                0f);
+                frame.add(
+                        tile.pose(
+                                        origin.x() + (tile.x() - origin.x()) * t,
+                                        origin.y()
+                                                + (tile.y() - origin.y()) * t
+                                                + (drawn && openingHasTsumo
+                                                        ? 0
+                                                        : (float) Math.sin(t * Math.PI) * .16f),
+                                        origin.z() + (tile.z() - origin.z()) * t,
+                                        tile.yaw(),
+                                        90 + shortest(tile.pitch() - 90) * t,
+                                        t < .5f ? -1 : tile.face())
+                                .rolled(tile.roll() * t)
+                                .projected(TileViewTransform.blend(null, tile.viewTransform(), t)));
+            } else if (!tile.key().startsWith("glassmap-")) {
+                frame.add(tile);
+            }
         }
         return List.copyOf(frame);
     }

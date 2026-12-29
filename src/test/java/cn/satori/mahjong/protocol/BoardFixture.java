@@ -61,10 +61,15 @@ final class BoardFixture implements TableLayout.View, ExchangeSelection.Choices 
         var display = data.getAsJsonObject("display");
         var reaction = display.get("reaction_discard");
         reactionDiscard = reaction.isJsonNull() ? null : validateReaction(reaction);
+        boolean washizuHole =
+                data.getAsJsonObject("public").has("washizu_layouts")
+                        && !data.getAsJsonObject("public").get("washizu_layouts").isJsonNull()
+                        && data.getAsJsonObject("public").get("washizu_layouts").getAsBoolean();
         wall =
                 display.get("wall").isJsonNull()
                         ? null
-                        : new TableWall(display.getAsJsonObject("wall"), ruleMode().equals("riichi"));
+                        : new TableWall(display.getAsJsonObject("wall"), ruleMode().equals("riichi"))
+                                .withHole(washizuHole);
         if (wall == null && !Set.of("waiting_players", "ready", "cancelled").contains(status()))
             throw new IllegalArgumentException("missing_round_wall");
     }

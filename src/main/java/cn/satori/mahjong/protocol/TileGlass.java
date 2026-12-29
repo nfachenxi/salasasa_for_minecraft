@@ -9,10 +9,17 @@ import org.joml.Vector3f;
  * the embedded face quad geometry (including its back-view UV correction), and the glass colours.
  */
 public final class TileGlass {
-    /** Translucent ice-blue wash over the face; alpha values are intentionally below opaque. */
-    public static final int FRONT_COLOR = 0x38A8DCF5;
-    public static final int BACK_COLOR = 0x6287CDEB;
-    public static final int EDGE_COLOR = 0x8AB4E4FA;
+    /**
+     * Translucent ice-blue glass shell. Alphas 0.50 / 0.60 / 0.75 separate the transparent
+     * glass tile from the fully opaque ivory solid tile while keeping faces readable.
+     */
+    public static final int FRONT_COLOR = 0x80A8DCF5;
+    public static final int BACK_COLOR = 0x9987CDEB;
+    public static final int EDGE_COLOR = 0xBFB4E4FA;
+
+    /** Embedded face alpha: 0.66 keeps the face readable while showing the glass backing. */
+    public static final float INNER_ALPHA = .66f;
+    public static final int INNER_ALPHA_BYTE = Math.round(INNER_ALPHA * 255f);
 
     /** Only real tile faces (0..36) are glass; the 37 back/mask placeholder stays opaque. */
     public static final int LAST_GLASS_FACE = 36;
@@ -55,6 +62,11 @@ public final class TileGlass {
 
     public static int shellColor(int side) {
         return side == 4 ? FRONT_COLOR : side == 5 ? BACK_COLOR : EDGE_COLOR;
+    }
+
+    /** Apply the translucent embedded-face alpha to a presentation style tint. */
+    public static int innerColor(int tint) {
+        return (tint & 0x00FFFFFF) | (INNER_ALPHA_BYTE << 24);
     }
 
     /** GUI tile lookup strips the transparency flag so flagged codes never index past the face atlas. */

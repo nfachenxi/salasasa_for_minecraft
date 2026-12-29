@@ -132,7 +132,7 @@ public final class TableSession implements AutoCloseable {
 
     private boolean linkHealth(ServerPlayer player, boolean restored) {
         if (!healthLinkedMatch || player == null || !matchSeats.containsKey(player.getUUID())) return false;
-        if (player.getServer() != null) healthServer = player.getServer();
+        if (player.level() instanceof ServerLevel level && level.getServer() != null) healthServer = level.getServer();
         healthAccess.player = player;
         UUID id = player.getUUID();
         if (!healthGuard.link(id, healthAccess, restored)) return false;

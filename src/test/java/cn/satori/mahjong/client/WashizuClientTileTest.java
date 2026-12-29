@@ -2,9 +2,14 @@ package cn.satori.mahjong.client;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import cn.satori.mahjong.protocol.TableLayout;
+import cn.satori.mahjong.protocol.TableScene;
 import cn.satori.mahjong.protocol.WashizuTiles;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class WashizuClientTileTest {
@@ -129,6 +134,105 @@ class WashizuClientTileTest {
         assertTrue(compact.confirmY() + RoundResultPanel.BUTTON_HEIGHT <= compact.bottom());
         assertTrue(compact.confirmY() + RoundResultPanel.BUTTON_HEIGHT <= 240);
         assertEquals(1f, panel.layout(420, 400).scale());
+    }
+
+    private static JsonObject layoutPacket(String id, int revision, boolean automatic, List<Integer> order) {
+        var packet = new JsonObject();
+        packet.addProperty("type", "gamestate/local_hand_layout");
+        packet.addProperty("gamestate_id", id);
+        packet.addProperty("player_index", 0);
+        var layout = new JsonObject();
+        layout.addProperty("revision", revision);
+        layout.addProperty("automatic", automatic);
+        var slots = new JsonArray();
+        for (int index : order) slots.add(index);
+        layout.add("order", slots);
+        packet.add("local_hand_layout", layout);
+        return packet;
+    }
+
+    private static PlayBoard washizuBoard() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        int[] hand = {15 | FLAG, 12, 13 | FLAG, 14, 17 | FLAG, 18, 21 | FLAG, 23, 25 | FLAG, 31, 33 | FLAG, 35, 36 | FLAG};
+        var gameInfo = new JsonObject();
+        gameInfo.addProperty("gamestate_id", "washizu-board");
+        gameInfo.addProperty("room_rule", "riichi");
+        gameInfo.addProperty("sub_rule", "riichi/washizu");
+        gameInfo.addProperty("current_round", 1);
+        gameInfo.addProperty("hand_serial", 1);
+        gameInfo.addProperty("dealer_index", 0);
+        gameInfo.addProperty("view_player_index", 0);
+        gameInfo.addProperty("action_tick", 1);
+        gameInfo.addProperty("tile_count", 0);
+        gameInfo.addProperty("washizu_layouts", true);
+        gameInfo.addProperty("auto_sort_default", false);
+        gameInfo.addProperty("washizu_desk_projection", true);
+        var players = new JsonArray();
+        for (int seat = 0; seat < 4; seat++) {
+            var row = new JsonObject();
+            row.addProperty("player_index", seat);
+            row.addProperty("username", "p" + seat);
+            row.addProperty("hand_tiles_count", hand.length);
+            row.add("discard_tiles", new JsonArray());
+            row.add("combination_mask", new JsonArray());
+            row.add("huapai_list", new JsonArray());
+            row.addProperty("has_draw_slot", false);
+            row.addProperty("riichi_accepted", false);
+            row.addProperty("dingque_suit", 0);
+            if (seat == 0) {
+                var tiles = new JsonArray();
+                for (int code : hand) tiles.add(code);
+                row.add("hand_tiles", tiles);
+            } else {
+                row.add("hand_tiles", new JsonArray());
+            }
+            players.add(row);
+        }
+        gameInfo.add("players_info", players);
+        var packet = new JsonObject();
+        packet.addProperty("type", "gamestate/game_start");
+        packet.add("game_info", gameInfo);
+        var board = new PlayBoard(null);
+        board.accept(packet);
+        return board;
+    }
+
+    @Test
+    void glassmapTilesSkipOpaqueMasksAndAreNeverSelectable() {
+        var mapped = TableLayout.glassMapTiles(3, List.of(
+                15 | FLAG, 0, 37, 37 | FLAG, 16 | FLAG, 0 | FLAG));
+        assertEquals(2, mapped.size());
+        assertEquals(List.of("glassmap-3-0", "glassmap-3-4"), mapped.stream().map(TableScene.Tile::key).toList());
+        assertEquals(List.of(4, 5), mapped.stream().map(TableScene.Tile::face).toList());
+        assertTrue(mapped.stream().allMatch(TableScene.Tile::transparent));
+        assertFalse(PlayBoard.selectableTile(mapped.getFirst()));
+        var hand = TableLayout.handTile("hand-0-0", 0, 4, 0, 1, false, false);
+        assertTrue(PlayBoard.selectableTile(hand));
+        assertFalse(PlayBoard.selectableTile(null));
+    }
+
+    @Test
+    void washizuDefaultsToManualOrderAndRespectsExplicitAutomaticFlag() {
+        var board = washizuBoard();
+        assertFalse(board.autoSortState(), "Washizu starts unsorted in physical draw order");
+        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), board.handDisplayOrder());
+
+        var reversed = new ArrayList<Integer>();
+        for (int i = 12; i >= 0; i--) reversed.add(i);
+        board.accept(layoutPacket("washizu-board", 100, false, reversed));
+        assertFalse(board.autoSortState());
+        assertEquals(reversed, board.handDisplayOrder());
+
+        // An explicit automatic=false keeps manual state even with an empty order array.
+        board.accept(layoutPacket("washizu-board", 101, false, List.of()));
+        assertFalse(board.autoSortState());
+        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), board.handDisplayOrder());
+
+        // The sort button can explicitly return to automatic sorted presentation.
+        board.accept(layoutPacket("washizu-board", 102, true, List.of()));
+        assertTrue(board.autoSortState());
+        assertFalse(board.handDisplayOrder().equals(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)));
     }
 
     @Test

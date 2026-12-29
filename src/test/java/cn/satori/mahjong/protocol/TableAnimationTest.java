@@ -43,6 +43,41 @@ class TableAnimationTest {
     }
 
     @Test
+    void holeModeDoraIndicatorPullsFromTheCenterHoleAndLandsOnItsRack() {
+        var wall = new TableWall(
+                        ProtocolTest.projection(0).getAsJsonObject("display").getAsJsonObject("wall"), true)
+                .withHole(true);
+        var indicator = wall.indicators.getFirst();
+        var rack = TableLayout.doraRackTile(
+                "wall-" + indicator.slot(),
+                WashizuTiles.baseFace(indicator.face()),
+                WashizuTiles.isTransparent(indicator.face()),
+                0);
+        var kept = TableLayout.handTile("hand-0-0", 0, 5, 0, 1, false, false);
+        var before = List.of(kept);
+        var after = List.of(kept, rack);
+        var motion = new TableTransition(before, after,
+                events("[{\"type\":\"dora\"}]"), 0, wall);
+        var start = motion.sample(0).stream()
+                .filter(t -> t.key().equals(rack.key()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(0f, start.x(), .00001f);
+        assertEquals(0f, start.z(), .00001f);
+        assertEquals(TableLayout.HOLE_SURFACE_Y, start.y(), .00001f);
+        assertEquals(-1, start.face());
+        var mid = motion.sample(200_000_000L).stream()
+                .filter(t -> t.key().equals(rack.key()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(Math.hypot(mid.x(), mid.z()) > 0f, "dora indicator leaves the hole");
+        assertEquals(after, motion.sample(500_000_000L));
+        assertEquals(rack.face(), motion.sample(500_000_000L).getLast().face());
+        assertEquals(-90f, rack.pitch());
+        assertEquals(TableLayout.DORA_RACK_AWAY, rack.z(), .00001f);
+    }
+
+    @Test
     void drawSettlementTipsOnlyTheRevealedHand() {
         var hidden = TableLayout.handTile("hand-0-0", 0, 37, 0, 1, false, false);
         var unopened = TableLayout.handTile("hand-1-0", 1, 37, 0, 1, false, false);

@@ -163,6 +163,74 @@ class TransparentTileRenderTest {
         assertNotEquals(front, back);
         assertTrue((back >>> 24) > (front >>> 24));
         assertTrue((edge >>> 24) > (back >>> 24));
+        assertEquals(.50f, (front >>> 24) / 255f, .02f);
+        assertEquals(.60f, (back >>> 24) / 255f, .02f);
+        assertEquals(.75f, (edge >>> 24) / 255f, .02f);
+    }
+
+    @Test
+    void embeddedFaceAlphaIsHalfTransparentAndKeepsStyleHue() {
+        assertTrue(TileGlass.INNER_ALPHA >= .62f && TileGlass.INNER_ALPHA <= .68f);
+        assertEquals(TileGlass.INNER_ALPHA, TileGlass.INNER_ALPHA_BYTE / 255f, .005f);
+        int inner = TileGlass.innerColor(0xFFFFFFFF);
+        assertEquals(TileGlass.INNER_ALPHA_BYTE, inner >>> 24);
+        assertEquals(0xFFFFFF, inner & 0xFFFFFF);
+        int styled = TileGlass.innerColor(0xFF7AAEFF);
+        assertEquals(TileGlass.INNER_ALPHA_BYTE, styled >>> 24);
+        assertEquals(0x7AAEFF, styled & 0xFFFFFF);
+        assertTrue(TileGlass.INNER_ALPHA < .84f, "face must be clearly more transparent than 0.84");
+    }
+
+    @Test
+    void innerTranslucentPipelineAndShellStagesKeepTheirOrder() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var texture = ResourceLocation.parse("satori_mahjong:textures/block/furniture/web_tile_blank.png");
+        var inner = RenderCompat.tileGlassInner(texture);
+        var shell = RenderCompat.tileGlassShell(texture);
+        assertNotSame(inner, shell);
+        //? if >=1.21.9 {
+        /*assertTrue(inner.pipeline().getBlendFunction().isPresent());
+        assertTrue(shell.pipeline().getBlendFunction().isPresent());
+        *///?} else {
+        assertSame(RenderType.entityTranslucent(texture), inner);
+        assertSame(RenderType.entityTranslucentEmissive(texture, false), shell);
+        //?}
+        //? if >=1.21.9 {
+        /*var buffers = new SubmitBufferSource();
+        // Deliberately visit front, inner, back out of order; fixed submit layers keep them ordered.
+        buffers.getGlassFrontBuffer(shell).addVertex(0, 0, 0);
+        buffers.getGlassInnerBuffer(inner).addVertex(0, 0, 0);
+        buffers.getGlassBackBuffer(shell).addVertex(0, 0, 0);
+        buffers.getBuffer(inner).addVertex(0, 0, 0);
+        var collector = new SubmitNodeStorage();
+        buffers.flush(collector);
+        assertEquals(List.of(0, 1, 2, 3), List.copyOf(collector.getSubmitsPerOrder().keySet()));
+        *///?}
+    }
+
+    @Test
+    void deskProjectionMapsOnlyPublicTransparentHandAndDrawTiles() {
+        List<Integer> raw = List.of(
+                15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG);
+        var mapped = TableLayout.glassMapTiles(2, raw);
+        assertEquals(3, mapped.size());
+        assertEquals(
+                List.of("glassmap-2-0", "glassmap-2-5", "glassmap-2-6"),
+                mapped.stream().map(Tile::key).toList());
+        assertEquals(List.of(4, 5, 34), mapped.stream().map(Tile::face).toList());
+        for (var tile : mapped) {
+            assertTrue(tile.transparent());
+            assertTrue(TileGlass.isGlass(tile));
+            assertEquals(-90f, tile.pitch());
+            assertEquals(TileGeometry.GLASSMAP_SCALE, tile.scale(), .0001f);
+        }
+        assertFalse(TableLayout.publicGlassMapSource(0));
+        assertFalse(TableLayout.publicGlassMapSource(37));
+        assertFalse(TableLayout.publicGlassMapSource(0 | FLAG));
+        assertFalse(TableLayout.publicGlassMapSource(37 | FLAG));
+        assertFalse(TableLayout.publicGlassMapSource(15));
+        assertTrue(TableLayout.publicGlassMapSource(15 | FLAG));
     }
 
     @Test

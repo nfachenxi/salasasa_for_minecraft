@@ -3,6 +3,7 @@ package cn.satori.mahjong.protocol;
 import cn.salasasa.platform.ProjectedWall;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,35 @@ class ProjectedKongWallTest {
             assertEquals(after, motion.sample(1_000_000_000L));
         }
         assertTrue(wall.frame(0).remaining.isEmpty());
+    }
+
+    @Test
+    void holeWallDrawAndKongReplacementSynthesizeTheCenterHoleOrigin() {
+        var wall = new ProjectedWall();
+        wall.restore(PAIRED_TAIL, 3, 0);
+        var before = new ArrayList<TableScene.Tile>();
+        var kept = TableLayout.handTile("hand-0-0", 0, 5, 0, 1, false, false);
+        before.add(kept);
+        wall.draw(true);
+        var current = wall.frame(2).withHole(true);
+        var after = new ArrayList<>(before);
+        var drawn = TableLayout.handTile("hand-0-drawn", 0, 7, 1, 1, true, false);
+        after.add(drawn);
+        var events = JsonParser.parseString("[{type:tsumo,actor:0}]").getAsJsonArray();
+        var motion = assertDoesNotThrow(() -> new TableTransition(before, after, events, 0, current));
+        var start = motion.sample(0).stream()
+                .filter(t -> t.key().equals("hand-0-drawn"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(0f, start.x(), .00001f);
+        assertEquals(TableLayout.HOLE_SURFACE_Y, start.y(), .00001f);
+        assertEquals(0f, start.z(), .00001f);
+        assertEquals(-1, start.face());
+        assertEquals(after, motion.sample(250_000_000L));
+        var hole = TableLayout.holeTile("hole-rinshan-0", 0, -1, 0);
+        assertEquals(hole, Rinshan.hole(0, 0f));
+        assertEquals(hole.x(), Rinshan.holeOrigin("hole-x", 0, -1).x());
+        assertEquals(hole.z(), Rinshan.holeOrigin("hole-x", 0, -1).z());
     }
 
     private static ArrayList<TableScene.Tile> tiles(TableWall wall) {

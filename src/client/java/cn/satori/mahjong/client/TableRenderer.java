@@ -44,6 +44,7 @@ import java.util.*;
         int tableLight;
         int rackViewer;
         int destroyStage = -1;
+        boolean holeWall;
         String feltTexture = "felt";
         String leatherTexture = "leather";
         String walnutTexture = "walnut";
@@ -67,6 +68,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         int tableLight;
         int rackViewer;
         int destroyStage = -1;
+        boolean holeWall;
         String feltTexture = "felt";
         String leatherTexture = "leather";
         String walnutTexture = "walnut";
@@ -84,6 +86,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
     private final TableCenterRenderer center;
     private final TableVillagerModel villager = new TableVillagerModel();
     private final ElectricTableModel furniture = new ElectricTableModel();
+    private final ElectricTableModel holeFurniture = new ElectricTableModel(true);
     private final TableDiceModel diceModel = new TableDiceModel();
 
     public TableRenderer(BlockEntityRendererProvider.Context context) {
@@ -112,6 +115,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         state.rotation = 0;
         state.reaction = null;
         state.rackViewer = -1;
+        state.holeWall = false;
         state.reactionEdges = List.of();
         state.complete =
                 table.getLevel() != null
@@ -152,6 +156,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.rotation =
                     TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
             state.rackViewer = salasasa.board.viewer;
+            state.holeWall = salasasa.board.holeWallMode();
             String reactKey = salasasa.board.reactionDiscardKey();
             if (reactKey != null) {
                 reactionKey(table, state, reactKey, camera);
@@ -171,6 +176,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.center = localWorld.center();
             state.indicatorPulse = 0.5f + 0.5f * (float) Math.cos(state.time * (2.0 * Math.PI / 1.4));
             state.rotation = localWorld.rotation();
+            state.holeWall = localWorld.holeWall();
             return;
         }
     }
@@ -320,7 +326,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                         2 * dir.getStepX(), 2.80, 2 * dir.getStepZ(), .016f);
             }
         }
-        furniture.submit(
+        (state.holeWall ? holeFurniture : furniture).submit(
                 pose,
                 buffers,
                 state.tableLight,
@@ -349,7 +355,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         TableTilePass.collect(state.pos, state.tiles, state.rotation, state.center, state.rackViewer);
         //?}
         for (var die : state.dice) diceModel.submit(die, pose, buffers, state.tableLight);
-        center.submit(state.center, pose, buffers, state.indicatorPulse);
+        center.submit(state.center, pose, buffers, state.indicatorPulse, state.holeWall);
         if (state.reaction != null) {
             ReactionTileAura.submit(state.reaction, state.time, pose, buffers);
         }

@@ -85,6 +85,26 @@ class RinshanTest {
         }
     }
 
+    @Test void holeModeReplacementOriginSitsInTheCenterHoleAndNeverNeedsAWallSlot() {
+        var hole = Rinshan.hole(2, 0f);
+        assertEquals("hole-rinshan-2", hole.key());
+        assertEquals(-1, hole.face());
+        assertEquals(0f, hole.x(), .00001f);
+        assertEquals(0f, hole.z(), .00001f);
+        assertEquals(TableLayout.HOLE_SURFACE_Y, hole.y(), .00001f);
+        assertEquals(2 * 90f, hole.yaw());
+        assertEquals(hole, TableLayout.holeTile("hole-rinshan-2", 2, -1, 0));
+        assertEquals(TableLayout.HOLE_SURFACE_Y, Rinshan.hole(2, .5f).y(), .00001f);
+        // Hole opening mode: no wall-<slot> target tiles, yet opening converges without throwing.
+        var wall = new TableWall(ProtocolTest.projection(0).getAsJsonObject("display").getAsJsonObject("wall"), true)
+                .withHole(true);
+        var target = List.of(TableLayout.handTile("hand-0-0", 0, 5, 0, 1, false, false));
+        var cues = JsonParser.parseString("[{type:start_kyoku}]").getAsJsonArray();
+        var animation = assertDoesNotThrow(() -> new TableTransition(List.of(), target, cues, 0, wall));
+        assertTrue(animation.sample(2_000_000_000L).stream().noneMatch(t -> t.key().startsWith("wall-")));
+        assertEquals(target, animation.sample(6_000_000_000L));
+    }
+
     @Test void onlyRiichiMovesAndAllWindDirectionsSlideOutward() {
         for (var rule : List.of(PAIRED_TAIL, FRONT)) {
             var wall = new ProjectedWall();

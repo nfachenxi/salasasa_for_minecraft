@@ -126,8 +126,9 @@ public final class TableTilePass {
             pose.popPose();
         }
         glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
+        for (var item : glass) submitGlassBackShell(buffers, item, tileLight);
         for (var item : glass) submitGlassInner(buffers, item, tileLight);
-        for (var item : glass) submitGlassShell(buffers, item, tileLight);
+        for (var item : glass) submitGlassFrontShell(buffers, item, tileLight);
     }
 
     private static ResourceLocation resolveFaceTex(TableScene.Tile tile, boolean voidTile) {
@@ -185,6 +186,8 @@ public final class TableTilePass {
         boolean savedDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean savedBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean savedDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int savedDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
         try {
             for (var table : TABLES.values()) {
                 pose.pushPose();
@@ -269,25 +272,35 @@ public final class TableTilePass {
             RenderSystem.setShader(() -> savedShader);
             RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
             RenderSystem.defaultBlendFunc();
-            RenderSystem.depthMask(true);
-            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(savedDepthMask);
+            GL11.glDepthFunc(savedDepthFunc);
             if (savedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (savedBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (savedCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
         }
     }
 
-    /** Opaque embedded faces first, then far-to-near blended ice-blue shells with GL state restored. */
+    /**
+     * Per tile far-to-near compositing: back shell, half-transparent embedded face, front shell.
+     * GL depth writes are disabled for both shell passes and restored explicitly afterwards.
+     */
     private static void renderGlass(RenderBuffers buffers, List<GlassTile> glass) {
         if (glass.isEmpty()) return;
         glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
+        for (var item : glass) {
+            RenderSystem.depthMask(false);
+            submitGlassBackShell(buffers, item, RenderCompat.FULL_BRIGHT);
+            SOURCE.endBatch();
+            RenderSystem.depthMask(true);
+            submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT);
+            SOURCE.endBatch();
+            RenderSystem.depthMask(false);
+            submitGlassFrontShell(buffers, item, RenderCompat.FULL_BRIGHT);
+            SOURCE.endBatch();
+        }
         RenderSystem.depthMask(true);
-        for (var item : glass) submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT);
-        SOURCE.endBatch();
-        for (var item : glass) submitGlassShell(buffers, item, RenderCompat.FULL_BRIGHT);
-        SOURCE.endBatch();
     }
 
     public static void close() {
@@ -324,14 +337,15 @@ public final class TableTilePass {
         return 0xFFFFFFFF;
     }
 
-    /** Embedded opaque face card, visible from both sides with the back-view UV already corrected. */
+    /** Translucent embedded face card, visible from both sides with the back-view UV already corrected. */
     private static void submitGlassInner(RenderBuffers buffers, GlassTile glass, int light) {
-        var vc = buffers.getBuffer(RenderCompat.entitySolid(glass.faceTex()));
+        var vc = buffers.getGlassInnerBuffer(RenderCompat.tileGlassInner(glass.faceTex()));
         Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
+        int color = TileGlass.innerColor(glass.tint());
         for (var v : TileGlass.innerFaceQuads()) {
             Vector3f normal = normalMatrix.transform(new Vector3f(v.nx(), v.ny(), v.nz())).normalize();
             vc.addVertex(glass.matrix(), v.x(), v.y(), v.z())
-                    .setColor(glass.tint())
+                    .setColor(color)
                     .setUv(v.u(), v.v())
                     .setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(light)
@@ -339,23 +353,54 @@ public final class TableTilePass {
         }
     }
 
-    /** Translucent ice-blue glass shell using one blank texture so far-to-near order stays in one batch. */
-    private static void submitGlassShell(RenderBuffers buffers, GlassTile glass, int light) {
-        var vc = buffers.getGlassShellBuffer(RenderCompat.tileGlassShell(GLASS_TEX));
+    private static void submitGlassBackShell(RenderBuffers buffers, GlassTile glass, int light) {
+        submitGlassShellSides(buffers, glass, light, false);
+    }
+
+    private static void submitGlassFrontShell(RenderBuffers buffers, GlassTile glass, int light) {
+        submitGlassShellSides(buffers, glass, light, true);
+    }
+
+    /** Back shell/edges flush first; the front face overlays the embedded card last. */
+    private static void submitGlassShellSides(
+            RenderBuffers buffers, GlassTile glass, int light, boolean frontOnly) {
+        var vc = frontOnly
+                ? buffers.getGlassFrontBuffer(RenderCompat.tileGlassShell(GLASS_TEX))
+                : buffers.getGlassBackBuffer(RenderCompat.tileGlassShell(GLASS_TEX));
         Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
         List<List<RoundedTileMesh.Vertex>> faces = RoundedTileMesh.faces();
-        for (int side = 0; side < 6; side++) {
-            int color = TileGlass.shellColor(side);
-            for (var v : faces.get(side)) {
-                Vector3f normal = normalMatrix.transform(new Vector3f(v.nx(), v.ny(), v.nz())).normalize();
-                vc.addVertex(glass.matrix(), v.x(), v.y(), v.z())
-                        .setColor(color)
-                        .setUv(v.u(), v.v())
-                        .setOverlay(OverlayTexture.NO_OVERLAY)
-                        .setLight(light)
-                        .setNormal(normal.x, normal.y, normal.z);
-            }
+        if (frontOnly) {
+            submitGlassFace(vc, faces.get(4), glass, normalMatrix, light);
+            return;
         }
+        submitGlassFace(vc, faces.get(5), glass, normalMatrix, light);
+        for (int side = 0; side < 4; side++)
+            submitGlassFace(vc, faces.get(side), glass, normalMatrix, light);
+    }
+
+    private static void submitGlassFace(
+            com.mojang.blaze3d.vertex.VertexConsumer vc,
+            List<RoundedTileMesh.Vertex> face,
+            GlassTile glass,
+            Matrix3f normalMatrix,
+            int light) {
+        int side = face.isEmpty() ? 4 : roundedSide(face);
+        int color = TileGlass.shellColor(side);
+        for (var v : face) {
+            Vector3f normal = normalMatrix.transform(new Vector3f(v.nx(), v.ny(), v.nz())).normalize();
+            vc.addVertex(glass.matrix(), v.x(), v.y(), v.z())
+                    .setColor(color)
+                    .setUv(v.u(), v.v())
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(light)
+                    .setNormal(normal.x, normal.y, normal.z);
+        }
+    }
+
+    private static int roundedSide(List<RoundedTileMesh.Vertex> face) {
+        // Faces 0..3 share the edge colour; only the front (+Z) and back (-Z) differ.
+        float nz = face.getFirst().nz();
+        return nz > .5f ? 4 : nz < -.5f ? 5 : 2;
     }
 
     private static void renderRack(

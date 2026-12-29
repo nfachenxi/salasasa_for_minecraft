@@ -53,6 +53,7 @@ final class PlayBoard {
     private int playerCount = 4;
     private List<Integer> physicalChairs = List.of();
     private boolean qingque, unlimited, withdrew, competitiveWashizu;
+    private boolean washizu, washizuDeskProjection, washizuHoleWall, washizuDefaultManual;
     private boolean endingUnlimited;
     private int unlimitedRevision = -1;
     private int hongqueVersion = -1, hongqueEvent = -1, hongqueResultRound = -1;
@@ -110,6 +111,9 @@ final class PlayBoard {
     private long autoAfter;
     boolean finished() { return ended; }
     List<String> finalRanks() { return finalRanks; }
+    boolean autoSortState() { return autoSort; }
+    boolean holeWallMode() { return washizuHoleWall; }
+    List<Integer> handDisplayOrder() { return displayOrder(seats[viewer]); }
     private long actionDeadline;
     private long pausedAt;
     private int stepTime;
@@ -281,6 +285,7 @@ final class PlayBoard {
         presentation.tenhouState(false, -1, List.of(), List.of());
         ended = false;
         competitiveWashizu = false;
+        washizu = washizuDeskProjection = washizuHoleWall = washizuDefaultManual = false;
         id = "";
         options = List.of();
         status = "";
@@ -1167,6 +1172,7 @@ final class PlayBoard {
 
     private void updateScene(TableCenter center, JsonArray events, long now, boolean snapshot) {
         TableWall wallFrame = physicalWall != null ? physicalWall : wall.frame(wallSize(), channel.equals("hongque"));
+        if (washizuHoleWall) wallFrame = wallFrame.withHole(true);
         scene.setAnimationSpeed(PlayPreferences.animationSpeed());
         scene.catchUpLive(now);
         scene.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
@@ -1415,8 +1421,15 @@ final class PlayBoard {
     }
 
     private void snapshot(JsonObject j, boolean continuing, int view, boolean openingHands) {
+        washizu = bool(j, "washizu_layouts") || text(j, "sub_rule").equals("riichi/washizu");
+        washizuDeskProjection =
+                washizu && (!j.has("washizu_desk_projection") || bool(j, "washizu_desk_projection"));
+        washizuHoleWall = washizu;
+        washizuDefaultManual = washizu && (!j.has("auto_sort_default") || !bool(j, "auto_sort_default"));
         if (!active || !id.equals(text(j, "gamestate_id")) || round != number(j, "current_round", 0)) {
-            autoSort = !j.has("washizu_layouts") || j.get("washizu_layouts").isJsonNull();
+            autoSort =
+                    !washizuDefaultManual
+                            && (!j.has("auto_sort_default") || bool(j, "auto_sort_default"));
             autoFlower = true;
             autoWin = autoPass = autoCut = false;
         }
@@ -1538,6 +1551,7 @@ final class PlayBoard {
                     s.melds.add(mask);
                 }
         }
+        if (washizuDefaultManual && seats[viewer].handOrder.isEmpty()) autoSort = false;
         if (j.has("unlimited_info")) updateUnlimited(j.getAsJsonObject("unlimited_info"));
         physicalWall = channel.equals("riichi") && j.has("wall") ? readWall(j) : null;
         if (physicalWall == null) restoreWall(number(j, "replacement_draws", completedReplacements()));
@@ -1851,10 +1865,12 @@ final class PlayBoard {
             int firstTile = list.size();
             Seat s = seats[seat];
             int position = 0;
+            List<Integer> glassSources = washizuDeskProjection ? new ArrayList<>() : null;
             for (int index : displayOrder(s)) {
                 boolean drawn = separateDraw(s) && index == s.hand.size() - 1 && position == s.hand.size() - 1;
                 boolean revealed = s.revealed;
                 int rawHandTile = s.hand.get(index);
+                if (glassSources != null) glassSources.add(rawHandTile);
                 Tile handTile = TableLayout.handTile(
                                 handKey(seat, index),
                                 seat,
@@ -1883,6 +1899,7 @@ final class PlayBoard {
                 }
                 list.add(handTile);
             }
+            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, glassSources));
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < s.river.size(); i++) {
                 int rawRiver = s.river.get(i);
@@ -1909,8 +1926,31 @@ final class PlayBoard {
                 for (int i = firstTile; i < list.size(); i++) list.set(i, TableLayout.rotateSeat(list.get(i), displayed));
             }
         }
-        for (int i : wallFrame.visibleSlots)
-            list.add(wallFrame.displayTile(i, channel.equals("riichi") ? dora : List.of()));
+        if (washizuHoleWall) {
+            int rackIndex = 0;
+            if (!wallFrame.indicators.isEmpty()) {
+                for (var indicator : wallFrame.indicators)
+                    list.add(
+                            TableLayout.doraRackTile(
+                                    "wall-" + indicator.slot(),
+                                    WashizuTiles.baseFace(indicator.face()),
+                                    WashizuTiles.isTransparent(indicator.face()),
+                                    rackIndex++));
+            } else if (channel.equals("riichi")) {
+                for (int i = 0; i < dora.size(); i++) {
+                    int raw = dora.get(i);
+                    list.add(
+                            TableLayout.doraRackTile(
+                                    "wall-" + (4 + 2 * i),
+                                    face(raw),
+                                    WashizuTiles.isTransparent(raw),
+                                    rackIndex++));
+                }
+            }
+        } else {
+            for (int i : wallFrame.visibleSlots)
+                list.add(wallFrame.displayTile(i, channel.equals("riichi") ? dora : List.of()));
+        }
         return list;
     }
 
@@ -2557,11 +2597,16 @@ final class PlayBoard {
             var lifted = HandTilePicker.project(client.pos, rotation,
                     selection.stream().map(this::liftDiscardSelection).toList(), owner, width, height);
             for (var region : lifted)
-                if (region.contains(x, y)) return region.tile();
+                if (region.contains(x, y) && selectableTile(region.tile())) return region.tile();
         }
         for (var region : HandTilePicker.project(client.pos, rotation, selection, owner, width, height))
-            if (region.contains(x, y)) return region.tile();
+            if (region.contains(x, y) && selectableTile(region.tile())) return region.tile();
         return null;
+    }
+
+    /** Decorative glassmap copies never take part in hover, click, drag or discard selection. */
+    static boolean selectableTile(Tile tile) {
+        return tile != null && !tile.key().startsWith("glassmap-");
     }
 
     boolean canPeekMeld(int seat) {
@@ -2670,7 +2715,11 @@ final class PlayBoard {
         seat.handOrder = List.copyOf(order);
         if (actor == viewer) {
             handDrag.clear();
-            autoSort = order.isEmpty();
+            boolean automatic =
+                    layout.has("automatic") && !layout.get("automatic").isJsonNull()
+                            ? layout.get("automatic").getAsBoolean()
+                            : order.isEmpty();
+            autoSort = automatic;
             lastSentHoverIndex = -1;
         }
         return true;

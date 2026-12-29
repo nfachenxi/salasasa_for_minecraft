@@ -44,6 +44,84 @@ class TableWallTest {
         }
     }
 
+    private static JsonObject washizuProjection(int seat) {
+        int flag = WashizuTiles.TRANSPARENT_BIT;
+        var raw = ProtocolTest.projection(seat);
+        var pub = raw.getAsJsonObject("public");
+        pub.addProperty("washizu_layouts", true);
+        pub.addProperty("washizu_desk_projection", true);
+        var hand = new JsonArray();
+        int[] codes = {
+            15 | flag, 0, 37, 37 | flag, 16 | flag, 17 | flag, 18 | flag,
+            19 | flag, 21, 22 | flag, 23, 24 | flag, 25
+        };
+        for (int i = 0; i < codes.length; i++) {
+            var tile = new JsonObject();
+            tile.addProperty("tile_id", codes[i]);
+            tile.addProperty("slot_id", "h-" + i);
+            hand.add(tile);
+        }
+        raw.getAsJsonObject("private").add("hand", hand);
+        return raw;
+    }
+
+    private static BoardFixture washizuView(int seat) {
+        var raw = washizuProjection(seat);
+        return new BoardFixture(raw, UUID.fromString(raw.get("game_id").getAsString()), seat);
+    }
+
+    @Test
+    void holeWallHidesUnflippedWallsAndShowsIndicatorsOnTheDoraRack() {
+        var view = washizuView(0);
+        assertTrue(view.wall.hole);
+        var tiles = TableScene.layout(view);
+        var wallTiles = tiles.stream().filter(t -> t.key().startsWith("wall-")).toList();
+        assertEquals(view.wall.indicators.size(), wallTiles.size());
+        for (var indicator : view.wall.indicators) {
+            var shown = wallTiles.stream()
+                    .filter(t -> t.key().equals("wall-" + indicator.slot()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(indicator.face() & ~WashizuTiles.TRANSPARENT_BIT, shown.face());
+            assertEquals(-90f, shown.pitch());
+            assertEquals(TableLayout.DORA_RACK_SCALE, shown.scale(), .0001f);
+            assertTrue(Math.abs(shown.z() - TableLayout.DORA_RACK_AWAY) < .0001f);
+        }
+        assertTrue(wallTiles.stream().allMatch(t -> t.face() >= 0), "no unflipped wall tiles");
+        assertEquals(0, tiles.stream().filter(t -> t.key().startsWith("wall-") && t.face() < 0).count());
+    }
+
+    @Test
+    void washizuDeskProjectionMapsOnlyPublicTransparentHandTiles() {
+        var view = washizuView(0);
+        var mapped = TableScene.layout(view).stream()
+                .filter(t -> t.key().startsWith("glassmap-"))
+                .toList();
+        // Private hand has 7 transparent real faces; 0/37 opaque masks must never map.
+        assertEquals(7, mapped.size());
+        assertTrue(mapped.stream().allMatch(t -> t.transparent() && TileGlass.isGlass(t)));
+        assertTrue(mapped.stream().allMatch(t -> t.face() >= 0 && t.face() <= 36));
+        assertTrue(mapped.stream().noneMatch(t -> t.face() == 37));
+        assertFalse(mapped.stream().anyMatch(t -> t.key().equals("glassmap-0-1")));
+        assertFalse(mapped.stream().anyMatch(t -> t.key().equals("glassmap-0-2")));
+        assertTrue(mapped.stream().allMatch(t -> t.seat() == 0 && t.pitch() == -90f));
+        assertTrue(mapped.stream().allMatch(t -> Math.abs(t.z() - TableLayout.GLASSMAP_AWAY) < .0001f));
+    }
+
+    @Test
+    void holeOpeningSkipsPrelaidWallAndDealsEveryTileFromTheCenter() {
+        var view = washizuView(0);
+        var target = TableScene.layout(view);
+        var cues = JsonParser.parseString("[{\"type\":\"start_kyoku\"}]").getAsJsonArray();
+        var animation = new TableTransition(List.of(), target, cues, 0, view.wall);
+        assertTrue(animation.sample(2_000_000_000L).isEmpty(), "no wall is pre-laid before dealing");
+        var frame = animation.sample(4_300_000_000L);
+        assertTrue(frame.stream().noneMatch(t -> t.key().startsWith("wall-") && t.face() < 0));
+        assertTrue(frame.stream().anyMatch(t -> Math.hypot(t.x(), t.z()) < 1.0f),
+                "an in-flight dealt tile starts from the center hole");
+        assertEquals(target, animation.sample(8_000_000_000L));
+    }
+
     private static JsonObject opening() throws IOException {
         try (var input = TableWallTest.class.getResourceAsStream("/electric-examples.json")) {
             return JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8))

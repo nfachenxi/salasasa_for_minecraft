@@ -20,6 +20,18 @@ public interface RenderBuffers {
         return getBuffer(renderType);
     }
 
+    default VertexConsumer getGlassBackBuffer(RenderType renderType) {
+        return getGlassShellBuffer(renderType);
+    }
+
+    default VertexConsumer getGlassInnerBuffer(RenderType renderType) {
+        return getBuffer(renderType);
+    }
+
+    default VertexConsumer getGlassFrontBuffer(RenderType renderType) {
+        return getGlassShellBuffer(renderType);
+    }
+
     void drawText(PoseStack pose, Component text, float x, float y, int color, boolean dropShadow,
                   Font.DisplayMode mode, int bgColor, int light);
 

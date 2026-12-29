@@ -14,6 +14,15 @@ public final class Rinshan {
         return tile(TableLayout.wall(slot, 0), progress);
     }
 
+    /** Washizu hole-wall replacement origin; no wall slot exists, so the tile rises from the hole. */
+    public static Tile holeOrigin(String key, int seat, int face) {
+        return TableLayout.holeTile(key, seat, face, 0f);
+    }
+
+    public static Tile hole(int seat, float progress) {
+        return holeOrigin("hole-rinshan-" + seat, seat, -1);
+    }
+
     static Tile tile(Tile top, float progress) {
         if (progress <= 0) return top;
         // Slide clear of the lower tile before descending, including at a corner break.
