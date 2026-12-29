@@ -34,6 +34,7 @@ final class TableTransition {
     private final Set<String> changedTiles = new HashSet<>();
     private final long start;
     private final float duration;
+    private final float speed;
     private final boolean opening;
     private final boolean jumpDeal;
     private final boolean openingHasTsumo;
@@ -44,6 +45,12 @@ final class TableTransition {
 
     TableTransition(
             List<Tile> before, List<Tile> after, JsonArray events, long start, TableWall wall) {
+        this(before, after, events, start, wall, 1f);
+    }
+
+    TableTransition(
+            List<Tile> before, List<Tile> after, JsonArray events, long start, TableWall wall, float animationSpeed) {
+        float speed = PlayTiming.clampAnimationSpeed(animationSpeed);
         boolean hasStart = events.asList().stream()
                 .map(JsonElement::getAsJsonObject)
                 .anyMatch(e -> e.get("type").getAsString().equals("start_kyoku"));
@@ -54,6 +61,7 @@ final class TableTransition {
         this.start = hasStart && remainingNs > 0 && fullOpeningNs > 0
                 ? start - (fullOpeningNs - remainingNs) : start;
         this.wall = wall;
+        this.speed = speed;
         target = after;
         var exchangeEvent =
                 events.asList().stream()
@@ -62,6 +70,8 @@ final class TableTransition {
                         .findFirst();
         exchange = exchangeEvent.map(e -> new ExchangeTileMotion(before, after, e)).orElse(null);
         float time = 0;
+        // The opening deal stays on the server's opening_millis clock so dice, wall and HUD stay aligned.
+        float cueSpeed = hasStart ? 1f : speed;
         for (JsonElement raw : events) {
             JsonObject event = raw.getAsJsonObject();
             String type = event.get("type").getAsString();
@@ -81,11 +91,12 @@ final class TableTransition {
                         default -> 0;
                     };
             if (length == 0) continue;
+            length = length / cueSpeed;
             if (event.has("announcement") && !(event.has("silent") && event.get("silent").getAsBoolean())) {
                 var action = TableActionCatalog.resolve(event.get("announcement").getAsString());
                 if (action != null && event.has("actor"))
                     announcements.add(new TableAnnouncements.Call(event.get("actor").getAsInt(), action,
-                            start + Math.round(time * 1_000_000_000.0)));
+                            start + Math.round(time * 1_000_000_000.0), cueSpeed));
             }
             cues.add(
                     new Cue(
@@ -174,7 +185,7 @@ final class TableTransition {
                     new Path(
                             origin,
                             next,
-                            cue.start + (direct ? .012f : 0),
+                            cue.start,
                             direct ? .120f : cue.duration,
                             !direct
                                             && !handSurvivor
@@ -255,6 +266,22 @@ final class TableTransition {
 
     List<TableAnnouncements.Call> announcements() { return announcements; }
 
+    /** Landing contact for draw/discard paths whose direct travel ends at 0.120s. */
+    static final float TILE_CONTACT_DELAY = .120f;
+
+    /** Voice delay matched to each action's reveal/cut beat, in unscaled seconds. */
+    static float actionDelaySeconds(String type) {
+        return switch (type) {
+            case "chi", "pon", "daiminkan", "ankan", "kakan" -> .20f;
+            case "reach", "reach_accepted" -> .14f;
+            case "buhua", "bupai" -> .10f;
+            case "hu", "hora" -> .20f;
+            case "ryukyoku" -> .30f;
+            case "sichuan_hu", "sichuan_flow_hu" -> .10f;
+            default -> 0f;
+        };
+    }
+
     List<TableScene.Sound> sounds() {
         var sounds = new ArrayList<TableScene.Sound>();
         for (Cue cue : cues) {
@@ -289,7 +316,10 @@ final class TableTransition {
                         default -> "";
                     };
             if (!name.isEmpty() && !name.equals("none")) {
-                float delay = name.startsWith("tile.") ? .132f : 0;
+                float soundScale = opening ? 1f : speed;
+                float delay = name.startsWith("tile.")
+                        ? TILE_CONTACT_DELAY / soundScale
+                        : actionDelaySeconds(cue.type) / soundScale;
                 sounds.add(
                         new TableScene.Sound(
                                 0,
@@ -484,7 +514,7 @@ final class TableTransition {
                 }
                 float raw;
                 if (extra) {
-                    if (drawn && openingHasTsumo) raw = (time - TableDice.SINGLE_DEAL_START - 1.762f) / .120f;
+                    if (drawn && openingHasTsumo) raw = (time - TableDice.SINGLE_DEAL_START - 1.75f) / .120f;
                     else if (jumpDeal) raw = (time - TableDice.SINGLE_DEAL_START - 12 * .075f) / .3f; // Guobiao 庄家跳墩一次摸14张
                     else raw = (time - TableDice.SINGLE_DEAL_START - 1.40f) / .24f; // Smooth final 14th tile draw inside the opening hold
                 } else {

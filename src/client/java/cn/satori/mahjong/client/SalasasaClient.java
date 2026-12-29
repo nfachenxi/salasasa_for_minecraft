@@ -235,7 +235,7 @@ final class SalasasaClient {
             var screen = RenderCompat.getScreen(mc);
             if (board.active) {
                 if (!isTableInterface(screen)) board.stopYakuAnnouncement();
-                else if (!(screen instanceof SalasasaScreen)) board.tickTableAudio();
+                else board.tickTableAudio();
             }
             dismountedTicks = 0;
             mounted = true;

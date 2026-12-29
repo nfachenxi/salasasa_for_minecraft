@@ -8,6 +8,7 @@ import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableCenter;
 import cn.satori.mahjong.protocol.ObserverHand;
+import cn.satori.mahjong.protocol.PlayTiming;
 import cn.satori.mahjong.protocol.TableScene;
 import cn.satori.mahjong.protocol.TableWall;
 import cn.satori.mahjong.protocol.TableAnnouncements;
@@ -31,7 +32,8 @@ import java.util.*;
  * - Casual mode: concealed hands are shown face-up openly so friends can spectate freely.
  */
 final class WorldLocalBoards {
-    record Motion(float fx, float fy, float fz, float fyaw, float fpitch, float lift, long started, long duration) {}
+    record Motion(float fx, float fy, float fz, float fyaw, float fpitch, float lift, long started,
+                  long duration, boolean insert) {}
 
     record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
                     int serial, Map<String, Integer> copyIds, Set<String> drawn, TableScene opening,
@@ -54,7 +56,7 @@ final class WorldLocalBoards {
                         if (elapsed < m.duration()) {
                             anyActive = true;
                             float p = Math.clamp(elapsed / (float) m.duration(), 0f, 1f);
-                            boolean insert = m.duration() == INSERT_NS;
+                            boolean insert = m.insert();
                             float e = insert ? smooth((p - .14f) / .64f) : smooth(p);
                             float arc = insert ? m.lift() * smooth(p / .24f) * (1 - smooth((p - .72f) / .28f))
                                     : 4f * p * (1f - p) * m.lift();
@@ -106,6 +108,10 @@ final class WorldLocalBoards {
     }
 
     private static final long INSERT_NS = 480_000_000L;
+
+    private static long scaled(long nanos) {
+        return PlayTiming.scaledNanos(nanos, PlayPreferences.animationSpeed());
+    }
     private record Key(ResourceKey<Level> dimension, BlockPos pos) {}
 
     private static final Map<Key, Snapshot> TABLES = new HashMap<>();
@@ -144,7 +150,8 @@ final class WorldLocalBoards {
         var key = new Key(dimension, pos.immutable());
         float rotation = TableOrientation.sceneDegrees(0, PlayBoard.number(packet, "chair_offset", 0));
         var calls = CALLS.computeIfAbsent(key, k -> new Calls(new TableAnnouncements(), rotation));
-        calls.timeline().add(new TableAnnouncements.Call(actor, action, System.nanoTime()));
+        calls.timeline().add(new TableAnnouncements.Call(actor, action, System.nanoTime(),
+                PlayPreferences.animationSpeed()));
         if (calls.rotation() != rotation) CALLS.put(key, new Calls(calls.timeline(), rotation));
     }
 
@@ -386,6 +393,7 @@ final class WorldLocalBoards {
         if (opening != null && !opening.openingDealPending(now)) opening = null;
         if (previous == null && PlayBoard.bool(j, "opening_deal") && wall.rinshanSlot >= 0) {
             opening = new TableScene();
+            opening.setAnimationSpeed(PlayPreferences.animationSpeed());
             var events = new com.google.gson.JsonArray();
             var start = new JsonObject();
             start.addProperty("type", "start_kyoku");
@@ -466,7 +474,7 @@ final class WorldLocalBoards {
                                     > TileGeometry.HAND_PITCH + TileGeometry.WIDTH * .5f;
                     motions.put(k, new Motion(pt.x(), pt.y(), pt.z(), pt.yaw(), pt.pitch(),
                             insert ? TileGeometry.HEIGHT * 1.05f : hand ? 0 : .015f,
-                            now, insert ? INSERT_NS : hand ? 260_000_000L : 190_000_000L));
+                            now, scaled(insert ? INSERT_NS : hand ? 260_000_000L : 190_000_000L), insert));
                 }
             } else {
                 int s = Math.clamp(nt.seat(), 0, 3);
@@ -474,23 +482,24 @@ final class WorldLocalBoards {
                     Tile cut = previous.casual ? outgoing.stream()
                             .filter(t -> t.seat() == s && t.face() == nt.face()).findFirst().orElse(null) : null;
                     motions.put(k, cut == null
-                            ? new Motion(hx[s], hy[s] + .06f, hz[s], nt.yaw(), 0, .11f, now, 260_000_000L)
-                            : new Motion(cut.x(), cut.y(), cut.z(), cut.yaw(), cut.pitch(), .11f, now, 260_000_000L));
+                            ? new Motion(hx[s], hy[s] + .06f, hz[s], nt.yaw(), 0, .11f, now, scaled(260_000_000L), false)
+                            : new Motion(cut.x(), cut.y(), cut.z(), cut.yaw(), cut.pitch(), .11f, now,
+                                    scaled(260_000_000L), false));
                 } else if (hand) {
                     if (drawOrigin != null && drawnKeys.contains(k)) {
                         Tile origin = drawOrigin;
                         motions.put(k, new Motion(origin.x(), origin.y(), origin.z(), origin.yaw(),
-                                origin.pitch(), .1f, now, 220_000_000L));
+                                origin.pitch(), .1f, now, scaled(220_000_000L), false));
                         drawOrigin = null;
                         continue;
                     }
                     // Draw drop-in from above/inward into hand slot
                     motions.put(k, new Motion(nt.x() * 0.86f, nt.y() + 0.14f, nt.z() * 0.86f, nt.yaw(), nt.pitch(),
-                            0.03f, now, 220_000_000L));
+                            0.03f, now, scaled(220_000_000L), false));
                 } else {
                     // Chi / Pon / Kan meld, flower, or riichi stick formation glide
                     motions.put(k, new Motion(hx[s], hy[s] + 0.05f, hz[s], nt.yaw(), nt.pitch(),
-                            0.10f, now, 280_000_000L));
+                            0.10f, now, scaled(280_000_000L), false));
                 }
             }
         }

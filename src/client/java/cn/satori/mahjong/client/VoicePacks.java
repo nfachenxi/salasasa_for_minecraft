@@ -56,6 +56,16 @@ final class VoicePacks {
         return durations;
     }
 
+    static double durationSeconds(Map<String, Map<String, Double>> durations, String eventPath) {
+        double found = 0;
+        if (durations == null || eventPath == null) return 0;
+        for (var pack : durations.values()) {
+            Double seconds = pack.get(eventPath);
+            if (seconds != null && Double.isFinite(seconds) && seconds > 0) found = seconds;
+        }
+        return found;
+    }
+
     static String label(String id, Map<String, String> characters) {
         return characters.getOrDefault(id, id);
     }

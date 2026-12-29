@@ -45,7 +45,46 @@ class VoiceQueueTest {
         assertEquals(List.of(YAKU), played);
         queue.tick(482 * MS, play);
         assertEquals(List.of(YAKU, LIMIT), played);
-        assertTrue(first.stopped);
+        assertFalse(first.stopped, "Known durations advance naturally instead of cutting the clip");
+    }
+
+    @Test
+    void configuredGapAndFallbackDurationSequenceWithoutStoppingKnownClips() {
+        var queue = new VoiceQueue();
+        queue.setGapMillis(200);
+        assertEquals(200 * MS, queue.gapNanos());
+        var played = new ArrayList<ResourceLocation>();
+        var playback = new ArrayList<Playback>();
+        Function<ResourceLocation, VoiceQueue.Playback> play = event -> {
+            played.add(event);
+            var sound = new Playback();
+            sound.duration = played.size() == 1 ? .4 : played.size() == 2 ? Double.NaN : 0;
+            playback.add(sound);
+            return sound;
+        };
+        queue.replace(List.of(YAKU, LIMIT, OTHER));
+        queue.tick(0, play);
+        queue.tick(599 * MS, play);
+        assertEquals(List.of(YAKU), played);
+        queue.tick(600 * MS, play);
+        assertEquals(List.of(YAKU, LIMIT), played);
+        assertFalse(playback.getFirst().stopped);
+        // Missing or invalid durations use the safe fallback (0.75s) plus the configured gap.
+        queue.tick(1_549 * MS, play);
+        assertEquals(List.of(YAKU, LIMIT), played);
+        queue.tick(1_550 * MS, play); // Still reported active: overrun waits for the clip to end.
+        assertEquals(List.of(YAKU, LIMIT), played);
+        playback.get(1).active = false;
+        queue.tick(1_551 * MS, play);
+        queue.tick(1_750 * MS, play);
+        assertEquals(List.of(YAKU, LIMIT), played);
+        queue.tick(1_751 * MS, play);
+        assertEquals(List.of(YAKU, LIMIT, OTHER), played);
+        // Out-of-range configured gaps clamp to the documented bounds.
+        queue.setGapMillis(-20);
+        assertEquals(0, queue.gapNanos());
+        queue.setGapMillis(9_999);
+        assertEquals(500 * MS, queue.gapNanos());
     }
 
     @Test

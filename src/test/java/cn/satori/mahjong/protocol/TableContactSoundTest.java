@@ -39,11 +39,13 @@ class TableContactSoundTest {
                                 "[{\"type\":\"start_kyoku\"},{\"type\":\"tsumo\",\"actor\":0}]")
                         .getAsJsonArray();
         var motion = new TableTransition(List.of(), target, events, 1_000_000_000L, view.wall);
+        long drawnAt = 1_000_000_000L + Math.round(
+                (TableDice.SINGLE_DEAL_START + 1.75f + .060f) * 1_000_000_000.0);
         assertTrue(
                 motion.sample(4_900_000_000L).stream().noneMatch(t -> t.key().equals(drawn.key())));
         var origin = TableLayout.wall(view.wall.firstDraw, 0);
         var middle =
-                motion.sample(4_972_000_000L).stream()
+                motion.sample(drawnAt).stream()
                         .filter(t -> t.key().equals(drawn.key()))
                         .findFirst()
                         .orElseThrow();
@@ -73,8 +75,8 @@ class TableContactSoundTest {
                                 "[{\"type\":\"tsumo\",\"actor\":1},{\"type\":\"dahai\",\"actor\":1}]")
                         .getAsJsonArray(),
                 2_000_000_000L);
-        assertTrue(scene.sounds(0, 2_131_000_000L).isEmpty());
-        var draw = scene.sounds(0, 2_133_000_000L);
+        assertTrue(scene.sounds(0, 2_119_000_000L).isEmpty());
+        var draw = scene.sounds(0, 2_120_000_000L);
         assertEquals(1, draw.size());
         assertEquals("tile.draw", draw.getFirst().name());
         assertEquals(1, draw.getFirst().actor());
@@ -99,9 +101,10 @@ class TableContactSoundTest {
         var motion =
                 new TableTransition(
                         List.of(a), List.of(b), events, 1_000_000_000L, ProtocolTest.wall());
-        assertEquals(.25f, motion.sample(1_042_000_000L).getFirst().x(), .0001f);
-        assertEquals(.5f, motion.sample(1_072_000_000L).getFirst().x(), .0001f);
-        assertEquals(.75f, motion.sample(1_102_000_000L).getFirst().x(), .0001f);
+        assertEquals(.25f, motion.sample(1_030_000_000L).getFirst().x(), .0001f);
+        assertEquals(.5f, motion.sample(1_060_000_000L).getFirst().x(), .0001f);
+        assertEquals(.75f, motion.sample(1_090_000_000L).getFirst().x(), .0001f);
+        assertEquals(120_000_000L, motion.sounds().getFirst().at() - 1_000_000_000L, 2_000L);
         assertEquals(1, motion.sample(motion.sounds().getFirst().at()).getFirst().x(), .0001f);
     }
 }

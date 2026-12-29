@@ -2,7 +2,9 @@ package cn.satori.mahjong.client;
 
 import static cn.salasasa.platform.PlatformText.tr;
 
+import cn.satori.mahjong.protocol.PlayTiming;
 import cn.satori.mahjong.protocol.SettlementLimit;
+import cn.satori.mahjong.protocol.SettlementTimeline;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -26,7 +28,6 @@ final class RoundResultPanel {
     private static final long WIN_REVEAL_DELAY_NS = 1_700_000_000L;
     private static final long DRAW_REVEAL_DELAY_NS = 450_000_000L;
     private static final long POPUP_DURATION_NS = 350_000_000L;
-    private static final long FAN_STEP_NS = 500_000_000L;
     private static final long FAN_FADE_NS = 140_000_000L;
     private static final long DRAW_CAPTION_NS = 2_000_000_000L;
     private static final long NOTEN_PENALTY_NS = 3_000_000_000L;
@@ -69,6 +70,8 @@ final class RoundResultPanel {
     private int focus = -1;
     private long revealDelay;
     private long createdAt = System.nanoTime();
+    private final float animationSpeed;
+    private SettlementTimeline timeline;
     private boolean widgetsRevealed;
     private boolean winGong;
     private SettlementLimit.Value rankLimit;
@@ -95,18 +98,52 @@ final class RoundResultPanel {
 
     void skipAnimation() {
         winGong = false;
-        createdAt = System.nanoTime() - delay() - POPUP_DURATION_NS - drawHold()
-                - (fans.size() + 2L) * FAN_STEP_NS;
+        createdAt = System.nanoTime() - delay() - popupNs() - drawHold()
+                - timeline.skipAnimationNs();
     }
 
     void deferForTable(long additionalDelay) {
         createdAt += additionalDelay;
     }
 
+    /** Align each fan fade step with its yaku voice clip duration plus the configured gap. */
+    void alignVoices(List<Double> voiceDurationsSeconds, int gapMs) {
+        timeline = new SettlementTimeline(fans.size(), voiceDurationsSeconds == null ? List.of() : voiceDurationsSeconds,
+                gapMs, animationSpeed);
+    }
+
+    private long scaled(long nanos) {
+        return PlayTiming.scaledNanos(nanos, animationSpeed);
+    }
+
+    private long popupNs() {
+        return Math.max(1L, scaled(POPUP_DURATION_NS));
+    }
+
+    private long fanFadeNs() {
+        return Math.max(1L, scaled(FAN_FADE_NS));
+    }
+
+    private long drawCaptionNs() {
+        return scaled(DRAW_CAPTION_NS);
+    }
+
+    private long notenPenaltyNs() {
+        return scaled(NOTEN_PENALTY_NS);
+    }
+
+    private long rankFadeNs() {
+        return Math.max(1L, scaled(RANK_FADE_NS));
+    }
+
+    private long rankPulseNs() {
+        return Math.max(1L, scaled(RANK_PULSE_NS));
+    }
+
     private long delay() {
-        if (revealDelay != 0) return revealDelay;
-        if (staged) return DRAW_REVEAL_DELAY_NS;
-        return isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
+        long base = revealDelay != 0 ? revealDelay : staged ? DRAW_REVEAL_DELAY_NS
+                : isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
+        return scaled(base);
     }
 
     boolean allowsAcknowledgement() {
@@ -120,14 +157,14 @@ final class RoundResultPanel {
     void markLastStep() { finalStep = true; }
 
     boolean stepComplete() {
-        long hold = draw ? drawHold() : 2_500_000_000L + (refund ? 500_000_000L : 0);
-        return sincePopup(System.nanoTime()) >= fans.size() * FAN_STEP_NS + hold;
+        long hold = draw ? drawHold() : scaled(2_500_000_000L) + (refund ? scaled(500_000_000L) : 0);
+        return sincePopup(System.nanoTime()) >= timeline.fanTotalNs() + hold;
     }
 
-    private long drawHold() { return DRAW_CAPTION_NS + (penalty ? NOTEN_PENALTY_NS : 0); }
+    private long drawHold() { return drawCaptionNs() + (penalty ? notenPenaltyNs() : 0); }
 
     private boolean waitingCaption() {
-        return draw && sincePopup(System.nanoTime()) < DRAW_CAPTION_NS;
+        return draw && sincePopup(System.nanoTime()) < drawCaptionNs();
     }
 
     RoundResultPanel(String heading, String summary, String channel, int viewer,
@@ -147,6 +184,8 @@ final class RoundResultPanel {
         this.fans = fans;
         this.seats = seats;
         this.isWin = isWin;
+        this.animationSpeed = PlayTiming.clampAnimationSpeed(PlayPreferences.animationSpeed());
+        this.timeline = new SettlementTimeline(fans.size(), List.of(), PlayPreferences.voiceGapMs(), animationSpeed);
     }
 
     static RoundResultPanel fromPacket(PlayBoard board, JsonObject j, boolean sichuan, int[] prevScores) {
@@ -476,25 +515,25 @@ final class RoundResultPanel {
     }
 
     private int visibleFans(long now) {
-        return (int) Math.clamp(sincePopup(now) / FAN_STEP_NS, 0, fans.size());
+        return (int) Math.clamp(timeline.visibleFans(sincePopup(now)), 0, fans.size());
     }
 
     private long sincePopup(long now) {
-        return now - createdAt - delay() - POPUP_DURATION_NS;
+        return now - createdAt - delay() - popupNs();
     }
 
     private boolean revealFinished(long now) {
-        return sincePopup(now) >= (draw ? drawHold() : (fans.size() + 1L) * FAN_STEP_NS);
+        return sincePopup(now) >= (draw ? drawHold() : timeline.revealFinishedNs());
     }
 
     boolean finishedReveal() {
-        return revealFinished(System.nanoTime() - 650_000_000L);
+        return revealFinished(System.nanoTime() - scaled(650_000_000L));
     }
 
     void render(GuiGraphics g, Font font, int screenWidth, int screenHeight, BitSet readySeats) {
         if (hidden || !isReadyToShow()) return;
         long delay = delay();
-        float k = Math.clamp((System.nanoTime() - createdAt - delay) / (float) POPUP_DURATION_NS, 0f, 1f);
+        float k = Math.clamp((System.nanoTime() - createdAt - delay) / (float) popupNs(), 0f, 1f);
         float ease = k * k * (3f - 2f * k);
         float scale = 1.18f - 0.18f * ease;
         int w = panelWidth(screenWidth);
@@ -567,9 +606,9 @@ final class RoundResultPanel {
         // Fan / score summary appears right after all fan entries finish revealing
         int centerX = left + w / 2;
         if (!summary.isEmpty()) {
-            long sumElapsed = sincePopup - (fans.size() + 1L) * FAN_STEP_NS;
+            long sumElapsed = sincePopup - timeline.summaryAtNs();
             if (sumElapsed >= 0 || fans.isEmpty()) {
-                float sk = fans.isEmpty() ? 1f : Math.clamp(sumElapsed / (float) FAN_FADE_NS, 0f, 1f);
+                float sk = fans.isEmpty() ? 1f : Math.clamp(sumElapsed / (float) fanFadeNs(), 0f, 1f);
                 int sAlpha = Math.clamp(Math.round(sk * 255f), 24, 255);
                 g.drawCenteredString(font, Component.literal(summary), centerX, y + 2, (sAlpha << 24) | 0xffc468);
             }
@@ -624,17 +663,17 @@ final class RoundResultPanel {
     }
 
     private void renderRankBadge(GuiGraphics g, Font font, int x, int y, int maxWidth, long sincePopup, long now) {
-        long start = fans.isEmpty() ? 0 : (fans.size() + 1L) * FAN_STEP_NS;
+        long start = fans.isEmpty() ? 0 : timeline.summaryAtNs();
         long elapsed = sincePopup - start;
         if (elapsed < 0) return;
-        float progress = Math.clamp(elapsed / (float) RANK_FADE_NS, 0f, 1f);
+        float progress = Math.clamp(elapsed / (float) rankFadeNs(), 0f, 1f);
         float eased = progress * progress * (3f - 2f * progress);
         int alpha = Math.round(eased * 255f);
         if (alpha <= 0) return;
         RankStyle style = rankStyle(rankLimit);
         int borderAlpha = alpha;
         if (rankLimit.isYakuman()) {
-            float pulse = 0.82f + 0.18f * (float) Math.sin(now / (double) RANK_PULSE_NS * Math.PI * 2d);
+            float pulse = 0.82f + 0.18f * (float) Math.sin(now / (double) rankPulseNs() * Math.PI * 2d);
             borderAlpha = Math.round(alpha * pulse);
         }
         String label = rankLimit.labelUsesMultiplier()
@@ -697,7 +736,7 @@ final class RoundResultPanel {
             g.fill(left, backgroundTop, left + fanWidth,
                     backgroundTop + fanBackgroundHeight(pageEnd - firstFan), 0x55101b24);
             for (int i = firstFan; i < Math.min(shownFans, pageEnd); i++) {
-                float f = Math.clamp((sincePopup - (i + 1L) * FAN_STEP_NS) / (float) FAN_FADE_NS, 0f, 1f);
+                float f = Math.clamp((sincePopup - timeline.fanRevealAtNs(i)) / (float) fanFadeNs(), 0f, 1f);
                 float eased = f * f * (3f - 2f * f);
                 int alpha = Math.clamp(Math.round(eased * 255), 24, 255);
                 var entry = fans.get(i);
@@ -741,7 +780,7 @@ final class RoundResultPanel {
         g.drawString(font, tr("salasasa.regional.shuhewei"), left, y, 0xffeed5a1, false);
         int row = y + 13;
         for (int i = 0; i < fuTotals.size(); i++) {
-            if (elapsed < (i + 1L) * FAN_STEP_NS) break;
+            if (elapsed < timeline.rowRevealAtNs(i)) break;
             var entry = fuTotals.get(i);
             String total = tr("salasasa.regional.fu", entry.total());
             int width = font.width(total);

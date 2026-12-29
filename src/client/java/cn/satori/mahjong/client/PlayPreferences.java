@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.SatoriMahjong;
+import cn.satori.mahjong.protocol.PlayTiming;
 import cn.satori.mahjong.protocol.VoiceCharacters;
 import com.google.gson.*;
 
@@ -104,7 +105,12 @@ final class PlayPreferences {
     private static String voiceCharacter = VoiceCharacters.DEFAULT;
     private static boolean genericCallVoices;
     private static boolean voiceYakuAnnouncer = true;
+    private static float animationSpeed = PlayTiming.DEFAULT_ANIMATION_SPEED;
+    private static int voiceGapMs = PlayTiming.DEFAULT_VOICE_GAP_MS;
     private static boolean loaded;
+
+    private static final float[] ANIMATION_SPEED_STEPS = {.5f, .75f, 1f, 1.25f, 1.5f, 2f};
+    private static final int[] VOICE_GAP_STEPS = {0, 40, 80, 120, 160, 240, 320, 500};
 
     private PlayPreferences() {}
 
@@ -136,6 +142,12 @@ final class PlayPreferences {
                 voiceCharacter = VoiceCharacters.read(o.get("voice_character"));
                 if (o.has("generic_call_voices")) genericCallVoices = o.get("generic_call_voices").getAsBoolean();
                 if (o.has("voice_yaku_announcer")) voiceYakuAnnouncer = o.get("voice_yaku_announcer").getAsBoolean();
+                if (o.has("animation_speed") && o.get("animation_speed").isJsonPrimitive()
+                        && o.get("animation_speed").getAsJsonPrimitive().isNumber())
+                    animationSpeed = PlayTiming.clampAnimationSpeed(o.get("animation_speed").getAsFloat());
+                if (o.has("voice_gap_ms") && o.get("voice_gap_ms").isJsonPrimitive()
+                        && o.get("voice_gap_ms").getAsJsonPrimitive().isNumber())
+                    voiceGapMs = PlayTiming.clampVoiceGapMs(o.get("voice_gap_ms").getAsInt());
             } catch (Exception ignored) {}
         }
         ReactionTileAura.activeVariant = auraStyle.variantId;
@@ -155,6 +167,8 @@ final class PlayPreferences {
             o.addProperty("voice_character", voiceCharacter);
             o.addProperty("generic_call_voices", genericCallVoices);
             o.addProperty("voice_yaku_announcer", voiceYakuAnnouncer);
+            o.addProperty("animation_speed", animationSpeed);
+            o.addProperty("voice_gap_ms", voiceGapMs);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(o) + "\n");
         } catch (Exception ignored) {}
     }
@@ -191,6 +205,62 @@ final class PlayPreferences {
         ensureLoaded();
         voiceYakuAnnouncer = !voiceYakuAnnouncer;
         save();
+    }
+
+    static float animationSpeed() {
+        ensureLoaded();
+        return animationSpeed;
+    }
+
+    static void setAnimationSpeed(float speed) {
+        ensureLoaded();
+        animationSpeed = PlayTiming.clampAnimationSpeed(speed);
+        save();
+    }
+
+    static void cycleAnimationSpeed() {
+        ensureLoaded();
+        for (float step : ANIMATION_SPEED_STEPS) {
+            if (step > animationSpeed + .001f) {
+                animationSpeed = step;
+                save();
+                return;
+            }
+        }
+        animationSpeed = ANIMATION_SPEED_STEPS[0];
+        save();
+    }
+
+    static String animationSpeedLabel() {
+        return String.format(java.util.Locale.ROOT, "%.2fx", animationSpeed());
+    }
+
+    static int voiceGapMs() {
+        ensureLoaded();
+        return voiceGapMs;
+    }
+
+    static void setVoiceGapMs(int gap) {
+        ensureLoaded();
+        voiceGapMs = PlayTiming.clampVoiceGapMs(gap);
+        save();
+    }
+
+    static void cycleVoiceGapMs() {
+        ensureLoaded();
+        for (int step : VOICE_GAP_STEPS) {
+            if (step > voiceGapMs) {
+                voiceGapMs = step;
+                save();
+                return;
+            }
+        }
+        voiceGapMs = VOICE_GAP_STEPS[0];
+        save();
+    }
+
+    static String voiceGapLabel() {
+        return voiceGapMs() + "ms";
     }
 
     static ClaimStyle claimStyle() {

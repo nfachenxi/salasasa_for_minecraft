@@ -354,6 +354,11 @@ final class SalasasaScreen extends CompatScreen {
                                 PlayPreferences.toggleAuraStyle();
                                 rebuildWidgets();
                             });
+                            button(tr("salasasa.settings.animation_speed", PlayPreferences.animationSpeedLabel()),
+                                    px + 8, bodyY + 69, rowW, () -> {
+                                        PlayPreferences.cycleAnimationSpeed();
+                                        rebuildWidgets();
+                                    });
                         } else {
                             // Claim style (full width)
                             button(tr("salasasa.settings.claim_style", PlayPreferences.claimStyle().label()), px + 8, bodyY, rowW, () -> {
@@ -394,8 +399,13 @@ final class SalasasaScreen extends CompatScreen {
                                         rebuildWidgets();
                                     });
                             button(yakuAnnouncerLabel(), px + 8, bodyY + 138, rowW, this::toggleYakuAnnouncer);
+                            button(tr("salasasa.settings.voice_gap_ms", PlayPreferences.voiceGapLabel()),
+                                    px + 8, bodyY + 161, rowW, () -> {
+                                        PlayPreferences.cycleVoiceGapMs();
+                                        rebuildWidgets();
+                                    });
                         }
-                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 163 : 71), rightW, () -> {
+                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 184 : 92), rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -1036,7 +1046,7 @@ final class SalasasaScreen extends CompatScreen {
             if (!c.board.hasBlockingResultOverlay()) {
                 if (settingsOpen) {
                 int pw = 276;
-                int ph = settingsTab == 1 ? 220 : 128;
+                int ph = settingsTab == 1 ? 241 : 149;
                 int px = Math.max(6, width - pw - 6);
                 int py = 28;
                 int rowW = pw - 16;

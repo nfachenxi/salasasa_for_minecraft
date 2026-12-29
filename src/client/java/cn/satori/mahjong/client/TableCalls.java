@@ -4,6 +4,7 @@ import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.protocol.TableScene;
 import cn.satori.mahjong.protocol.VoiceCharacters;
 import cn.satori.mahjong.protocol.VoiceQueue;
+import cn.satori.mahjong.protocol.VoiceSlots;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,11 +17,17 @@ import net.minecraft.resources.ResourceLocation;
 final class TableCalls {
     private static final float CALL_VOLUME = 1.0f;
     private static final float TILE_VOLUME = 1.0f;
+
+    private record PendingSettlement(int actionTick, String character, List<String> yaku, String limit) {}
+
     private TableScene scene;
     private long last = Long.MIN_VALUE;
     private final VoiceQueue settlement = new VoiceQueue();
+    private final VoiceSlots<SoundInstance> seatVoices = new VoiceSlots<>();
     private Map<String, Map<String, Double>> durations = Map.of();
-    private SoundInstance lastVoice;
+    private PendingSettlement pendingSettlement;
+    private List<Double> plannedDurations = List.of();
+    private boolean settlementStarted;
     private int lastSettlement = -1;
 
     void tick(TableScene current, boolean characterVoices, IntFunction<String> voiceAtSeat,
@@ -28,6 +35,7 @@ final class TableCalls {
         if (scene != current) {
             scene = current;
             last = Long.MIN_VALUE;
+            seatVoices.clear();
         }
         long now = current.now();
         for (var sound : current.sounds(last, now)) {
@@ -35,13 +43,24 @@ final class TableCalls {
             String name = sound.name();
             if (name.startsWith("call.") || name.startsWith("gameend.") || name.equals("game.start")) {
                 ResourceLocation chosen = resolveVoice(name, voiceAtSeat.apply(sound.actor()), characterVoices);
-                if (chosen != null) lastVoice = GuiCompat.playUiSound(chosen, 1.0f, CALL_VOLUME);
+                if (chosen != null) {
+                    var voice = GuiCompat.playUiSound(chosen, 1.0f, CALL_VOLUME);
+                    seatVoices.put(sound.actor(), voice);
+                }
             } else play(name, TILE_VOLUME);
         }
-        if (!PlayPreferences.voiceYakuAnnouncer()) clearSettlement();
-        else if (settlementVisible && !current.animating(now) && (lastVoice == null
-                || !Minecraft.getInstance().getSoundManager().isActive(lastVoice)))
+        if (!PlayPreferences.voiceYakuAnnouncer()) {
+            resetSettlement();
+            return;
+        }
+        boolean anyVoiceActive = seatVoices.anyActive(
+                voice -> Minecraft.getInstance().getSoundManager().isActive(voice));
+        if (!settlementVisible || current.animating(now)) return;
+        if (pendingSettlement != null && !settlementStarted && !anyVoiceActive) enqueuePending();
+        if (settlementStarted && !anyVoiceActive) {
+            settlement.setGapMillis(PlayPreferences.voiceGapMs());
             settlement.tick(now, this::playSettlementClip);
+        }
     }
 
     private static ResourceLocation resolveVoice(String event, String character, boolean enabled) {
@@ -64,31 +83,80 @@ final class TableCalls {
         if (actionTick >= 0 && actionTick <= lastSettlement) return;
         lastSettlement = actionTick;
         clearSettlement();
-        if (!visible || !PlayPreferences.voiceYakuAnnouncer() || VoiceCharacters.NONE.equals(character)) return;
-        var events = new ArrayList<>(yaku);
-        if (!limit.isEmpty()) events.add("gameend." + limit);
+        pendingSettlement = new PendingSettlement(actionTick,
+                character == null ? VoiceCharacters.NONE : character,
+                yaku == null ? List.of() : List.copyOf(yaku),
+                limit == null ? "" : limit);
+        settlementStarted = false;
+        plannedDurations = planDurations(pendingSettlement);
+        if (visible && PlayPreferences.voiceYakuAnnouncer()) enqueuePending();
+    }
+
+    /** One entry per yaku event plus the limit event; 0 marks an event without an audio clip. */
+    List<Double> settlementDurations() {
+        return plannedDurations;
+    }
+
+    private List<Double> planDurations(PendingSettlement pending) {
+        if (pending == null || VoiceCharacters.NONE.equals(pending.character())
+                || !PlayPreferences.voiceYakuAnnouncer()) return List.of();
+        durations = VoicePacks.durations();
+        var result = new ArrayList<Double>();
+        for (var event : pending.yaku()) {
+            var id = VoiceCharacters.characterEvent(pending.character(), event);
+            result.add(hasAudio(id) ? durationOrDefault(id) : 0.0);
+        }
+        if (!pending.limit().isEmpty()) {
+            var id = VoiceCharacters.characterEvent(pending.character(), "gameend." + pending.limit());
+            result.add(hasAudio(id) ? durationOrDefault(id) : 0.0);
+        }
+        return List.copyOf(result);
+    }
+
+    private double durationOrDefault(ResourceLocation event) {
+        double seconds = VoicePacks.durationSeconds(durations, event.getPath());
+        return seconds > 0 ? seconds : .75;
+    }
+
+    private void enqueuePending() {
+        var pending = pendingSettlement;
+        pendingSettlement = null;
+        settlementStarted = true;
+        if (pending == null || VoiceCharacters.NONE.equals(pending.character())
+                || !PlayPreferences.voiceYakuAnnouncer()) return;
+        var events = new ArrayList<>(pending.yaku());
+        if (!pending.limit().isEmpty()) events.add("gameend." + pending.limit());
         if (events.isEmpty()) return;
+        if (durations.isEmpty()) durations = VoicePacks.durations();
         var clips = new ArrayList<ResourceLocation>();
         for (var event : events) {
-            var id = VoiceCharacters.characterEvent(character, event);
+            var id = VoiceCharacters.characterEvent(pending.character(), event);
             if (hasAudio(id)) clips.add(id);
         }
-        if (!clips.isEmpty()) durations = VoicePacks.durations();
+        if (clips.isEmpty()) return;
+        settlement.setGapMillis(PlayPreferences.voiceGapMs());
         settlement.replace(clips);
     }
 
+    /** Stops active settlement playback; an unplayed pending announcement survives until the panel is visible. */
     void clearSettlement() {
         settlement.clear();
         durations = Map.of();
     }
 
-    void leaveRound() {
+    /** Full reset on panel close, round change or settlement step change. */
+    void resetSettlement() {
         lastSettlement = -1;
+        pendingSettlement = null;
+        plannedDurations = List.of();
+        settlementStarted = false;
         clearSettlement();
-        if (lastVoice != null) {
-            Minecraft.getInstance().getSoundManager().stop(lastVoice);
-            lastVoice = null;
-        }
+    }
+
+    void leaveRound() {
+        resetSettlement();
+        for (var voice : seatVoices.all()) Minecraft.getInstance().getSoundManager().stop(voice);
+        seatVoices.clear();
     }
 
     private VoiceQueue.Playback playSettlementClip(ResourceLocation event) {

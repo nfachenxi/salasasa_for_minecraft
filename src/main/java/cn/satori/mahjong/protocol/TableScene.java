@@ -168,6 +168,7 @@ public final class TableScene {
     }
 
     private final LongSupplier clock;
+    private float animationSpeed = PlayTiming.DEFAULT_ANIMATION_SPEED;
 
     public TableScene() {
         this(System::nanoTime);
@@ -179,6 +180,18 @@ public final class TableScene {
 
     public long now() {
         return clock.getAsLong();
+    }
+
+    public void setAnimationSpeed(float speed) {
+        animationSpeed = PlayTiming.clampAnimationSpeed(speed);
+    }
+
+    public float animationSpeed() {
+        return animationSpeed;
+    }
+
+    long backlogLimitNs() {
+        return Math.round(2_200_000_000.0 / animationSpeed);
     }
 
     private record Frame(
@@ -292,7 +305,7 @@ public final class TableScene {
                     start = Math.max(now, lastEnd);
                 }
             }
-            var transition = new TableTransition(target, next, events, start, wall);
+            var transition = new TableTransition(target, next, events, start, wall, animationSpeed);
             for (var call : transition.announcements())
                 if (call.at() >= now) announcements.add(call);
             for (var sound : transition.sounds())
@@ -334,25 +347,37 @@ public final class TableScene {
         advance(now);
         if (queue.size() < 3) return;
         long end = queue.getLast().motion().endsAt();
-        // Allow up to 2.2s of queued animations so 0.5s bots never swallow draw/discard motions.
-        if (end - queue.getFirst().motion().endsAt() <= 2_200_000_000L) return;
+        // Allow up to 2.2s of scaled animation so 0.5s bots never swallow draw/discard motions.
+        if (end - queue.getFirst().motion().endsAt() <= backlogLimitNs()) return;
         if (queue.stream().anyMatch(frame -> frame.motion().hasProtectedPresentation())) return;
         advance(end);
-        sounds.removeIf(sound -> sound.at() > now);
-        announcements.discardFuture(now);
+        foldPendingAudio(now);
     }
 
-    /** Leave up to two seconds of live motion ahead of the settlement, even after a burst of bot moves. */
+    /** Leave the scaled backlog window of live motion ahead of settlement, even after a burst of bot moves. */
     public long prepareSettlement(long now) {
         advance(now);
         if (queue.isEmpty()) return 0L;
         long priorEnd = queue.getLast().motion().endsAt();
-        if (priorEnd - now <= 2_200_000_000L) return priorEnd - now;
+        if (priorEnd - now <= backlogLimitNs()) return priorEnd - now;
         advance(priorEnd);
         firstDiscard = null;
-        sounds.removeIf(sound -> sound.at() > now);
-        announcements.discardFuture(now);
+        foldPendingAudio(now);
         return 0L;
+    }
+
+    /** Complete the stale timeline without discarding voices or call overlays that have not played yet. */
+    private void foldPendingAudio(long now) {
+        if (sounds.isEmpty()) {
+            announcements.foldFuture(now);
+            return;
+        }
+        var folded = new ArrayDeque<Sound>(sounds.size());
+        for (var sound : sounds)
+            folded.addLast(sound.at() > now ? new Sound(sound.id(), sound.name(), sound.actor(), now) : sound);
+        sounds.clear();
+        sounds.addAll(folded);
+        announcements.foldFuture(now);
     }
 
     // An instant bot can claim the dealer's discard before the client paints even one

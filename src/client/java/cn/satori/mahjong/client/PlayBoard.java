@@ -480,6 +480,7 @@ final class PlayBoard {
                     if (Set.of("reveal_hu", "final").contains(step)
                             || step.isEmpty() && text(saved, "hu_class").equals("liuju")) continue;
                 }
+                calls.resetSettlement();
                 roundResult = RoundResultPanel.fromPacket(this, saved, channel.equals("sichuan"), null);
                 roundResult.markLastStep();
                 roundResult.skipAnimation();
@@ -667,8 +668,7 @@ final class PlayBoard {
         } else if (packet.has("show_result_info")) {
             clearDiscardSelection();
             JsonObject j = packet.getAsJsonObject("show_result_info");
-            long priorMotion = cn.salasasa.platform.RegionalGamePackets.usesRegionalSettlement(channel)
-                    ? scene.prepareSettlement(scene.now()) : 0L;
+            long priorMotion = scene.prepareSettlement(scene.now());
             updateRegionalInfo(j, events);
             int winner = number(j, "hepai_player_index", -1);
             String huClass = text(j, "hu_class");
@@ -680,9 +680,10 @@ final class PlayBoard {
                 if (!drawVoice.isEmpty() && !bool(j, "silent"))
                     cueVoice(events, viewer, drawVoice);
                 int speaker = number(j, "voice_winner", winner);
-                calls.announceSettlement(number(j, "action_tick", -1), voiceCharacter(speaker),
-                        strings(j, "voice_yaku"), text(j, "limit"),
-                        speaker >= 0 && speaker < playerCount && client.tableInterfaceOpen());
+                if (speaker >= 0 && speaker < playerCount)
+                    calls.announceSettlement(number(j, "action_tick", -1), voiceCharacter(speaker),
+                            strings(j, "voice_yaku"), text(j, "limit"), false);
+                else calls.resetSettlement();
             }
             int from = number(j, "ron_discarder_index", lastDiscardSeat);
             int winTile = number(j, "win_tile", number(j, "hepai_tile", 0));
@@ -744,6 +745,8 @@ final class PlayBoard {
                 seats[winner].peida = true;
             }
             roundResult = RoundResultPanel.fromPacket(this, j, false, prevScores);
+            if (channel.equals("riichi"))
+                roundResult.alignVoices(calls.settlementDurations(), PlayPreferences.voiceGapMs());
             roundResult.deferForTable(priorMotion);
             if (!options.contains("ready")) options = List.of();
         }
@@ -1129,6 +1132,7 @@ final class PlayBoard {
 
     private void updateScene(TableCenter center, JsonArray events, long now, boolean snapshot) {
         TableWall wallFrame = physicalWall != null ? physicalWall : wall.frame(wallSize(), channel.equals("hongque"));
+        scene.setAnimationSpeed(PlayPreferences.animationSpeed());
         scene.catchUpLive(now);
         scene.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
                 ++version, layout(wallFrame), center, reactionDiscardKey(), wallFrame, events, now, snapshot);
@@ -1211,12 +1215,14 @@ final class PlayBoard {
         if (scene.now() < sichuanRevealUntil || roundResult != null && !roundResult.stepComplete()) return;
         if (!sichuanResults.isEmpty()) {
             var events = new JsonArray();
+            calls.resetSettlement();
             sichuanResult(sichuanResults.removeFirst(), events);
             updateScene(projectedCenter(), events, scene.now(), false);
             client.update();
         } else if (!resultsBeforeStandings.isEmpty()) {
             finalRanks = resultsBeforeStandings;
             resultsBeforeStandings = List.of();
+            calls.resetSettlement();
             roundResult = null;
             sichuanLedger = null;
             client.update();
@@ -1255,6 +1261,7 @@ final class PlayBoard {
         var summary = HongqueWire.object(packet, "sichuan_settlement");
         if (summary != null) {
             revealSettlementHands(HongqueWire.object(packet, "liuju_hu_hands"), events);
+            calls.resetSettlement();
             sichuanLedger = new SichuanSettlementLedger(summary, true);
             roundResult = null;
             options = waitingForReady && !readySeats.get(viewer) ? List.of("ready") : List.of();
@@ -1266,6 +1273,7 @@ final class PlayBoard {
         revealSettlementHands(HongqueWire.object(packet, "liuju_hu_hands"), events);
         revealSettlementHands(HongqueWire.object(packet, "liuju_hands"), events);
         if (step.equals("reveal_hu")) {
+            calls.resetSettlement();
             roundResult = null;
             sichuanRevealUntil = scene.now() + 1_500_000_000L;
         }
@@ -1348,7 +1356,10 @@ final class PlayBoard {
                     && !step.equals("reveal_hu")) {
                 if (kind.equals("liuju") && (step.isEmpty() || step.equals("final")) && roundResult != null)
                     roundResult.markLastStep();
-                else roundResult = RoundResultPanel.fromPacket(this, packet, true, null);
+                else {
+                    calls.resetSettlement();
+                    roundResult = RoundResultPanel.fromPacket(this, packet, true, null);
+                }
             }
             int diff = number(changes, "" + viewer, 0);
             if (diff != 0) result += tr("salasasa.ui.my_score_change") + (diff > 0 ? "+" : "") + diff;
@@ -2743,6 +2754,7 @@ final class PlayBoard {
             Runnable confirm = hasReady && roundResult.allowsAcknowledgement() && sichuanResults.isEmpty() ? () -> {
                 respond("ready", 0, 0, null);
             } : !roundResult.isDraw() && !roundResult.isStaged() && !ended && !hasReady ? () -> {
+                calls.resetSettlement();
                 roundResult = null;
                 client.update();
             } : null;
@@ -2997,8 +3009,9 @@ final class PlayBoard {
     }
 
     void tickTableAudio() {
+        scene.setAnimationSpeed(PlayPreferences.animationSpeed());
         calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
-                this::voiceCharacter, roundResult != null && roundResult.isReadyToShow());
+                this::voiceCharacter, roundResult != null && roundResult.isReadyToShow() && !roundResult.hidden);
     }
 
     void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
@@ -3011,7 +3024,6 @@ final class PlayBoard {
             client.update();
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
-        tickTableAudio();
         var visibleCenter = scene.center(scene.now());
         TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);

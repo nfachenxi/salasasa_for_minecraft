@@ -7,7 +7,6 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Serial playback for the currently presented settlement. */
 public final class VoiceQueue {
-    private static final long GAP_NS = 80_000_000L;
     private static final double DEFAULT_SECONDS = .75;
 
     public interface Playback {
@@ -19,9 +18,18 @@ public final class VoiceQueue {
     private final ArrayDeque<ResourceLocation> pending = new ArrayDeque<>();
     private Playback current;
     private long nextAt;
+    private long gapNs = PlayTiming.DEFAULT_VOICE_GAP_MS * 1_000_000L;
     private boolean exactDuration;
     private boolean overrun;
     private boolean waiting;
+
+    public void setGapMillis(int gapMillis) {
+        gapNs = PlayTiming.clampVoiceGapMs(gapMillis) * 1_000_000L;
+    }
+
+    public long gapNanos() {
+        return gapNs;
+    }
 
     public void replace(List<ResourceLocation> clips) {
         clear();
@@ -38,16 +46,16 @@ public final class VoiceQueue {
     public void tick(long now, Function<ResourceLocation, Playback> play) {
         if (waiting && now - nextAt < 0) return;
         if (current != null) {
-            // Minecraft keeps short sounds registered for at least 20 ticks.
+            // Unknown durations keep waiting while the sound manager still reports playback.
             if (!exactDuration && current.isPlaying()) {
                 overrun = true;
                 return;
             }
-            if (exactDuration) current.stop();
+            // Known durations advance on their own schedule; never cut the clip with stop().
             current = null;
             if (overrun) {
                 overrun = false;
-                nextAt = now + GAP_NS;
+                nextAt = now + gapNs;
                 return;
             }
         }
@@ -56,8 +64,10 @@ public final class VoiceQueue {
             current = play.apply(pending.removeFirst());
             if (current != null) {
                 double duration = current.durationSeconds();
-                exactDuration = duration > 0 && duration < Long.MAX_VALUE / 1_000_000_000.0 - 1;
-                nextAt = now + Math.round((exactDuration ? duration : DEFAULT_SECONDS) * 1_000_000_000) + GAP_NS;
+                exactDuration = Double.isFinite(duration) && duration > 0
+                        && duration < Long.MAX_VALUE / 1_000_000_000.0 - 1;
+                double seconds = exactDuration ? duration : DEFAULT_SECONDS;
+                nextAt = now + Math.round(seconds * 1_000_000_000.0) + gapNs;
                 waiting = true;
                 return;
             }
