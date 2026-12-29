@@ -5,6 +5,7 @@ import static cn.salasasa.local.riichi.RiichiHand.*;
 import cn.salasasa.local.shape.HandShape;
 
 import com.google.gson.JsonArray;
+import cn.salasasa.platform.LobbyRules;
 import com.google.gson.JsonObject;
 
 import java.util.Arrays;
@@ -177,7 +178,8 @@ public final class RiichiRound {
                         : 0;
         // Chombo restarts this hand and restores its counters.
         if (chombo) nextHonba = honba;
-        boolean end = flag(config, "open_tobi", true) && Arrays.stream(scores).anyMatch(v -> v < 0);
+        boolean end = !LobbyRules.washizuBloodRules(config) && flag(config, "open_tobi", true)
+                && Arrays.stream(scores).anyMatch(v -> v < 0);
         int length = number(config, "gameround", number(config, "game_round", 2));
         int scheduled = length * players;
         if (!end && !abort && !chombo && (after > scheduled || (after == scheduled && repeat))) {

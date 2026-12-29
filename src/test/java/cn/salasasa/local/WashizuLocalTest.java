@@ -665,6 +665,118 @@ class WashizuLocalTest {
         }
     }
 
+    @Test
+    void roomSelectionBuildsAllThreeWallRatiosWithAndWithoutRedFives() {
+        for (int clear : List.of(3, 2, 4)) {
+            for (boolean red : List.of(false, true)) {
+                for (boolean redOpaque : List.of(false, true)) {
+                    var game = dealt("riichi_washizu", obj("washizu_transparent_count", clear,
+                            "red_dora", red, "washizu_red_opaque", redOpaque));
+                    var tiles = allTiles(game);
+                    assertEquals(136, tiles.size());
+                    assertEquals(34L * clear, tiles.stream().filter(WashizuTiles::isTransparent).count());
+                    var faces = tiles.stream().collect(java.util.stream.Collectors.groupingBy(HandShape::normal));
+                    assertEquals(34, faces.size());
+                    for (var copies : faces.values()) {
+                        assertEquals(4, copies.size());
+                        assertEquals(clear, copies.stream().filter(WashizuTiles::isTransparent).count());
+                    }
+                    var reds = tiles.stream().filter(WashizuTiles::isRed).toList();
+                    assertEquals(red ? 3 : 0, reds.size());
+                    for (int five : reds)
+                        assertEquals(clear == 4 || !redOpaque, WashizuTiles.isTransparent(five));
+                    var owner = game.seats.getFirst();
+                    var info = game.snapshot(owner).getAsJsonObject("game_info");
+                    assertFalse(info.has("wallSeed"));
+                    var rival = game.seats.get(1);
+                    var rivalView = info.getAsJsonArray("players_info").get(1).getAsJsonObject();
+                    assertEquals(WashizuTiles.publicHand(rival.hand, rival.drawn),
+                            Wire.ints(rivalView.getAsJsonArray("hand_tiles")));
+                    game.suspendForSave();
+                }
+            }
+        }
+    }
+
+    @Test
+    void bloodLossUsesMatchOpeningPointsAcrossHandsAndStopsExactlyAtLimit() {
+        var game = dealt("riichi_washizu", obj("starting_score", 19000, "washizu_transparent_count", 2));
+        var payer = game.seats.get(0);
+        game.adjust(new int[] {-19500, 19500, 0, 0});
+        game.drawEnd("four_wind_abort");
+        assertEquals(-500, payer.score);
+        assertEquals(1950, payer.bloodCc);
+        assertEquals(1950, payer.bloodDeltaCc);
+        assertFalse(game.riichiFlow.bloodLimitReached());
+        game.nextRound();
+        assertNotEquals(LocalMatch.Phase.FINISHED, game.phase);
+        assertEquals(1950, payer.bloodCc);
+
+        game.adjust(new int[] {21000, -21000, 0, 0});
+        game.drawEnd("four_wind_abort");
+        assertEquals(0, payer.bloodCc);
+        assertEquals(-1950, payer.bloodDeltaCc);
+        game.nextRound();
+
+        game.adjust(new int[] {-21500, 21500, 0, 0});
+        game.drawEnd("four_wind_abort");
+        assertEquals(-1000, payer.score);
+        assertEquals(2000, payer.bloodCc);
+        var result = game.settlements.getLast().getAsJsonObject("show_result_info");
+        assertEquals(2000, result.getAsJsonObject("blood_delta_cc").get("0").getAsInt());
+        assertEquals("washizu_blood_limit", result.get("match_end_reason").getAsString());
+
+        var saved = checkpoints.getLast();
+        var gson = new Gson();
+        var tree = gson.toJsonTree(saved).getAsJsonObject();
+        assertEquals(2000, tree.getAsJsonArray("seats").get(0).getAsJsonObject().get("blood_limit_cc").getAsInt());
+        var restored = LocalMatch.restore(loop, packets::add, gson.fromJson(tree, RoundCheckpoint.class),
+                () -> loop.now, false);
+        var restoredPayer = restored.seats.getFirst();
+        assertEquals(2000, restoredPayer.bloodCc);
+        assertEquals(2000, restoredPayer.bloodDeltaCc);
+        var info = restored.snapshot(restoredPayer).getAsJsonObject("game_info");
+        assertEquals(2000, info.getAsJsonArray("players_info").get(0).getAsJsonObject().get("blood_cc").getAsInt());
+        assertEquals(2, restored.options.get("washizu_transparent_count").getAsInt());
+        for (var key : List.of("washizu_blood_rules", "washizu_blood_limit_cc", "washizu_transparent_count"))
+            tree.getAsJsonObject("options").remove(key);
+        for (var seat : tree.getAsJsonArray("seats")) {
+            for (var key : List.of("blood_cc", "blood_limit_cc", "blood_delta_cc"))
+                seat.getAsJsonObject().remove(key);
+        }
+        var legacy = LocalMatch.restore(loop, packets::add, gson.fromJson(tree, RoundCheckpoint.class),
+                () -> loop.now, false);
+        assertEquals(2000, legacy.seats.getFirst().bloodCc);
+        assertEquals(3, legacy.options.get("washizu_transparent_count").getAsInt());
+        assertEquals(2000, legacy.washizuBloodLimit);
+
+        game.nextRound();
+        assertEquals(LocalMatch.Phase.FINISHED, game.phase);
+        var finalInfo = packets.stream().filter(packet -> packet.has("packet"))
+                .map(packet -> packet.getAsJsonObject("packet")).filter(packet -> packet.has("game_end_info"))
+                .findFirst().orElseThrow().getAsJsonObject("game_end_info");
+        assertEquals("washizu_blood_limit", finalInfo.get("match_end_reason").getAsString());
+        assertEquals(4, finalInfo.getAsJsonObject("player_final_data").size());
+        assertFalse(finalInfo.has("master_seed"));
+    }
+
+    @Test
+    void overshootingBloodLimitPreservesNegativePointsAndTurningItOffRestoresTobi() {
+        for (boolean blood : List.of(true, false)) {
+            var game = dealt("riichi_washizu", obj("starting_score", 10000,
+                    "washizu_blood_rules", blood, "washizu_blood_limit_cc", 1500, "open_tobi", true));
+            game.adjust(new int[] {-18000, 18000, 0, 0});
+            game.drawEnd("four_wind_abort");
+            var payer = game.seats.getFirst();
+            assertEquals(-8000, payer.score);
+            assertEquals(blood ? 1800 : 0, payer.bloodCc);
+            assertEquals(blood, game.settlements.getLast().getAsJsonObject("show_result_info").has("blood_cc"));
+            assertEquals(blood, payer.view(0, false, true).has("blood_cc"));
+            game.nextRound();
+            assertEquals(LocalMatch.Phase.FINISHED, game.phase);
+        }
+    }
+
     private static List<Integer> allTiles(LocalMatch g) {
         var result = new ArrayList<Integer>(g.wall.tiles);
         for (var p : g.seats) result.addAll(p.hand);

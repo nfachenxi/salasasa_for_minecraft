@@ -18,7 +18,8 @@ public final class RoomRuleSummary {
             "joker_multi_wait", "no_joker_bonus", "black_flower_progressive",
             "blood_battle", "open_cuohe", "cuohe_type", "tactical_call", "tactical_grace_seconds", "real_time",
             "claim_protection", "hepai_limit", "starting_score", "red_dora", "allow_kuikae", "open_xiru",
-            "open_tobi", "hepai_way", "washizu_red_opaque", "count_tips", "pointer_tips", "dora_tips",
+            "open_tobi", "hepai_way", LobbyRules.WASHIZU_TRANSPARENT_COUNT, "washizu_red_opaque",
+            LobbyRules.WASHIZU_BLOOD_RULES, LobbyRules.WASHIZU_BLOOD_LIMIT, "count_tips", "pointer_tips", "dora_tips",
             "has_password", "tourist_limit", "allow_spectator", "bot_speed");
     private static final Set<String> COMMON_EDITOR_FIELDS = Set.of(
             "roundTimerValue", "stepTimerValue", "tips", "count_tips", "pointer_tips",
@@ -34,7 +35,15 @@ public final class RoomRuleSummary {
             return false;
         if (rule.startsWith("sichuan") && Set.of("blood_battle", "real_time", "tactical_grace_seconds").contains(key))
             return false;
-        if ("washizu_red_opaque".equals(key)) return rule.equals("riichi/washizu");
+        if (key.startsWith("washizu_")) {
+            if (!RuleCatalog.WASHIZU.equals(rule)) return false;
+            return switch (key) {
+                case LobbyRules.WASHIZU_BLOOD_LIMIT -> LobbyRules.washizuBloodRules(config);
+                case "washizu_red_opaque" -> LobbyRules.washizuTransparentCount(config) != 4;
+                default -> true;
+            };
+        }
+        if ("open_tobi".equals(key) && LobbyRules.washizuBloodRules(config)) return false;
         if ("jinluo_weather".equals(key)) return Boolean.parseBoolean(text(config, "jinluo_mode"));
         if ("cuohe_type".equals(key)) return Boolean.parseBoolean(text(config, "open_cuohe"));
         if ("tactical_grace_seconds".equals(key)) return Boolean.parseBoolean(text(config, "tactical_call"));
@@ -44,7 +53,7 @@ public final class RoomRuleSummary {
     public static boolean showsEditorOption(JsonObject config, String key) {
         if (!showsOption(config, key)) return false;
         if (COMMON_EDITOR_FIELDS.contains(key)) return true;
-        if ("washizu_red_opaque".equals(key)) return "riichi/washizu".equals(text(config, "sub_rule"));
+        if (key.startsWith("washizu_")) return FIELDS.contains(key);
         String rule = text(config, "sub_rule").split("/", 2)[0];
         return switch (rule) {
             case "guobiao" -> Set.of("claim_protection", "use_flowers", "tian_di_ren_he", "jinluo_mode",
@@ -129,6 +138,12 @@ public final class RoomRuleSummary {
                 case "double" -> "庄家翻倍";
                 default -> "不带庄";
             };
+            case LobbyRules.WASHIZU_TRANSPARENT_COUNT -> switch (v) {
+                case "2" -> "2透2实";
+                case "4" -> "全透明";
+                default -> "3透1实";
+            };
+            case LobbyRules.WASHIZU_BLOOD_LIMIT -> v + " cc";
             case "hepai_limit" -> LobbyRules.jinluoEnabled(config) ? v + " 番" : v;
             case "game_round" -> RuleCatalog.NANCHANG_STANDARD.equals(text(config, "sub_rule")) ? "四圈"
                     : switch (v) { case "1" -> "东风"; case "2" -> "半庄"; case "4" -> "全庄"; default -> v + " 圈"; };
@@ -195,6 +210,9 @@ public final class RoomRuleSummary {
             case "open_tobi" -> "击飞";
             case "hepai_way" -> "多人荣和处理";
             case "washizu_red_opaque" -> "赤五固定为实体牌";
+            case LobbyRules.WASHIZU_BLOOD_RULES -> "抽血计分";
+            case LobbyRules.WASHIZU_BLOOD_LIMIT -> "抽血上限";
+            case LobbyRules.WASHIZU_TRANSPARENT_COUNT -> "透明牌比例";
             case "dora_tips" -> "宝牌提示";
             case "bot_speed" -> "机器人速度";
             default -> key;

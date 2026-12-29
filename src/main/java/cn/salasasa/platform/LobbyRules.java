@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Set;
 
 /** Platform-standard four-seat room presets. No client-side scoring decisions. */
@@ -105,8 +106,50 @@ public final class LobbyRules {
         };
     }
 
+    public static final String WASHIZU_BLOOD_RULES = "washizu_blood_rules";
+    public static final String WASHIZU_BLOOD_LIMIT = "washizu_blood_limit_cc";
+    public static final String WASHIZU_TRANSPARENT_COUNT = "washizu_transparent_count";
+    public static final List<Integer> WASHIZU_BLOOD_LIMITS = List.of(1500, 2000, 2500, 3000);
+    public static final List<Integer> WASHIZU_TRANSPARENT_COUNTS = List.of(3, 2, 4);
+
+    public static boolean washizuBloodRules(JsonObject room) {
+        if (!RuleCatalog.WASHIZU.equals(string(room, "sub_rule"))) return false;
+        var value = room.get(WASHIZU_BLOOD_RULES);
+        return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()
+                || value.getAsBoolean();
+    }
+
+    public static int washizuBloodLimit(JsonObject room) {
+        return washizuChoice(room.get(WASHIZU_BLOOD_LIMIT), WASHIZU_BLOOD_LIMITS, 2000);
+    }
+
+    public static int washizuTransparentCount(JsonObject room) {
+        return washizuChoice(room.get(WASHIZU_TRANSPARENT_COUNT), WASHIZU_TRANSPARENT_COUNTS, 3);
+    }
+
+    private static int washizuChoice(JsonElement value, List<Integer> choices, int fallback) {
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return fallback;
+        try {
+            int number = value.getAsBigDecimal().intValueExact();
+            return choices.contains(number) ? number : fallback;
+        } catch (ArithmeticException | NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static void applyWashizuOptions(JsonObject target, JsonObject source) {
+        target.addProperty(WASHIZU_BLOOD_RULES, washizuBloodRules(source));
+        target.addProperty(WASHIZU_BLOOD_LIMIT, washizuBloodLimit(source));
+        target.addProperty(WASHIZU_TRANSPARENT_COUNT, washizuTransparentCount(source));
+    }
+
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
     public static JsonObject effectiveRoom(JsonObject room) {
+        if (RuleCatalog.WASHIZU.equals(string(room, "sub_rule"))) {
+            var effective = room.deepCopy();
+            applyWashizuOptions(effective, room);
+            return effective;
+        }
         if (string(room, "sub_rule").equals("shanxi/koudian")
                 && string(room, "shanxi_winds").equals("false")
                 && string(room, "shanxi_joker_mode").equals("wind_only")) {
@@ -173,8 +216,9 @@ public final class LobbyRules {
             case "riichi" -> {
                 if (preset.equals("riichi_washizu")) {
                     JsonObject room = createRiichi("Minecraft", "majsoul");
-                    room.addProperty("sub_rule", "riichi/washizu");
+                    room.addProperty("sub_rule", RuleCatalog.WASHIZU);
                     room.addProperty("washizu_red_opaque", true);
+                    applyWashizuOptions(room, room);
                     yield room;
                 }
                 yield createRiichi("Minecraft", preset.equals("riichi_sanma") ? "sanma_majsoul" : preset);

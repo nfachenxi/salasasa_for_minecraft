@@ -1,6 +1,7 @@
 package cn.salasasa.local;
 
 import com.google.gson.JsonObject;
+import com.google.gson.annotations.SerializedName;
 import java.math.BigInteger;
 import java.util.*;
 
@@ -19,14 +20,23 @@ public record RoundCheckpoint(
     }
 
     public record Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
-                       List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn) {
+                       List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn,
+                       @SerializedName("blood_cc") Integer bloodCc,
+                       @SerializedName("blood_limit_cc") Integer bloodLimitCc,
+                       @SerializedName("blood_delta_cc") int bloodDeltaCc) {
+        public Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
+                    List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn) {
+            this(id, uid, name, bot, original, score, bank, history, rounds, penalty, withdrawn, null, null, 0);
+        }
+
         public Seat {
             history = List.copyOf(history);
             rounds = List.copyOf(rounds);
         }
 
         Seat withOwner(TablePlayer p, boolean withdrawn) {
-            return new Seat(p.id, p.uid, p.name, p.bot, original, score, bank, history, rounds, penalty, withdrawn);
+            return new Seat(p.id, p.uid, p.name, p.bot, original, score, bank, history, rounds, penalty,
+                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc);
         }
     }
 
@@ -58,7 +68,8 @@ public record RoundCheckpoint(
     static RoundCheckpoint capture(LocalMatch game, boolean settled) {
         var seats = game.seats.stream().map(p -> new Seat(p.id, p.uid, p.name, p.bot, p.original,
                 p.score, p.bank, p.history, p.rounds, game.riichiFlow.resultPenalty(p),
-                game.withdrawn.contains(p))).toList();
+                game.withdrawn.contains(p), game.washizuBloodRules ? p.bloodCc : null,
+                game.washizuBloodRules ? p.bloodLimitCc : null, p.bloodDeltaCc)).toList();
         var result = settled ? new Settlement(game.outcome, game.firstNextDealer, game.lastWinner,
                 game.roundWinners, game.tenpai) : null;
         return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
@@ -75,8 +86,10 @@ public record RoundCheckpoint(
             var rounds = new ArrayList<>(p.rounds);
             history.add(score - p.baseScore);
             rounds.add(game.round);
+            Integer blood = game.washizuBloodRules ? TablePlayer.bloodLoss(game.washizuStartingScore, score) : null;
             seats.add(new Seat(p.id, p.uid, p.name, p.bot, p.original, score, p.bank, history, rounds,
-                    game.riichiFlow.resultPenalty(p), game.withdrawn.contains(p)));
+                    game.riichiFlow.resultPenalty(p), game.withdrawn.contains(p), blood,
+                    blood == null ? null : p.bloodLimitCc, blood == null ? 0 : blood - p.bloodCc));
         }
         var result = new Settlement("win", game.firstNextDealer, winners.getLast(), winners, game.tenpai);
         return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
@@ -110,6 +123,12 @@ public record RoundCheckpoint(
             p.disconnected = p.bot < 0;
             p.original = seat.original;
             p.bank = seat.bank;
+            if (game.washizuBloodRules) {
+                p.bloodLimitCc = game.washizuBloodLimit;
+                p.bloodCc = seat.bloodCc == null ? TablePlayer.bloodLoss(game.washizuStartingScore, seat.score)
+                        : Math.max(0, seat.bloodCc);
+                p.bloodDeltaCc = seat.bloodDeltaCc;
+            }
             p.history.addAll(seat.history);
             p.rounds.addAll(seat.rounds);
             game.riichiFlow.restorePenalty(p, seat.penalty);

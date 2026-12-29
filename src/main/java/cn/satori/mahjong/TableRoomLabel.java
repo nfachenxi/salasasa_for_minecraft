@@ -109,7 +109,8 @@ final class TableRoomLabel {
         List<String> entries = new ArrayList<>();
         for (var field : room.entrySet()) {
             String key = field.getKey();
-            if (key.startsWith("shanxi_") && RoomRuleSummary.showsEditorOption(room, key)) {
+            if ((key.startsWith("shanxi_") || key.startsWith("washizu_"))
+                    && RoomRuleSummary.showsEditorOption(room, key)) {
                 entries.add(RoomRuleSummary.label(key) + " " + RoomRuleSummary.value(room, key, field.getValue()));
                 continue;
             }

@@ -10,6 +10,10 @@ import net.minecraft.client.gui.GuiGraphics;
 /** Leaves the side score cards, own hand and bottom actions clear during final settlement. */
 record FinalStandingsHud(String title, List<String> lines, int left, int top, int width, int height) {
     static FinalStandingsHud layout(Font font, List<String> ranks, int screenWidth, int screenHeight) {
+        return layout(font, ranks, screenWidth, screenHeight, "");
+    }
+
+    static FinalStandingsHud layout(Font font, List<String> ranks, int screenWidth, int screenHeight, String reason) {
         int sideInset = Math.min(102, Math.max(54, screenWidth / 6)) + 10;
         int available = Math.max(1, screenWidth - 2 * sideInset - 12);
         String heading = tr("salasasa.ui.final_standings").strip();
@@ -32,6 +36,7 @@ record FinalStandingsHud(String title, List<String> lines, int left, int top, in
             lines.clear();
             lines.addAll(wrap(font, tr("salasasa.hud.open_final_scores"), available));
         }
+        if (!reason.isEmpty()) lines.addAll(0, wrap(font, reason, available));
         int content = Math.max(font.width(heading), lines.stream().mapToInt(font::width).max().orElse(0));
         int width = content + 12, height = (lines.size() + 1) * lineStep + 8;
         return new FinalStandingsHud(heading, List.copyOf(lines), (screenWidth - width) / 2,

@@ -17,6 +17,7 @@ final class TablePlayer {
     int supplements;
     String name;
     int original, score, missing, baseScore, bank, consecutiveTimeouts;
+    int bloodCc, bloodDeltaCc, bloodLimitCc;
     boolean disconnected,
             hosted,
             drawn,
@@ -63,8 +64,27 @@ final class TablePlayer {
         dragging = false;
         lastDragUpdate = Long.MIN_VALUE;
         baseScore = score;
+        bloodDeltaCc = 0;
         bank = time;
         declareTenpai = true;
+    }
+
+    static int bloodLoss(int startingScore, int currentScore) {
+        return (int) Math.max(0L, ((long) startingScore - currentScore) / 10);
+    }
+
+    void settleBlood(int startingScore) {
+        int current = bloodLoss(startingScore, score);
+        bloodDeltaCc = current - bloodCc;
+        bloodCc = current;
+    }
+
+    void addBloodView(JsonObject row) {
+        if (bloodLimitCc == 0) return;
+        row.addProperty("blood_rules", true);
+        row.addProperty("blood_limit_cc", bloodLimitCc);
+        row.addProperty("blood_cc", bloodCc);
+        row.addProperty("blood_delta_cc", bloodDeltaCc);
     }
 
     int count(int face) {
@@ -135,6 +155,7 @@ final class TablePlayer {
         if (own) row.add("hand_tiles", obj("v", hand).get("v"));
         if (own) row.add("local_hand_layout", handLayout());
         if (!own && washizu) row.add("hand_tiles", obj("v", WashizuTiles.publicHand(hand, drawn)).get("v"));
+        addBloodView(row);
         return row;
     }
 

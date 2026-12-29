@@ -40,7 +40,19 @@ class WashizuLocalizationTest {
                     "salasasa.rule.disabled",
                     "salasasa.ui.washizu_mahjong",
                     "salasasa.ui.washizu_doubles",
-                    "salasasa.ui.washizu_live_hands")) {
+                    "salasasa.ui.washizu_live_hands",
+                    "salasasa.rule.washizu_blood_rules",
+                    "salasasa.rule.washizu_blood_limit_cc",
+                    "salasasa.rule.washizu_transparent_count",
+                    "salasasa.washizu.transparency.3",
+                    "salasasa.washizu.transparency.2",
+                    "salasasa.washizu.transparency.4",
+                    "salasasa.washizu.cc",
+                    "salasasa.washizu.blood",
+                    "salasasa.washizu.critical",
+                    "salasasa.washizu.blood_meter",
+                    "salasasa.washizu.result_blood",
+                    "salasasa.washizu.blood_limit_reached")) {
                 assertTrue(table.has(key), key);
                 assertFalse(table.get(key).getAsString().isBlank(), key);
             }

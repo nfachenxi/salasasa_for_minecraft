@@ -996,6 +996,40 @@ class WashizuMatchIntegrationTest {
     }
 
     @Test
+    void riichiDepositAtBloodLimitWaitsForHandSettlement() {
+        var game = create(true, Map.of(), 1);
+        game.adjust(new int[] {19000, -19000, 0, 0});
+        game.drawEnd("four_wind_abort");
+        game.nextRound();
+        game.clearWindow();
+        var declarer = game.seats.get(1);
+        var hand = new ArrayList<>(waitingRiichiHand());
+        hand.add(any(11));
+        arrangeHands(game, Map.of(declarer, hand), Map.of(game.seats.getFirst(), 13, declarer, 14), 1);
+        game.turn = 1;
+        game.handWindow();
+        riichiCutAt(game, declarer, findIndex(declarer, 11));
+        if (game.phase == LocalMatch.Phase.CLAIM) passClaims(game);
+
+        assertTrue(declarer.riichi);
+        assertEquals(1, game.sticks);
+        assertEquals(5000, declarer.score);
+        assertEquals(1900, declarer.bloodCc);
+        var row = game.snapshot(declarer).getAsJsonObject("game_info")
+                .getAsJsonArray("players_info").get(1).getAsJsonObject();
+        assertEquals(1900, row.get("blood_cc").getAsInt());
+        assertFalse(game.riichiFlow.bloodLimitReached());
+        assertNotEquals(LocalMatch.Phase.FINISHED, game.phase);
+
+        game.drawEnd("four_wind_abort");
+        assertEquals(2000, declarer.bloodCc);
+        assertEquals(100, declarer.bloodDeltaCc);
+        assertTrue(game.riichiFlow.bloodLimitReached());
+        game.nextRound();
+        assertEquals(LocalMatch.Phase.FINISHED, game.phase);
+    }
+
+    @Test
     void midHandDisconnectReconnectReplaysSnapshotAndCompletesMatch() throws Exception {
         var game = create(true, botTable(), 1);
         int played = 0;
@@ -1179,8 +1213,11 @@ class WashizuMatchIntegrationTest {
         assertFalse(drawResult.getAsJsonObject("tenpai_tiles").has("1"));
         var change = drawResult.getAsJsonObject("score_changes");
         assertEquals(12000, change.get("" + winner.original).getAsInt());
-        for (var p : nagashi.seats)
-            if (p != winner) assertEquals(-4000, change.get("" + p.original).getAsInt());
+        for (var p : nagashi.seats) {
+            if (p == winner) continue;
+            assertEquals(-4000, change.get("" + p.original).getAsInt());
+            assertEquals(400, p.bloodDeltaCc);
+        }
         assertInvariants(nagashi, true);
         assertPrivacy(nagashi);
         var pub = nagashi.publicSnapshot().getAsJsonArray("players_info").get(1).getAsJsonObject()

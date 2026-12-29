@@ -8,6 +8,7 @@ import java.util.*;
 /** Declarative catalog of supported presets and online room rules. */
 public final class RuleCatalog {
     public static final String NANCHANG_STANDARD = "nanchang/standard";
+    public static final String WASHIZU = "riichi/washizu";
     public record Spec(
             String preset,
             String roomRule,
@@ -28,7 +29,7 @@ public final class RuleCatalog {
                     new Spec("majsoul", "riichi", "riichi/standard", "room/create_Riichi_room", "riichi", 4, true, false, true),
                     new Spec("tenhou", "riichi", "riichi/standard", "room/create_Riichi_room", "riichi", 4, true, false, true),
                     new Spec("mleague", "riichi", "riichi/standard", "room/create_Riichi_room", "riichi", 4, true, false, true),
-                    new Spec("riichi_washizu", "riichi", "riichi/washizu", "room/create_Riichi_room", "riichi", 4, true, false, true),
+                    new Spec("riichi_washizu", "riichi", WASHIZU, "room/create_Riichi_room", "riichi", 4, true, false, true),
                     new Spec("sichuan", "sichuan", "sichuan/standard", "room/create_Sichuan_room", "sichuan", 4, true, false, false),
                     new Spec("sichuan_exchange", "sichuan", "sichuan/xuezhan_exchange", "room/create_Sichuan_room", "sichuan", 4, true, false, false),
                     new Spec("sichuan_doubles", "sichuan", "sichuan/doubles", "room/create_Sichuan_room", "sichuan", 4, true, false, false),

@@ -60,6 +60,7 @@ final class RoundResultPanel {
     final List<SeatScore> seats;
     final boolean isWin;
     private Map<Integer, List<Integer>> waits = Map.of();
+    private Map<Integer, WashizuBloodHud.Loss> bloodLosses = Map.of();
     private List<RevealedKongs> revealedKongs = List.of();
     private List<Integer> birds = List.of();
     private int birdHits;
@@ -362,6 +363,7 @@ final class RoundResultPanel {
 
         var panel = new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers,
                 List.copyOf(dora), List.copyOf(uraDora), fans, seatScores, hasWinner && !check);
+        panel.bloodLosses = WashizuBloodHud.resultLosses(board.showsWashizuBlood() && !sichuan, j);
         var totals = cn.salasasa.platform.HongqueWire.object(j, "classical_fu");
         if (channel.equals("classical") && totals != null) {
             var rows = new ArrayList<FuTotal>();
@@ -483,7 +485,9 @@ final class RoundResultPanel {
         return Math.clamp(72 / Math.max(1, kongLineCount()), 12, 18);
     }
 
-    private int seatCardHeight() { return SEAT_CARD_HEIGHT + (waits.isEmpty() ? 0 : 14); }
+    private int seatCardHeight() {
+        return SEAT_CARD_HEIGHT + (waits.isEmpty() ? 0 : 14) + (bloodLosses.isEmpty() ? 0 : 12);
+    }
 
     private int seatRowStep() { return (seatCardHeight() + 5) / 2; }
 
@@ -662,6 +666,13 @@ final class RoundResultPanel {
             if (showDelta)
                 g.drawString(font, deltaStr, cx + cardW - font.width(deltaStr) - 4, cy + 13, deltaColor, false);
             var tiles = waits.getOrDefault(s.seat, List.of());
+            var blood = bloodLosses.get(s.seat);
+            if (showDelta && blood != null) {
+                int bloodY = cy + (waits.isEmpty() ? 23 : 37);
+                int bloodColor = blood.delta() > 0 ? 0xffffa5b2 : blood.delta() < 0 ? 0xff9de0cb : 0xffc9aab1;
+                String bloodText = font.plainSubstrByWidth(blood.text(), cardW - 8);
+                g.drawString(font, bloodText, cx + 4, bloodY, bloodColor, false);
+            }
             if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }
         if (animating) GuiCompat.popPose(g);

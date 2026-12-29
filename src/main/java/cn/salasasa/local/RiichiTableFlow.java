@@ -282,8 +282,25 @@ final class RiichiTableFlow {
         return !multiple.isEmpty() && multipleIndex > 0;
     }
 
+    boolean hasPendingWinner() {
+        return multipleIndex + 1 < multiple.size();
+    }
+
+    void settleBlood(JsonObject result) {
+        for (var p : game.seats) p.settleBlood(game.washizuStartingScore);
+        result.addProperty("blood_rules", true);
+        result.addProperty("blood_limit_cc", game.washizuBloodLimit);
+        result.add("blood_cc", game.bySeat(p -> p.bloodCc));
+        result.add("blood_delta_cc", game.bySeat(p -> p.bloodDeltaCc));
+        if (bloodLimitReached()) result.addProperty("match_end_reason", "washizu_blood_limit");
+    }
+
+    boolean bloodLimitReached() {
+        return game.washizuBloodRules && game.seats.stream().anyMatch(p -> p.bloodCc >= game.washizuBloodLimit);
+    }
+
     boolean waitForNextWinner() {
-        if (multipleIndex + 1 >= multiple.size()) {
+        if (!hasPendingWinner()) {
             multiple = List.of();
             return false;
         }

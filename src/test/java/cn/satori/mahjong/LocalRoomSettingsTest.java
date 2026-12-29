@@ -69,6 +69,26 @@ class LocalRoomSettingsTest {
         }
     }
 
+    @Test void washizuCreationNormalizesBloodAndTransparencyOptions() {
+        var form = new JsonObject();
+        form.addProperty("washizu_blood_rules", false);
+        form.addProperty("washizu_blood_limit_cc", 3000);
+        form.addProperty("washizu_transparent_count", 2);
+        var edited = LocalRoomSettings.read("riichi_washizu", form);
+        assertFalse(edited.get("washizu_blood_rules").getAsBoolean());
+        assertEquals(3000, edited.get("washizu_blood_limit_cc").getAsInt());
+        assertEquals(2, edited.get("washizu_transparent_count").getAsInt());
+        assertTrue(TableRoomLabel.describe("riichi_washizu", edited, false).contains("2透2实"));
+        assertFalse(TableRoomLabel.describe("riichi_washizu", edited, false).contains("抽血上限"));
+        assertFalse(LocalRoomSettings.read("majsoul", form).has("washizu_blood_rules"));
+
+        form.addProperty("washizu_blood_limit_cc", 1_000_000);
+        form.addProperty("washizu_transparent_count", 2.5);
+        var safe = LocalRoomSettings.read("riichi_washizu", form);
+        assertEquals(2000, safe.get("washizu_blood_limit_cc").getAsInt());
+        assertEquals(3, safe.get("washizu_transparent_count").getAsInt());
+    }
+
     @Test void invalidSettingsAreRejectedBeforeCreatingARoom() {
         var form = new JsonObject();
         form.addProperty("roundTimerValue", -1);

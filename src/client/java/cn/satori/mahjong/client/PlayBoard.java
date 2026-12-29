@@ -75,6 +75,9 @@ final class PlayBoard {
     private String channel = "GB", status = "", result = "", resultId = "";
     private JsonObject regionalInfo = new JsonObject();
     private RoundResultPanel roundResult;
+    private final WashizuBloodHud bloodHud = new WashizuBloodHud();
+    private net.minecraft.client.resources.sounds.SimpleSoundInstance bloodAlert;
+    private String standingsReason = "";
     private SichuanSettlementLedger sichuanLedger;
     private final ArrayDeque<JsonObject> sichuanResults = new ArrayDeque<>();
     private long sichuanRevealUntil;
@@ -255,6 +258,9 @@ final class PlayBoard {
 
     private void clearRound() {
         calls.leaveRound();
+        bloodHud.clear();
+        stopBloodAlert();
+        standingsReason = "";
         openingControlsHidden = false;
         clearDiscardSelection();
         dragStartIndex = -1;
@@ -685,6 +691,7 @@ final class PlayBoard {
         } else if (packet.has("show_result_info")) {
             clearDiscardSelection();
             JsonObject j = packet.getAsJsonObject("show_result_info");
+            bloodHud.settle(j);
             long priorMotion = scene.prepareSettlement(scene.now());
             updateRegionalInfo(j, events);
             int winner = number(j, "hepai_player_index", -1);
@@ -774,6 +781,9 @@ final class PlayBoard {
         }
         if (type.endsWith("/game_end")) {
             calls.leaveRound();
+            boolean washizuBlood = bloodHud.enabled();
+            bloodHud.clear();
+            stopBloodAlert();
             ended = true;
             options = List.of();
             status = tr("salasasa.ui.match_over");
@@ -783,9 +793,10 @@ final class PlayBoard {
             if (!retainPresentation) roundResult = null;
             finalRanks = List.of();
             if (packet.has("game_end_info")) {
-                var data =
-                        packet.getAsJsonObject("game_end_info")
-                                .getAsJsonObject("player_final_data");
+                var gameEnd = packet.getAsJsonObject("game_end_info");
+                if (washizuBlood && text(gameEnd, "match_end_reason").equals("washizu_blood_limit"))
+                    standingsReason = tr("salasasa.washizu.blood_limit_reached");
+                var data = gameEnd.getAsJsonObject("player_final_data");
                 if (data != null) {
                     var rows = RegionalGamePackets.standings(data);
                     for (var row : rows) {
@@ -1192,7 +1203,19 @@ final class PlayBoard {
 
     TableScene soundScene() { return scene; }
 
-    void stopYakuAnnouncement() { calls.clearSettlement(); }
+    void stopYakuAnnouncement() {
+        calls.clearSettlement();
+        bloodHud.takeAlert();
+        stopBloodAlert();
+    }
+
+    boolean showsWashizuBlood() { return bloodHud.enabled(); }
+
+    private void stopBloodAlert() {
+        if (bloodAlert == null) return;
+        client.mc.getSoundManager().stop(bloodAlert);
+        bloodAlert = null;
+    }
 
     boolean hasRiichiResult() {
         return channel.equals("riichi") && roundResult != null && finalRanks.isEmpty();
@@ -1469,6 +1492,7 @@ final class PlayBoard {
         dora.addAll(ints(j, "kan_dora_indicators"));
         presentation.indicators(dora, playerCount == 3);
         viewer = view;
+        bloodHud.snapshot(j, view);
         for (int i = 0; i < 4; i++) seats[i] = new Seat();
         for (JsonElement row : j.getAsJsonArray("players_info")) {
             JsonObject p = row.getAsJsonObject();
@@ -2809,6 +2833,8 @@ final class PlayBoard {
                 respond("ready", 0, 0, null);
             } : !roundResult.isDraw() && !roundResult.isStaged() && !ended && !hasReady ? () -> {
                 calls.resetSettlement();
+                bloodHud.takeAlert();
+                stopBloodAlert();
                 roundResult = null;
                 client.update();
             } : null;
@@ -3064,6 +3090,15 @@ final class PlayBoard {
 
     void tickTableAudio() {
         scene.setAnimationSpeed(PlayPreferences.animationSpeed());
+        if (pausedAt != 0 || roundResult != null && roundResult.hidden) {
+            bloodHud.takeAlert();
+            stopBloodAlert();
+        } else if (bloodHud.takeAlert()) {
+            stopBloodAlert();
+            bloodAlert = GuiCompat.playUiSound(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("minecraft", "entity.warden.heartbeat"),
+                    0.9f, 0.35f);
+        }
         calls.tick(soundScene(), channel.equals("riichi") || PlayPreferences.genericCallVoices(),
                 this::voiceCharacter, roundResult != null && roundResult.isVoiceReady() && !roundResult.hidden);
     }
@@ -3078,7 +3113,10 @@ final class PlayBoard {
             client.update();
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
-        var visibleCenter = scene.center(scene.now());
+        long now = scene.now();
+        if (!ended && pausedAt == 0 && (roundResult == null || !roundResult.hidden))
+            bloodHud.renderPulse(g, width, height, now);
+        var visibleCenter = scene.center(now);
         TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);
         renderSeats(g, font, width, height, mouseX, mouseY);
@@ -3103,6 +3141,11 @@ final class PlayBoard {
         String sichuanInfo = sichuanStatus();
         if (!finalRanks.isEmpty() || roundResult != null) return;
         renderOpeningDice(g, font, width, height);
+        if (bloodHud.enabled() && pausedAt == 0 && !openingDiceHud(now).visible()) {
+            var right = scoreSlot((viewer + 1) % playerCount, width, height);
+            int edge = right.y() < WashizuBloodHud.TOP + WashizuBloodHud.height(font) ? right.x() - 4 : width - 8;
+            bloodHud.render(g, font, edge);
+        }
         // Show active prompt for Sichuan phase, Riichi discard selection, or Tenhou claim guidance
         String prompt = choosingRiichi
                 ? tr(channel.equals("shanxi") ? "salasasa.regional.shanxi_pick_ready"
@@ -3227,7 +3270,7 @@ final class PlayBoard {
     void renderTopOverlay(GuiGraphics g, Font font, int width, int height) {
         if (!active) return;
         if (!finalRanks.isEmpty()) {
-            FinalStandingsHud.layout(font, finalRanks, width, height).render(g, font);
+            FinalStandingsHud.layout(font, finalRanks, width, height, standingsReason).render(g, font);
             return;
         }
         if (sichuanLedger != null) {

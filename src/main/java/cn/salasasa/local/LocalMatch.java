@@ -56,7 +56,8 @@ final class LocalMatch {
     final BigInteger seed;
     final int maxRound, stepTime, roundTime, minimum, delay, playerCount;
     final boolean gb, riichi, sichuan, sanma, qingque, hongque, doubles, exchange, xueliu, casual, untimed;
-    final boolean washizu, washizuRedOpaque, competitiveWashizu;
+    final boolean washizu, washizuRedOpaque, competitiveWashizu, washizuBloodRules;
+    final int washizuBloodLimit, washizuStartingScore;
     final HongqueTableFlow hongqueFlow;
     final ClassicalTableFlow classicalFlow;
     final HongzhongTableFlow hongzhongFlow;
@@ -179,8 +180,16 @@ final class LocalMatch {
         exchange = preset.equals("sichuan_exchange") || xueliu;
         channel = spec.channel();
         config = LobbyRules.tableConfig(preset, options);
-        washizu = spec.subRule().equals("riichi/washizu");
+        washizu = RuleCatalog.WASHIZU.equals(spec.subRule());
         washizuRedOpaque = washizu && flag(config, "washizu_red_opaque", true);
+        washizuBloodRules = LobbyRules.washizuBloodRules(config);
+        washizuBloodLimit = LobbyRules.washizuBloodLimit(config);
+        washizuStartingScore = num(config, "starting_score", 25000);
+        if (washizu) {
+            for (var key : List.of(LobbyRules.WASHIZU_BLOOD_RULES, LobbyRules.WASHIZU_BLOOD_LIMIT,
+                    LobbyRules.WASHIZU_TRANSPARENT_COUNT))
+                this.options.add(key, config.get(key).deepCopy());
+        }
         detail = riichi ? config.getAsJsonObject("detailed_config") : config;
         policy = new RiichiMatchPolicy(config);
         maxRound = num(config, "gameround", 1);
@@ -229,6 +238,7 @@ final class LocalMatch {
                                     bot < 0 ? 101 + seats.size() : bot,
                                     bot,
                                     riichi ? num(config, "starting_score", 25000) : 0);
+                    if (washizuBloodRules) p.bloodLimitCc = washizuBloodLimit;
                     seats.add(p);
                     identities.put(uuid, p);
                 });
@@ -299,7 +309,8 @@ final class LocalMatch {
                         gb && flag(config, "use_flowers", true) || shanghaiFlow != null,
                         flag(config, "red_dora", true),
                         flag(config, "shanxi_winds", true),
-                        random, openingDice(redealing), washizu, washizuRedOpaque);
+                        random, openingDice(redealing), washizu, washizuRedOpaque,
+                        LobbyRules.washizuTransparentCount(config));
         for (var p : seats) p.reset(redealing ? p.bank : roundTime);
         var opening = RoundCheckpoint.capture(this, false);
         if (hongque) {
@@ -508,6 +519,10 @@ final class LocalMatch {
                 "max_round", maxRound, "dealer_index", dealer, "view_player_index", seats.indexOf(viewer),
                 "action_tick", tick, "players_info", rows, "riichi_sticks", sticks, "honba", honba,
                 "tile_count", 0, "step_time", stepTime, "round_time", roundTime);
+        if (washizu) {
+            info.addProperty(LobbyRules.WASHIZU_BLOOD_RULES, washizuBloodRules);
+            info.addProperty(LobbyRules.WASHIZU_BLOOD_LIMIT, washizuBloodLimit);
+        }
         var packet = packet("game_start", "game_info", info);
         packet.addProperty("restore_hand", true);
         packet.add("settlement_sync", settlementSync());
@@ -2879,6 +2894,7 @@ final class LocalMatch {
             data.addProperty("silent", true);
         data.addProperty("action_tick", ++tick);
         data.add("player_to_score", bySeat(p -> p.score));
+        if (washizuBloodRules && !riichiFlow.hasPendingWinner()) riichiFlow.settleBlood(data);
         if (!riichi && data.has("score_changes")) {
             var changes = data.getAsJsonObject("score_changes");
             var original = new JsonObject();
@@ -3254,6 +3270,10 @@ final class LocalMatch {
         if (shanghaiFlow != null && shanghaiFlow.presentNextWinner()) return;
         if (riichi) {
             if (riichiFlow.continueWin()) return;
+            if (riichiFlow.bloodLimitReached()) {
+                finishOrConfirm();
+                return;
+            }
             var initial = seats.stream().sorted(Comparator.comparingInt(p -> p.original)).toList();
             var winners = roundWinners.stream().map(i -> seats.get(i).original).toList();
             var ready = tenpai.stream().map(i -> seats.get(i).original).toList();
@@ -3400,10 +3420,12 @@ final class LocalMatch {
                                     : pts.get(p.original).getAsDouble()
                                             - riichiFlow.resultPenalty(p));
             if (competitionRanking) row.addProperty("competition_points", competition);
+            p.addBloodView(row);
             if (doubles) row.addProperty("team_id", seats.indexOf(p) % 2);
             standings.add("" + seats.indexOf(p), row);
         }
         var info = obj("player_final_data", standings);
+        if (riichiFlow.bloodLimitReached()) info.addProperty("match_end_reason", "washizu_blood_limit");
         if (!competitiveWashizu) info.addProperty("master_seed", seed.toString());
         broadcast(packet("game_end", "game_end_info", info));
         publish(null);
