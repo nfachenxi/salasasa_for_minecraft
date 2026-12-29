@@ -25,9 +25,13 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     private final Map<RenderType, RecordingConsumer> consumers = new LinkedHashMap<>();
     private final Map<RenderType, RecordingConsumer> glassShells = new LinkedHashMap<>();
-    private final Map<RenderType, RecordingConsumer> glassBacks = new LinkedHashMap<>();
-    private final Map<RenderType, RecordingConsumer> glassInners = new LinkedHashMap<>();
-    private final Map<RenderType, RecordingConsumer> glassFronts = new LinkedHashMap<>();
+    private record GlassPasses(Map<RenderType, RecordingConsumer> back,
+                               Map<RenderType, RecordingConsumer> inner,
+                               Map<RenderType, RecordingConsumer> front) {
+        GlassPasses() { this(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>()); }
+    }
+
+    private final List<GlassPasses> glassTiles = new ArrayList<>();
     private final List<TextDraw> texts = new ArrayList<>();
 
     @Override
@@ -41,18 +45,28 @@ public final class SubmitBufferSource implements RenderBuffers {
     }
 
     @Override
+    public void beginGlassTile() {
+        glassTiles.add(new GlassPasses());
+    }
+
+    private GlassPasses glassPasses() {
+        if (glassTiles.isEmpty()) beginGlassTile();
+        return glassTiles.getLast();
+    }
+
+    @Override
     public VertexConsumer getGlassBackBuffer(RenderType renderType) {
-        return glassBacks.computeIfAbsent(renderType, k -> new RecordingConsumer());
+        return glassPasses().back().computeIfAbsent(renderType, k -> new RecordingConsumer());
     }
 
     @Override
     public VertexConsumer getGlassInnerBuffer(RenderType renderType) {
-        return glassInners.computeIfAbsent(renderType, k -> new RecordingConsumer());
+        return glassPasses().inner().computeIfAbsent(renderType, k -> new RecordingConsumer());
     }
 
     @Override
     public VertexConsumer getGlassFrontBuffer(RenderType renderType) {
-        return glassFronts.computeIfAbsent(renderType, k -> new RecordingConsumer());
+        return glassPasses().front().computeIfAbsent(renderType, k -> new RecordingConsumer());
     }
 
     @Override
@@ -63,12 +77,14 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     public void flush(SubmitNodeCollector collector) {
         flushGeometry(collector, consumers);
-        // Fixed submit layers keep back shell, translucent embedded face and front shell in
-        // compositing order regardless of RenderType grouping inside one submit node.
-        if (!glassShells.isEmpty()) flushGeometry(collector.order(1), glassShells);
-        if (!glassBacks.isEmpty()) flushGeometry(collector.order(1), glassBacks);
-        if (!glassInners.isEmpty()) flushGeometry(collector.order(2), glassInners);
-        if (!glassFronts.isEmpty()) flushGeometry(collector.order(3), glassFronts);
+        int order = 1;
+        if (!glassShells.isEmpty()) flushGeometry(collector.order(order++), glassShells);
+        // Each far-to-near tile receives three consecutive orders, independent of its material.
+        for (var glass : glassTiles) {
+            flushGeometry(collector.order(order++), glass.back());
+            flushGeometry(collector.order(order++), glass.inner());
+            flushGeometry(collector.order(order++), glass.front());
+        }
         for (TextDraw td : texts) {
             PoseStack ps = new PoseStack();
             ps.last().pose().set(td.pose);

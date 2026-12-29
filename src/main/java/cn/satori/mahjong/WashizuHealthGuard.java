@@ -41,6 +41,7 @@ final class WashizuHealthGuard {
     }
 
     private final Map<UUID, Entry> active = new LinkedHashMap<>();
+    private final Set<UUID> executed = new HashSet<>();
 
     /** Only real survival/adventure players with positive health are linked. */
     static boolean eligible(boolean realPlayer, boolean spectator, boolean creative, boolean alive) {
@@ -64,40 +65,37 @@ final class WashizuHealthGuard {
     private static float effective(float rawTarget, Entry entry) {
         if (rawTarget <= 0f) return 0f;
         float base = Math.min(rawTarget, entry.originalHealth);
-        float value = Math.max(1f, base + entry.externalDelta);
+        float value = Math.max(Math.min(1f, entry.expectedHealth), base + entry.externalDelta);
         return Math.max(0f, Math.min(entry.maxHealth, value));
     }
 
-    boolean link(UUID id, Access access, boolean restoredSession) {
-        if (id == null || access == null || active.containsKey(id)) return false;
+    boolean link(UUID id, Access access) {
+        if (id == null || access == null || active.containsKey(id) || executed.contains(id)) return false;
         if (!access.eligible() || !access.alive()) return false;
         float max = access.maxHealth();
         if (!Float.isFinite(max) || max <= 0f) return false;
         float current = access.health();
-        if (!Float.isFinite(current)) current = 0f;
-        float original = restoredSession ? max : clamp(current, 1f, max);
-        if (restoredSession && current != original) access.setHealth(original);
-        var entry = new Entry(original, max);
-        entry.expectedHealth = restoredSession ? original : current > 0f ? current : original;
-        active.put(id, entry);
+        if (!Float.isFinite(current) || current <= 0f) return false;
+        // A loaded/reseated player's current health already includes real damage.
+        active.put(id, new Entry(Math.min(current, max), max));
         return true;
     }
 
-    void applyBlood(UUID id, Access access, int bloodCc, int bloodLimitCc, boolean lethal) {
+    boolean applyBlood(UUID id, Access access, int bloodCc, int bloodLimitCc, boolean lethal) {
         var entry = active.get(id);
-        if (entry == null || access == null) return;
+        if (entry == null || access == null) return false;
         if (!access.eligible()) {
             restore(id, access);
-            return;
+            return false;
         }
         if (!access.alive()) {
             active.remove(id);
-            return;
+            return false;
         }
         float health = access.health();
         if (!Float.isFinite(health) || health <= 0f) {
             active.remove(id);
-            return;
+            return false;
         }
         if (health < entry.expectedHealth) {
             entry.externalDelta += health - entry.expectedHealth;
@@ -106,14 +104,16 @@ final class WashizuHealthGuard {
         boolean lethalNow = lethal && bloodLimitCc > 0 && bloodCc >= bloodLimitCc;
         if (lethalNow) {
             active.remove(id);
+            if (!executed.add(id)) return false;
             access.execute();
-            return;
+            return true;
         }
         float raw = target(entry.maxHealth, bloodCc, bloodLimitCc, false);
         entry.target = raw;
         float desired = effective(raw, entry);
         entry.expectedHealth = desired;
         access.setHealth(desired);
+        return false;
     }
 
     /** Suppress natural regeneration and record external damage without healing it back. */
@@ -151,9 +151,12 @@ final class WashizuHealthGuard {
         if (entry == null) return false;
         if (access == null || !access.alive()) return false;
         float current = access.health();
-        if (Float.isFinite(current) && current < entry.expectedHealth)
+        if (Float.isFinite(current) && current < entry.expectedHealth) {
             entry.externalDelta += current - entry.expectedHealth;
-        access.setHealth(clamp(entry.originalHealth + entry.externalDelta, 1f, entry.maxHealth));
+            entry.expectedHealth = current;
+        }
+        access.setHealth(Math.clamp(entry.originalHealth + entry.externalDelta,
+                Math.min(1f, entry.expectedHealth), entry.maxHealth));
         return true;
     }
 
@@ -184,12 +187,17 @@ final class WashizuHealthGuard {
                 entry.target, entry.expectedHealth);
     }
 
+    Set<UUID> executedIds() {
+        return Set.copyOf(executed);
+    }
+
+    void resetExecutions(Set<UUID> ids) {
+        executed.clear();
+        executed.addAll(ids);
+    }
+
     void clear() {
         active.clear();
     }
 
-    private static float clamp(float value, float min, float max) {
-        if (!Float.isFinite(value)) return min;
-        return Math.max(min, Math.min(max, value));
-    }
 }

@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +34,36 @@ class WashizuStage3Test {
         return info;
     }
 
+    @Test
+    void worldPostChainWritesLuminanceToAllThreeChannels() throws Exception {
+        //? if >=1.21.9 {
+        /*String path = "post_effect/washizu_grayscale.json";
+        *///?} else {
+        String path = "shaders/post/washizu_grayscale.json";
+        //?}
+        var resource = getClass().getResourceAsStream("/assets/satori_mahjong/" + path);
+        assertNotNull(resource);
+        try (var reader = new InputStreamReader(resource, StandardCharsets.UTF_8)) {
+            var passes = JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("passes");
+            var grayscale = passes.get(0).getAsJsonObject();
+            var blit = passes.get(1).getAsJsonObject();
+            //? if >=1.21.9 {
+            /*assertEquals("minecraft:post/color_convolve", grayscale.get("fragment_shader").getAsString());
+            var matrices = grayscale.getAsJsonObject("uniforms").getAsJsonArray("ColorConfig");
+            assertEquals(3, matrices.size());
+            var values = JsonParser.parseString("[0.3, 0.59, 0.11]");
+            for (var matrix : matrices) assertEquals(values, matrix.getAsJsonObject().get("value"));
+            assertEquals("minecraft:main", blit.get("output").getAsString());
+            *///?} else {
+            assertEquals("color_convolve", grayscale.get("name").getAsString());
+            var uniform = grayscale.getAsJsonArray("uniforms").get(0).getAsJsonObject();
+            assertEquals("Saturation", uniform.get("name").getAsString());
+            assertEquals(0f, uniform.getAsJsonArray("values").get(0).getAsFloat());
+            assertEquals("minecraft:main", blit.get("outtarget").getAsString());
+            //?}
+        }
+    }
+
     private static JsonObject settlement(int tick, int blood, int delta) {
         return JsonParser.parseString("""
                 {"blood_rules":true,"action_tick":%s,
@@ -42,12 +74,6 @@ class WashizuStage3Test {
 
     @Test
     void criticalFilterTriggersAtExact75PercentAndStopsImmediately() {
-        assertTrue(WashizuBloodHud.GRAY_LAYER_OUTER >>> 24 > 0);
-        assertEquals((WashizuBloodHud.GRAY_LAYER_OUTER >> 16) & 0xff, WashizuBloodHud.GRAY_LAYER_OUTER & 0xff);
-        assertEquals((WashizuBloodHud.GRAY_LAYER_OUTER >> 8) & 0xff, WashizuBloodHud.GRAY_LAYER_OUTER & 0xff);
-        assertEquals((WashizuBloodHud.GRAY_LAYER_INNER >> 16) & 0xff, WashizuBloodHud.GRAY_LAYER_INNER & 0xff);
-        assertEquals((WashizuBloodHud.GRAY_LAYER_INNER >> 8) & 0xff, WashizuBloodHud.GRAY_LAYER_INNER & 0xff);
-
         var hud = new WashizuBloodHud();
         hud.snapshot(snapshot(1499, "riichi/washizu", true, 1), 1);
         assertTrue(hud.enabled());
@@ -59,6 +85,12 @@ class WashizuStage3Test {
         assertFalse(hud.criticalView(false, false, false), "off table");
         assertFalse(hud.criticalView(true, true, false), "match ended");
         assertFalse(hud.criticalView(true, false, true), "paused or screen switched");
+
+        var finalSnapshot = snapshot(1900, "riichi/washizu", true, 1);
+        finalSnapshot.addProperty("washizu_final_confirmation", true);
+        hud.snapshot(finalSnapshot, 1);
+        assertTrue(hud.critical(), "the settled blood value is preserved");
+        assertFalse(hud.criticalView(true, false, false), "restored final confirmation already ended play");
 
         // Spectator, non-Washizu and blood-rules-off never enable the filter.
         hud.snapshot(snapshot(1900, "riichi/washizu", true, -1), 1);
@@ -158,7 +190,30 @@ class WashizuStage3Test {
         int edge = WashizuBloodHud.rightEdge(width, hudHeight, slot, overlay);
         assertTrue(edge <= width - 6 - overlay - WashizuBloodHud.GAP);
         assertTrue(edge >= 8 + 44, "meter still fits left of the card");
-        assertTrue(WashizuBloodHud.rightEdge(width, hudHeight, null, 0) == width - WashizuBloodHud.GAP);
+        assertEquals(width - WashizuBloodHud.GAP, WashizuBloodHud.rightEdge(width, hudHeight, null, 0));
+        for (int shortWidth : new int[] {320, 400, 480}) {
+            for (int shortHeight : new int[] {118, 136, 160, 180}) {
+                var rightSlot = board.scoreSlot(1, shortWidth, shortHeight);
+                int right = WashizuBloodHud.rightEdge(shortWidth, hudHeight, rightSlot, 0);
+                int meterWidth = WashizuBloodHud.boxWidth(right, contentWidth);
+                var meter = new WashizuBloodHud.Bounds(right - meterWidth, WashizuBloodHud.TOP, meterWidth, hudHeight);
+                for (int seat = 0; seat < 4; seat++) for (int rows : new int[] {1, 2, 3}) {
+                    var menu = SalasasaScreen.placeSeatMenu(board.scoreSlot(seat, shortWidth, shortHeight),
+                            shortWidth, shortHeight, rows, meter);
+                    var border = new WashizuBloodHud.Bounds(menu.x() - 1, menu.y() - 1, menu.width() + 2, menu.height() + 2);
+                    assertFalse(border.intersects(meter), shortWidth + "x" + shortHeight + " seat=" + seat);
+                    assertTrue(border.x() >= 0 && border.y() >= 0 && border.right() <= shortWidth
+                            && border.bottom() <= shortHeight,
+                            shortWidth + "x" + shortHeight + " seat=" + seat + " rows=" + rows + " menu=" + menu);
+                    for (int row = 0; row < rows; row++) {
+                        var button = new WashizuBloodHud.Bounds(menu.x() + 5, menu.y() + 16 + 21 * row,
+                                menu.width() - 10, 20);
+                        assertFalse(button.intersects(meter));
+                        assertTrue(button.bottom() <= menu.bottom());
+                    }
+                }
+            }
+        }
     }
 
     @Test

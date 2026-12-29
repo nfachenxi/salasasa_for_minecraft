@@ -26,6 +26,9 @@ final class TableTransition {
             boolean direct,
             boolean insertion) {}
 
+    private static final float DORA_PULL_TIME = .4f;
+    private static final float OPENING_DORA_START = TableDice.SINGLE_DEAL_START + 1.30f;
+
     private final List<Tile> target;
     private final List<Path> paths = new ArrayList<>();
     private final List<Tile> removed = new ArrayList<>();
@@ -86,7 +89,7 @@ final class TableTransition {
                         case "hora", "hu", "ryukyoku" -> .85f;
                         case "sichuan_hu", "sichuan_flow_hu" -> .36f;
                         case "settlement_reveal" -> .70f;
-                        case "dora" -> .4f;
+                        case "dora" -> DORA_PULL_TIME;
                         case "settle" -> .35f;
                         default -> 0;
                     };
@@ -604,6 +607,12 @@ final class TableTransition {
                                         t < .5f ? -1 : tile.face())
                                 .rolled(tile.roll() * t)
                                 .projected(TileViewTransform.blend(null, tile.viewTransform(), t)));
+            } else if (tile.key().startsWith("wall-") && tile.face() >= 0) {
+                if (time >= OPENING_DORA_START) {
+                    var origin = Rinshan.holeOrigin("hole-wall-" + original.key(), original.seat(), -1);
+                    frame.add(pose(new Path(origin, original, OPENING_DORA_START, DORA_PULL_TIME,
+                            .18f, false, false, false), time, viewTransform));
+                }
             } else if (!tile.key().startsWith("glassmap-")) {
                 frame.add(tile);
             }

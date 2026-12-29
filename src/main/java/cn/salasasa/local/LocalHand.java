@@ -13,6 +13,7 @@ final class LocalHand extends AbstractList<Integer> implements RandomAccess {
 
     private final List<Copy> copies = new ArrayList<>();
     private List<Copy> arrangement;
+    private List<Copy> openingCopies = List.of();
     private int revision;
     private int nextId;
 
@@ -54,6 +55,7 @@ final class LocalHand extends AbstractList<Integer> implements RandomAccess {
     public void clear() {
         copies.clear();
         arrangement = null;
+        openingCopies = List.of();
         revision++;
         modCount++;
     }
@@ -80,6 +82,31 @@ final class LocalHand extends AbstractList<Integer> implements RandomAccess {
     void arrange(List<Integer> order) {
         arrangement = new ArrayList<>(order.stream().map(copies::get).toList());
         revision++;
+    }
+
+    void rememberOpeningCopies() {
+        openingCopies = List.copyOf(copies);
+    }
+
+    /** Project the live arrangement onto the copies that will be dealt again. */
+    List<Integer> openingOrder(List<Integer> previous) {
+        if (arrangement == null) return List.of();
+        var order = new ArrayList<Integer>();
+        for (var copy : arrangement) {
+            int index = openingCopies.indexOf(copy);
+            if (index >= 0) order.add(index);
+        }
+        // Spent copies return on a redeal. Reinsert them without reordering the survivors.
+        if (previous != null && previous.size() == openingCopies.size()) {
+            for (int slot = 0; slot < previous.size(); slot++) {
+                int index = previous.get(slot);
+                if (index >= 0 && index < openingCopies.size() && !order.contains(index))
+                    order.add(Math.min(slot, order.size()), index);
+            }
+        }
+        for (int index = 0; index < openingCopies.size(); index++)
+            if (!order.contains(index)) order.add(index);
+        return order;
     }
 
     /** Restore a previously saved permutation against the freshly dealt copies. */

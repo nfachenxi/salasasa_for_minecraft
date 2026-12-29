@@ -8,27 +8,19 @@ import cn.salasasa.platform.RuleCatalog;
 import com.google.gson.JsonObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import cn.satori.mahjong.TableSeatEntity;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
-/**
- * Washizu blood meter, critical view filter and screen-space feedback.
- *
- * <p>The critical view uses stacked neutral gray layers drawn in screen space instead of a GLSL
- * post chain: 1.21.1, 1.21.11 and 26.3 differ heavily in PostChain/RenderPipeline setup, while a
- * GuiGraphics overlay has zero GL state to restore and disappears the moment the board stops
- * rendering. It is only drawn while the local seated viewer is critical, so leaving the table,
- * spectating, ending the match or disabling blood rules cannot leave any residue.
- */
-final class WashizuBloodHud {
+/** Washizu blood meter and screen-space feedback. */
+public final class WashizuBloodHud {
     static final int TOP = 44;
     /** Minimum clearance between the meter and the right nameplate / right-side overlay card. */
     static final int GAP = 8;
     static final int CRITICAL_NUM = 3;
     static final int CRITICAL_DEN = 4;
     static final long HIT_PULSE_NS = 900_000_000L;
-    static final int GRAY_LAYER_OUTER = 0x66a6a6a6;
-    static final int GRAY_LAYER_INNER = 0x4d9c9c9c;
     static final int CRITICAL_EDGE_RGB = 0x9c1730;
 
     record Loss(int total, int delta, boolean critical, int limit) {
@@ -54,6 +46,7 @@ final class WashizuBloodHud {
     private int total;
     private final int[] seatTotals = new int[4];
     private int lastResultTick = -1;
+    private boolean finalConfirmation;
     private boolean pendingAlert;
     private boolean pendingCriticalCue;
     private long hitAt;
@@ -69,7 +62,16 @@ final class WashizuBloodHud {
 
     /** The grayscale critical filter only runs for an active, unfinished, unpaused seated board. */
     boolean criticalView(boolean active, boolean ended, boolean paused) {
-        return active && !ended && !paused && critical();
+        return active && !ended && !paused && !finalConfirmation && critical();
+    }
+
+    /** Evaluated on each world frame; the post chain is never installed as a persistent effect. */
+    public static boolean appliesTo(Minecraft mc) {
+        var client = SalasasaClient.INSTANCE;
+        return mc.level != null && mc.player != null && !mc.player.isSpectator()
+                && mc.player.getVehicle() instanceof TableSeatEntity seat && seat.center().equals(client.pos)
+                && SeatedCamera.isLocalView(mc) && client.page == SalasasaClient.Page.GAME
+                && client.board.washizuCriticalView();
     }
 
     void snapshot(JsonObject info, int seat) {
@@ -77,6 +79,7 @@ final class WashizuBloodHud {
         if (seat < 0 || seat >= 4 || !RuleCatalog.WASHIZU.equals(PlayBoard.text(info, "sub_rule"))
                 || !PlayBoard.bool(info, LobbyRules.WASHIZU_BLOOD_RULES)
                 || PlayBoard.number(info, "view_player_index", -1) != seat) return;
+        finalConfirmation = PlayBoard.bool(info, "washizu_final_confirmation");
         for (var entry : HongqueWire.array(info, "players_info")) {
             if (!entry.isJsonObject()) continue;
             var row = entry.getAsJsonObject();
@@ -159,6 +162,7 @@ final class WashizuBloodHud {
         java.util.Arrays.fill(seatTotals, 0);
         pendingAlert = false;
         pendingCriticalCue = false;
+        finalConfirmation = false;
         hitAt = 0L;
     }
 
@@ -178,6 +182,33 @@ final class WashizuBloodHud {
             edge = Math.min(edge, overlayX - GAP - 1);
         }
         return edge;
+    }
+
+    record Bounds(int x, int y, int width, int height) {
+        int right() { return x + width; }
+        int bottom() { return y + height; }
+
+        boolean intersects(Bounds other) {
+            return x < other.right() && right() > other.x && y < other.bottom() && bottom() > other.y;
+        }
+    }
+
+    Bounds bounds(Font font, int right) {
+        if (!enabled()) return null;
+        int width = boxWidth(right, Math.max(font.width(label()), Math.max(font.width(volume()), font.width(hint()))));
+        return width < 44 ? null : new Bounds(right - width, TOP, width, height(font, critical()));
+    }
+
+    private String label() {
+        return tr(critical() ? "salasasa.washizu.critical" : "salasasa.washizu.blood");
+    }
+
+    private String volume() {
+        return tr("salasasa.washizu.blood_meter", total, limit);
+    }
+
+    private String hint() {
+        return critical() ? tr("salasasa.washizu.critical_hint") : "";
     }
 
     static int liquidTop(int top, int bottom, float fraction) {
@@ -212,78 +243,59 @@ final class WashizuBloodHud {
     }
 
     void render(GuiGraphics g, Font font, int right) {
-        if (!enabled()) return;
+        var box = bounds(font, right);
+        if (box == null) return;
         boolean critical = critical();
-        String label = tr(critical ? "salasasa.washizu.critical" : "salasasa.washizu.blood");
-        String volume = tr("salasasa.washizu.blood_meter", total, limit);
-        String hint = critical ? tr("salasasa.washizu.critical_hint") : "";
-        int contentWidth = Math.max(font.width(label), Math.max(font.width(volume), font.width(hint)));
-        int boxWidth = boxWidth(right, contentWidth);
-        if (boxWidth < 44) return;
-        int x = right - boxWidth, y = TOP;
-        int height = height(font, critical);
+        int x = box.x(), y = box.y();
+        int boxWidth = box.width(), height = box.height();
         int glass = critical ? 0xffe58694 : 0xffad7882;
         g.fill(x, y, right, y + height, 0xed201821);
         g.fill(x, y, x + 1, y + height, glass);
         int bottleX = x + 6, top = y + 5, bottom = y + height - 4;
         drawBagIcon(g, bottleX, top - 2, 11, bottom - (top - 2), fraction(), critical);
-        g.drawString(font, font.plainSubstrByWidth(label, boxWidth - 25), x + 21, y + 4, glass, false);
-        g.drawString(font, font.plainSubstrByWidth(volume, boxWidth - 25), x + 21, y + 4 + font.lineHeight,
+        g.drawString(font, font.plainSubstrByWidth(label(), boxWidth - 25), x + 21, y + 4, glass, false);
+        g.drawString(font, font.plainSubstrByWidth(volume(), boxWidth - 25), x + 21, y + 4 + font.lineHeight,
                 0xfff3dde2, false);
         if (critical)
-            g.drawString(font, font.plainSubstrByWidth(hint, boxWidth - 25), x + 21,
+            g.drawString(font, font.plainSubstrByWidth(hint(), boxWidth - 25), x + 21,
                     y + 4 + 2 * font.lineHeight, 0xffffc2cb, false);
     }
 
-    /** Neutral grayscale veil plus vignette, drawn before the board HUD so UI stays crisp. */
-    void renderCriticalFilter(GuiGraphics g, int width, int height) {
-        if (!critical()) return;
-        g.fill(0, 0, width, height, GRAY_LAYER_OUTER);
-        g.fill(0, 0, width, height, GRAY_LAYER_INNER);
-        for (int inset = 0; inset < 12; inset += 2) {
-            int alpha = inset < 6 ? 0x22 : 0x11;
-            int color = (alpha << 24) | 0x0a0a0a;
-            g.fill(inset, inset, width - inset, inset + 2, color);
-            g.fill(inset, height - inset - 2, width - inset, height - inset, color);
-            g.fill(inset, inset + 2, inset + 2, height - inset - 2, color);
-            g.fill(width - inset - 2, inset + 2, width - inset, height - inset - 2, color);
-        }
-    }
-
     void renderPulse(GuiGraphics g, int width, int height, long now) {
-        boolean critical = critical();
+        boolean critical = criticalView(true, false, false);
+        int pulseRgb = critical ? 0x494949 : CRITICAL_EDGE_RGB;
         float hit = hitPulse(now);
         if (!critical && hit <= 0f) return;
-        // Critical edge breathing over the grayscale base.
+        // The warning pulse stays in the HUD.
         if (critical) {
             double phase = (now % 2_800_000_000L) / 2_800_000_000.0;
             int opacity = 16 + (int) (10 * (1 - Math.cos(phase * 2 * Math.PI)));
             for (int inset = 0; inset < 8; inset++) {
-                int color = (opacity * (8 - inset) / 8 << 24) | CRITICAL_EDGE_RGB;
+                int color = (opacity * (8 - inset) / 8 << 24) | pulseRgb;
                 g.fill(inset, inset, width - inset, inset + 1, color);
                 g.fill(inset, height - inset - 1, width - inset, height - inset, color);
                 g.fill(inset, inset + 1, inset + 1, height - inset - 1, color);
                 g.fill(width - inset - 1, inset + 1, width - inset, height - inset - 1, color);
             }
         }
-        // Instant blood-loss red flash, additive over the gray veil without replacing it.
+        // Brief blood-loss flash uses the same palette as the world view.
         if (hit > 0f) {
             int flash = (int) (56 * hit);
-            g.fill(0, 0, width, height, (Math.clamp(flash, 0, 255) << 24) | CRITICAL_EDGE_RGB);
+            g.fill(0, 0, width, height, (Math.clamp(flash, 0, 255) << 24) | pulseRgb);
             int ring = Math.clamp((int) (200 * hit), 0, 255);
             for (int inset = 0; inset < 10; inset++) {
-                int color = (ring * (10 - inset) / 10 << 24) | CRITICAL_EDGE_RGB;
+                int color = (ring * (10 - inset) / 10 << 24) | pulseRgb;
                 g.fill(inset, inset, width - inset, inset + 1, color);
                 g.fill(inset, height - inset - 1, width - inset, height - inset, color);
                 g.fill(inset, inset + 1, inset + 1, height - inset - 1, color);
                 g.fill(width - inset - 1, inset + 1, width - inset, height - inset - 1, color);
             }
         }
-        renderDrops(g, width, height, now);
+        renderDrops(g, width, height, now, critical ? 0x424242 : 0x8e1d2c);
     }
 
     /** Deterministic screen-space blood droplets; stateless so no cleanup can be missed. */
-    private static void renderDrops(GuiGraphics g, int width, int height, long now) {
+    private static void renderDrops(GuiGraphics g, int width, int height, long now, int rgb) {
         if (width <= 0 || height <= 0) return;
         long period = 2_600_000_000L;
         for (int i = 0; i < 10; i++) {
@@ -294,7 +306,7 @@ final class WashizuBloodHud {
             int y = (int) (-14 + progress * (height + 28));
             int alpha = (int) (128 * (1f - progress));
             if (alpha <= 6) continue;
-            int color = (alpha << 24) | 0x8e1d2c;
+            int color = (alpha << 24) | rgb;
             g.fill(x, y, x + 2, y + 6, color);
             g.fill(x + 1, y + 5, x + 2, y + 8, color);
         }

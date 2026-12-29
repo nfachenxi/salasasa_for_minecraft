@@ -97,8 +97,10 @@ class TableWallTest {
         var mapped = TableScene.layout(view).stream()
                 .filter(t -> t.key().startsWith("glassmap-"))
                 .toList();
-        // Private hand has 7 transparent real faces; 0/37 opaque masks must never map.
-        assertEquals(7, mapped.size());
+        // The flagged seven of bamboo maps to face 24; the hidden 0 and opaque seven are omitted.
+        assertEquals(8, mapped.size());
+        assertEquals(List.of(4, 5, 6, 7, 8, 10, 12, 24),
+                mapped.stream().map(TableScene.Tile::face).sorted().toList());
         assertTrue(mapped.stream().allMatch(t -> t.transparent() && TileGlass.isGlass(t)));
         assertTrue(mapped.stream().allMatch(t -> t.face() >= 0 && t.face() <= 36));
         assertTrue(mapped.stream().noneMatch(t -> t.face() == 37));

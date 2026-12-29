@@ -380,7 +380,7 @@ final class PlayBoard {
             if (!active || !id.equals(text(packet, "gamestate_id"))) return;
             int actor = number(packet, "player_index", -1);
             if (actor < 0 || actor >= playerCount) return;
-            if (applyHandLayout(actor, packet)) {
+            if (applyHandLayout(actor, packet, true)) {
                 JsonArray events = new JsonArray();
                 cue(events, "settle", actor, -1);
                 updateScene(projectedCenter(), events, scene.now(), false);
@@ -635,7 +635,7 @@ final class PlayBoard {
                         if (own.sortedPrefix > 0) own.sortedPrefix = Math.max(0, hand.size() - (draw ? 1 : 0));
                     }
                     if (!hand.isEmpty() && hand.stream().allMatch(t -> t > 0)) pendingHandSync = false;
-                    applyHandLayout(actor, ask);
+                    applyHandLayout(actor, ask, false);
                 }
             }
             options = actor == viewer ? strings(ask, "action_list") : List.of();
@@ -1221,6 +1221,16 @@ final class PlayBoard {
 
     boolean showsWashizuBlood() { return bloodHud.enabled(); }
 
+    private int bloodHudEdge(Font font, int width, int height, int rightOverlayWidth) {
+        var right = scoreSlot((viewer + 1) % playerCount, width, height);
+        return WashizuBloodHud.rightEdge(width, WashizuBloodHud.height(font, true), right, rightOverlayWidth);
+    }
+
+    WashizuBloodHud.Bounds bloodHudBounds(Font font, int width, int height, int rightOverlayWidth) {
+        if (!bloodHud.enabled() || pausedAt != 0 || roundResult != null || !finalRanks.isEmpty()) return null;
+        return bloodHud.bounds(font, bloodHudEdge(font, width, height, rightOverlayWidth));
+    }
+
     boolean washizuCriticalView() { return bloodHud.criticalView(active, ended, pausedAt != 0); }
 
     int[] washizuBloodBags() { return bloodHud.bloodBags(); }
@@ -1545,7 +1555,7 @@ final class PlayBoard {
                         Collections.nCopies(Math.max(0, number(p, "hand_tiles_count", 0)), 0));
             // The dealer can receive 14 standing tiles in the opening deal.
             s.draw = p.has("has_draw_slot") ? bool(p, "has_draw_slot") : !openingHands && s.hand.size() == 14;
-            applyHandLayout(i, p);
+            applyHandLayout(i, p, true);
             s.river = ints(p, "discard_tiles");
             s.flowers = ints(p, "huapai_list");
             s.stick = bool(p, "riichi_accepted") || strings(p, "tag_list").contains("declared_ready");
@@ -1569,7 +1579,6 @@ final class PlayBoard {
                     s.melds.add(mask);
                 }
         }
-        if (washizuDefaultManual && seats[viewer].handOrder.isEmpty()) autoSort = false;
         if (j.has("unlimited_info")) updateUnlimited(j.getAsJsonObject("unlimited_info"));
         physicalWall = channel.equals("riichi") && j.has("wall") ? readWall(j) : null;
         if (physicalWall == null) restoreWall(number(j, "replacement_draws", completedReplacements()));
@@ -2717,7 +2726,7 @@ final class PlayBoard {
         client.action(msg);
     }
 
-    private boolean applyHandLayout(int actor, JsonObject packet) {
+    private boolean applyHandLayout(int actor, JsonObject packet, boolean authoritativeMode) {
         var layout = HongqueWire.object(packet, "local_hand_layout");
         if (layout == null) return false;
         var seat = seats[actor];
@@ -2737,7 +2746,7 @@ final class PlayBoard {
                     layout.has("automatic") && !layout.get("automatic").isJsonNull()
                             ? layout.get("automatic").getAsBoolean()
                             : order.isEmpty();
-            autoSort = automatic;
+            if (!automatic || !washizuDefaultManual || authoritativeMode) autoSort = automatic;
             lastSentHoverIndex = -1;
         }
         return true;
@@ -2745,7 +2754,7 @@ final class PlayBoard {
 
     private void applyHandProjection(int actor, JsonObject packet) {
         if (packet.has("local_hand_tiles")) seats[actor].hand = ints(packet, "local_hand_tiles");
-        applyHandLayout(actor, packet);
+        applyHandLayout(actor, packet, false);
     }
 
     List<Tile> renderHandDrags(List<Tile> tiles) {
@@ -3198,8 +3207,6 @@ final class PlayBoard {
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
         long now = scene.now();
         if (!ended && pausedAt == 0 && (roundResult == null || !roundResult.hidden)) {
-            if (washizuCriticalView())
-                bloodHud.renderCriticalFilter(g, width, height);
             bloodHud.renderPulse(g, width, height, now);
         }
         var visibleCenter = scene.center(now);
@@ -3228,10 +3235,7 @@ final class PlayBoard {
         if (!finalRanks.isEmpty() || roundResult != null) return;
         renderOpeningDice(g, font, width, height);
         if (bloodHud.enabled() && pausedAt == 0 && !openingDiceHud(now).visible()) {
-            var right = scoreSlot((viewer + 1) % playerCount, width, height);
-            int edge = WashizuBloodHud.rightEdge(width, WashizuBloodHud.height(font, true), right,
-                    rightOverlayWidth);
-            bloodHud.render(g, font, edge);
+            bloodHud.render(g, font, bloodHudEdge(font, width, height, rightOverlayWidth));
         }
         // Show active prompt for Sichuan phase, Riichi discard selection, or Tenhou claim guidance
         String prompt = choosingRiichi

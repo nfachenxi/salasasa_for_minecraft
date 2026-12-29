@@ -27,6 +27,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.stream.IntStream;
 
 final class LocalMatch {
     enum Phase {
@@ -43,6 +44,7 @@ final class LocalMatch {
     final String id, rule, channel, preset;
     final JsonObject options;
     private RoundCheckpoint boundary;
+    int washizuDiscardOffset;
     Consumer<RoundCheckpoint> checkpoints = ignored -> {};
     final List<TablePlayer> seats = new ArrayList<>();
     final Map<UUID, TablePlayer> identities = new HashMap<>();
@@ -265,7 +267,7 @@ final class LocalMatch {
         JsonObject ids = new JsonObject();
         for (var p : seats) ids.addProperty(p.id.toString(), p.uid);
         output.accept(obj("event", "started", "game", id, "seats", ids));
-        if (washizu && phase != Phase.READY) emitWashizuBlood();
+        if (washizu) emitWashizuBlood();
         // Settled hands need no wall. The first return advances or opens final confirmation.
         if (phase != Phase.READY) beginRound();
     }
@@ -293,6 +295,7 @@ final class LocalMatch {
     void beginRound() {
         boolean redealing = wall == null && boundary != null && boundary.settlement() == null;
         var restoredLayouts = redealing ? boundary.handLayouts() : Map.<UUID, List<Integer>>of();
+        if (!redealing) washizuDiscardOffset = 0;
         clearWindow();
         phase = null;
         settlements.clear();
@@ -367,8 +370,11 @@ final class LocalMatch {
         for (var p : seats) {
             if (p.bot >= 0) sortBotHand(p);
             else {
+                p.hand.rememberOpeningCopies();
                 var order = restoredLayouts.get(p.id);
-                if (order != null) p.hand.restoreOrder(order);
+                boolean manual = order == null ? washizu : !order.isEmpty();
+                if (manual && !p.hand.restoreOrder(order) && washizu)
+                    p.hand.arrange(IntStream.range(0, p.hand.size()).boxed().toList());
             }
         }
         output.accept(
@@ -395,7 +401,8 @@ final class LocalMatch {
         else if (shanxiFlow != null || zhongyong || hongzhongFlow != null || wuhanFlow != null) handWindow();
         else if (riichi) {
             riichiFlow.publicTags(-1);
-            handWindow();
+            if (redealing && washizuDiscardDrawReached()) drawEnd("liuju");
+            else handWindow();
         } else if (qingque) draw(turn, "deal_tile");
         else openingFlowers(0);
         if (phase != Phase.READY && phase != Phase.FINISHED) publish(opening.withHandLayouts(this));
@@ -445,9 +452,10 @@ final class LocalMatch {
             boolean revealed = exposed != null && !other.disconnected && exposed.equals(other.hand);
             if (exposed != null && !revealed) exposedHands.remove(other.id);
             var row = other.view(i, casual || sichuanHandsRevealed, competitiveWashizu);
-            if (!casual || washizu) row.remove("local_hand_layout");
+            if (casual && washizu) other.addCasualWashizuHand(row);
+            else if (!casual) row.remove("local_hand_layout");
             else row.getAsJsonObject("local_hand_layout").add("copy_ids", obj("v", other.hand.copyIds()).get("v"));
-            if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
+            if (casual && !washizu && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (sichuanHandsRevealed) row.addProperty("settlement_revealed", true);
             if (!casual && !sichuanHandsRevealed) {
                 if (!competitiveWashizu) {
@@ -504,7 +512,7 @@ final class LocalMatch {
 
     /** Total discard actions across all seats, including called discards kept in oldRiver. */
     int washizuDiscards() {
-        return seats.stream().mapToInt(p -> p.oldRiver.size()).sum();
+        return washizuDiscardOffset + seats.stream().mapToInt(p -> p.oldRiver.size()).sum();
     }
 
     int washizuDiscardsLeft() {
@@ -601,6 +609,8 @@ final class LocalMatch {
             info.addProperty(LobbyRules.WASHIZU_BLOOD_RULES, washizuBloodRules);
             info.addProperty(LobbyRules.WASHIZU_BLOOD_LIMIT, washizuBloodLimit);
             addWashizuFlags(info);
+            addWashizuCounts(info);
+            info.addProperty("washizu_final_confirmation", true);
         }
         var packet = packet("game_start", "game_info", info);
         packet.addProperty("restore_hand", true);
@@ -615,7 +625,7 @@ final class LocalMatch {
         for (int i = 0; i < playerCount; i++) {
             var other = seats.get(i);
             var row = other.view(i, other == p || casual, competitiveWashizu);
-            if (washizu && other != p) row.remove("local_hand_layout");
+            if (washizu && casual && other != p) other.addCasualWashizuHand(row);
             if (hideConcealedKongs() && other != p) {
                 row.add(
                         "combination_mask",
@@ -1262,7 +1272,7 @@ final class LocalMatch {
         if (index == -1) clearHandDrag(p);
         if (p.hoveredIndex == index) return;
         p.hoveredIndex = index;
-        if (casual) output.accept(obj("event", "worldHover", "packet", hoverPacket(p)));
+        if (casual && !washizu) output.accept(obj("event", "worldHover", "packet", hoverPacket(p)));
     }
 
     private void arrangeHand(TablePlayer owner, JsonObject message) {
@@ -1303,7 +1313,7 @@ final class LocalMatch {
     }
 
     private void previewHandDrag(TablePlayer owner, JsonObject message) {
-        if (!casual) return;
+        if (!casual || washizu) return;
         int index = num(message, "hand_index", -1);
         if (index == -1) { clearHandDrag(owner); return; }
         if (frozen() || phase == Phase.READY || phase == Phase.EXCHANGE || phase == Phase.EXCHANGE_ANIMATION
@@ -2093,12 +2103,11 @@ final class LocalMatch {
             projection.entrySet().forEach(e -> data.add(e.getKey(), e.getValue()));
             if (openingFlower) data.addProperty("opening_buhua", true);
             addRegionalInfo(data, viewer == p ? p : null);
-            if (viewer == p || casual) {
+            if (viewer == p || casual && !washizu) {
                 data.addProperty("deal_tile", tile);
                 addHandProjection(data, p);
-                if (washizu && viewer != p) data.remove("local_hand_layout");
-            } else if (competitiveWashizu) {
-                data.addProperty("deal_tile", WashizuTiles.publicTile(tile));
+            } else if (washizu) {
+                data.addProperty("deal_tile", casual ? tile : WashizuTiles.publicTile(tile));
             }
             send(viewer, packet("do_action", "do_action_info", data));
         }
@@ -2115,12 +2124,10 @@ final class LocalMatch {
         var others = info.deepCopy();
         if (!casual || washizu) {
             others.remove("local_hand_layout");
-            if (!casual) {
-                others.remove("local_hand_tiles");
-                others.remove("local_hand_index");
-            }
+            others.remove("local_hand_tiles");
+            others.remove("local_hand_index");
         }
-        if (competitiveWashizu) others.remove("cut_tile_index");
+        if (washizu) others.remove("cut_tile_index");
         if (hideConcealedKongs() && a.equals("angang"))
             others.add("combination_mask", obj("v", publicMask(ints(info.getAsJsonArray("combination_mask")))).get("v"));
         else if (competitiveWashizu && a.equals("angang") && info.has("combination_mask")) {
@@ -2207,6 +2214,7 @@ final class LocalMatch {
         p.forbidden.clear();
         p.river.add(tile);
         p.oldRiver.add(tile);
+        if (washizu && boundary != null && boundary.settlement() == null) publish(boundary.withHandLayouts(this));
         if (zhongyong) zhongyongDiscards.add(new Discard(turn, tile));
         if (indicatorFlow != null) indicatorFlow.discard(p, tile, drawn);
         boolean turned = declaration || indicatorFlow != null && !indicatorFlow.beijing && indicatorFlow.isJing(tile);
@@ -2548,6 +2556,7 @@ final class LocalMatch {
         var info = obj("cut_tile", lastTile, "cut_from_player", source, "combination_mask", mask);
         if (tacticalClaims.wasAnnounced(i, a)) info.addProperty("silent", true);
         if (a.equals("gang")) applyKong(p, a, source, info);
+        if (washizu && boundary != null && boundary.settlement() == null) publish(boundary.withHandLayouts(this));
         activity(i, a, info);
         if (a.equals("gang")) {
             if (wuhanFlow != null) wuhanFlow.kong(i, lastTile, a);

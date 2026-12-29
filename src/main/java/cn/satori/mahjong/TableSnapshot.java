@@ -10,10 +10,28 @@ import java.util.*;
 record TableSnapshot(RoundCheckpoint round, UUID host, Map<UUID, Integer> matchSeats,
                      List<UUID> originalMatchSeats, Map<Integer, TableSession.Bot> bots,
                      List<Integer> physicalChairs, int sceneChairOffset, boolean lobbyCreated,
-                     JsonObject options) {
+                     JsonObject options, Set<UUID> bloodExecutions) {
     private static final Gson GSON = new Gson();
 
+    TableSnapshot(RoundCheckpoint round, UUID host, Map<UUID, Integer> matchSeats,
+                  List<UUID> originalMatchSeats, Map<Integer, TableSession.Bot> bots,
+                  List<Integer> physicalChairs, int sceneChairOffset, boolean lobbyCreated, JsonObject options) {
+        this(round, host, matchSeats, originalMatchSeats, bots, physicalChairs, sceneChairOffset,
+                lobbyCreated, options, Set.of());
+    }
+
     TableSnapshot {
+        // Old settled saves did not record whether the already-decided execution ran.
+        if (bloodExecutions == null) {
+            var handled = new HashSet<UUID>();
+            if (round.settlement() != null && TableSession.lethalBloodEnabled(round.preset(), options)) {
+                for (var seat : round.seats())
+                    if (seat.bloodCc() != null && seat.bloodLimitCc() != null && seat.bloodLimitCc() > 0
+                            && seat.bloodCc() >= seat.bloodLimitCc()) handled.add(seat.id());
+            }
+            bloodExecutions = handled;
+        }
+        bloodExecutions = Set.copyOf(bloodExecutions);
         matchSeats = Map.copyOf(matchSeats);
         originalMatchSeats = List.copyOf(originalMatchSeats);
         bots = Map.copyOf(bots);

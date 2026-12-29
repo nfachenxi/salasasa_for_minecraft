@@ -66,7 +66,7 @@ public final class TableSession implements AutoCloseable {
     private final ServerAccess healthAccess = new ServerAccess();
     private final Map<UUID, BloodState> lastBlood = new HashMap<>();
     private boolean healthLinkedMatch, healthLethalBlood;
-    private boolean restoredHealthSession;
+    private RoundCheckpoint persistedRound;
     private MinecraftServer healthServer;
 
     private record BloodState(int cc, int limit, boolean lethal) {}
@@ -115,6 +115,7 @@ public final class TableSession implements AutoCloseable {
         return RuleCatalog.byPreset(preset)
                         .map(spec -> RuleCatalog.WASHIZU.equals(spec.subRule()))
                         .orElse(false)
+                && LobbyRules.washizuBloodRules(LobbyRules.tableConfig(preset, options))
                 && LobbyRules.washizuMcHealthLink(LobbyRules.tableConfig(preset, options));
     }
 
@@ -127,24 +128,28 @@ public final class TableSession implements AutoCloseable {
 
     private void refreshHealthPolicy() {
         healthLinkedMatch = healthLinkEnabled(preset, options);
-        healthLethalBlood = lethalBloodEnabled(preset, options);
+        healthLethalBlood = healthLinkedMatch && lethalBloodEnabled(preset, options);
     }
 
-    private boolean linkHealth(ServerPlayer player, boolean restored) {
+    private boolean linkHealth(ServerPlayer player) {
         if (!healthLinkedMatch || player == null || !matchSeats.containsKey(player.getUUID())) return false;
         if (player.level() instanceof ServerLevel level && level.getServer() != null) healthServer = level.getServer();
         healthAccess.player = player;
         UUID id = player.getUUID();
-        if (!healthGuard.link(id, healthAccess, restored)) return false;
+        if (!healthGuard.link(id, healthAccess)) return false;
         var blood = lastBlood.get(id);
-        if (blood != null)
-            healthGuard.applyBlood(id, healthAccess, blood.cc, blood.limit, blood.lethal);
+        if (blood != null) applyHealthBlood(id, blood);
         return healthGuard.isActive(id);
+    }
+
+    private void applyHealthBlood(UUID id, BloodState blood) {
+        if (healthGuard.applyBlood(id, healthAccess, blood.cc, blood.limit, blood.lethal)
+                && persistedRound != null) persist(persistedRound);
     }
 
     private void linkSeatedHealth() {
         if (!healthLinkedMatch) return;
-        for (var player : seated().values()) linkHealth(player, restoredHealthSession);
+        for (var player : seated().values()) linkHealth(player);
     }
 
     private ServerPlayer resolveHealthPlayer(UUID id) {
@@ -201,7 +206,8 @@ public final class TableSession implements AutoCloseable {
                     ? row.get("blood_limit_cc").getAsInt() : 0;
             boolean lethal = row.has("lethal") && row.get("lethal").isJsonPrimitive()
                     ? row.get("lethal").getAsBoolean() : healthLethalBlood;
-            lastBlood.put(id, new BloodState(cc, limit, lethal));
+            var blood = new BloodState(cc, limit, lethal);
+            lastBlood.put(id, blood);
             if (!matchSeats.containsKey(id) || !liveIds.contains(id)) continue;
             var player = server.getPlayerList().getPlayer(id);
             if (player == null || !live.containsValue(player)) continue;
@@ -210,9 +216,11 @@ public final class TableSession implements AutoCloseable {
                 releaseHealth(id, player);
                 continue;
             }
-            if (!healthGuard.isActive(id) && !linkHealth(player, restoredHealthSession)) continue;
-            healthAccess.player = player;
-            healthGuard.applyBlood(id, healthAccess, cc, limit, lethal);
+            if (!healthGuard.isActive(id)) linkHealth(player);
+            else {
+                healthAccess.player = player;
+                applyHealthBlood(id, blood);
+            }
         }
     }
 
@@ -338,7 +346,8 @@ public final class TableSession implements AutoCloseable {
         lobby.restore(snapshot.lobbyCreated());
         retainChunk();
         restoring = true;
-        restoredHealthSession = true;
+        persistedRound = snapshot.round();
+        healthGuard.resetExecutions(snapshot.bloodExecutions());
         refreshHealthPolicy();
         engine = createHost(((ServerLevel) table.getLevel()).getServer(), ++generation);
         engine.restore(snapshot.round());
@@ -403,7 +412,7 @@ public final class TableSession implements AutoCloseable {
             refresh();
             send(p, "seat", state(p), true);
             if (engine != null) {
-                linkHealth(p, restoredHealthSession);
+                linkHealth(p);
                 engine.resume(p.getUUID());
             }
             opened = true;
@@ -945,6 +954,7 @@ public final class TableSession implements AutoCloseable {
 
     private void persist(RoundCheckpoint round) {
         if (round == null) {
+            persistedRound = null;
             table.clearMatch();
             return;
         }
@@ -962,7 +972,8 @@ public final class TableSession implements AutoCloseable {
             alignPhysicalSeats(order);
         }
         table.checkpoint(new TableSnapshot(round, host, matchSeats, originalMatchSeats, bots,
-                physicalChairs, sceneChairOffset, lobby.created(), options));
+                physicalChairs, sceneChairOffset, lobby.created(), options, healthGuard.executedIds()));
+        persistedRound = round;
         restoring = false;
         inspectedCheckpoint = null;
         checkpointInspection = null;
@@ -995,10 +1006,11 @@ public final class TableSession implements AutoCloseable {
         if (RuleCatalog.requirePreset(selected).roomRule().equals("riichi"))
             originalMatchSeats.addAll(names.keySet());
         refreshHealthPolicy();
-        restoredHealthSession = false;
         restoreAllHealth();
+        healthGuard.resetExecutions(Set.of());
+        persistedRound = null;
         lastBlood.clear();
-        for (var player : live.values()) linkHealth(player, false);
+        for (var player : live.values()) linkHealth(player);
         JsonObject config = LobbyRules.tableConfig(preset, options);
         config.add("game_round", config.remove("gameround"));
         config.remove("stepTimerValue");
@@ -1207,7 +1219,10 @@ public final class TableSession implements AutoCloseable {
                             }
                         }
                     }
-                    if (packet.has("game_end_info")) restoreAllHealth();
+                    if (packet.has("game_end_info")) {
+                        healthLinkedMatch = false;
+                        restoreAllHealth();
+                    }
                     send(p, "game", packet, false);
                 }
             }
@@ -1398,7 +1413,8 @@ public final class TableSession implements AutoCloseable {
         restoring = false;
         healthLinkedMatch = false;
         healthLethalBlood = false;
-        restoredHealthSession = false;
+        persistedRound = null;
+        healthGuard.resetExecutions(Set.of());
         healthServer = null;
         lastBlood.clear();
         healthGuard.clear();

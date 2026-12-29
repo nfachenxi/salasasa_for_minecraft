@@ -168,6 +168,14 @@ final class TablePlayer {
         return row;
     }
 
+    void addCasualWashizuHand(JsonObject row) {
+        int standing = hand.size() - (drawn && !hand.isEmpty() ? 1 : 0);
+        var publicHand = new ArrayList<>(hand.subList(0, standing).stream().sorted().toList());
+        if (standing < hand.size()) publicHand.add(hand.getLast());
+        row.add("hand_tiles", obj("v", publicHand).get("v"));
+        row.remove("local_hand_layout");
+    }
+
     /** A concealed kong masks every opaque copy, including the two middle slots. */
     static List<List<Integer>> washizuMelds(List<List<Integer>> melds) {
         var result = new ArrayList<List<Integer>>(melds.size());

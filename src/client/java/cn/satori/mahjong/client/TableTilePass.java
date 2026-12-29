@@ -24,6 +24,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.joml.Quaternionf;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 //?}
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -126,9 +127,13 @@ public final class TableTilePass {
             pose.popPose();
         }
         glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
-        for (var item : glass) submitGlassBackShell(buffers, item, tileLight);
-        for (var item : glass) submitGlassInner(buffers, item, tileLight);
-        for (var item : glass) submitGlassFrontShell(buffers, item, tileLight);
+        for (var item : glass) {
+            buffers.beginGlassTile();
+            boolean viewedFromBack = viewedFromBack(item);
+            submitGlassBackShell(buffers, item, tileLight, viewedFromBack);
+            submitGlassInner(buffers, item, tileLight, viewedFromBack);
+            submitGlassFrontShell(buffers, item, tileLight, viewedFromBack);
+        }
     }
 
     private static ResourceLocation resolveFaceTex(TableScene.Tile tile, boolean voidTile) {
@@ -188,6 +193,10 @@ public final class TableTilePass {
         boolean savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean savedDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         int savedDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
+        int srcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+        int dstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+        int srcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+        int dstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         try {
             for (var table : TABLES.values()) {
                 pose.pushPose();
@@ -271,9 +280,9 @@ public final class TableTilePass {
             TABLES.clear();
             RenderSystem.setShader(() -> savedShader);
             RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
-            RenderSystem.defaultBlendFunc();
+            RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
             RenderSystem.depthMask(savedDepthMask);
-            GL11.glDepthFunc(savedDepthFunc);
+            RenderSystem.depthFunc(savedDepthFunc);
             if (savedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (savedBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (savedCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
@@ -282,7 +291,7 @@ public final class TableTilePass {
 
     /**
      * Per tile far-to-near compositing: back shell, half-transparent embedded face, front shell.
-     * GL depth writes are disabled for both shell passes and restored explicitly afterwards.
+     * The shell RenderType writes color only; the inner RenderType also writes depth.
      */
     private static void renderGlass(RenderBuffers buffers, List<GlassTile> glass) {
         if (glass.isEmpty()) return;
@@ -290,17 +299,14 @@ public final class TableTilePass {
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         for (var item : glass) {
-            RenderSystem.depthMask(false);
-            submitGlassBackShell(buffers, item, RenderCompat.FULL_BRIGHT);
+            boolean viewedFromBack = viewedFromBack(item);
+            submitGlassBackShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack);
             SOURCE.endBatch();
-            RenderSystem.depthMask(true);
-            submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT);
+            submitGlassInner(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack);
             SOURCE.endBatch();
-            RenderSystem.depthMask(false);
-            submitGlassFrontShell(buffers, item, RenderCompat.FULL_BRIGHT);
+            submitGlassFrontShell(buffers, item, RenderCompat.FULL_BRIGHT, viewedFromBack);
             SOURCE.endBatch();
         }
-        RenderSystem.depthMask(true);
     }
 
     public static void close() {
@@ -337,12 +343,16 @@ public final class TableTilePass {
         return 0xFFFFFFFF;
     }
 
-    /** Translucent embedded face card, visible from both sides with the back-view UV already corrected. */
-    private static void submitGlassInner(RenderBuffers buffers, GlassTile glass, int light) {
+    private static boolean viewedFromBack(GlassTile glass) {
+        return new Matrix4f(glass.matrix()).invert().transformPosition(new Vector3f()).z < 0f;
+    }
+
+    /** Only the camera-facing card quad contributes to the blend. */
+    private static void submitGlassInner(RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack) {
         var vc = buffers.getGlassInnerBuffer(RenderCompat.tileGlassInner(glass.faceTex()));
         Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
         int color = TileGlass.innerColor(glass.tint());
-        for (var v : TileGlass.innerFaceQuads()) {
+        for (var v : TileGlass.innerFaceQuads(viewedFromBack)) {
             Vector3f normal = normalMatrix.transform(new Vector3f(v.nx(), v.ny(), v.nz())).normalize();
             vc.addVertex(glass.matrix(), v.x(), v.y(), v.z())
                     .setColor(color)
@@ -353,28 +363,23 @@ public final class TableTilePass {
         }
     }
 
-    private static void submitGlassBackShell(RenderBuffers buffers, GlassTile glass, int light) {
-        submitGlassShellSides(buffers, glass, light, false);
+    private static void submitGlassBackShell(RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack) {
+        submitGlassShellSides(buffers, glass, light, viewedFromBack, false);
     }
 
-    private static void submitGlassFrontShell(RenderBuffers buffers, GlassTile glass, int light) {
-        submitGlassShellSides(buffers, glass, light, true);
+    private static void submitGlassFrontShell(RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack) {
+        submitGlassShellSides(buffers, glass, light, viewedFromBack, true);
     }
 
-    /** Back shell/edges flush first; the front face overlays the embedded card last. */
     private static void submitGlassShellSides(
-            RenderBuffers buffers, GlassTile glass, int light, boolean frontOnly) {
-        var vc = frontOnly
+            RenderBuffers buffers, GlassTile glass, int light, boolean viewedFromBack, boolean near) {
+        var vc = near
                 ? buffers.getGlassFrontBuffer(RenderCompat.tileGlassShell(GLASS_TEX))
                 : buffers.getGlassBackBuffer(RenderCompat.tileGlassShell(GLASS_TEX));
         Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
         List<List<RoundedTileMesh.Vertex>> faces = RoundedTileMesh.faces();
-        if (frontOnly) {
-            submitGlassFace(vc, faces.get(4), glass, normalMatrix, light);
-            return;
-        }
-        submitGlassFace(vc, faces.get(5), glass, normalMatrix, light);
-        for (int side = 0; side < 4; side++)
+        submitGlassFace(vc, faces.get(TileGlass.shellSide(viewedFromBack, near)), glass, normalMatrix, light);
+        if (!near) for (int side = 0; side < 4; side++)
             submitGlassFace(vc, faces.get(side), glass, normalMatrix, light);
     }
 

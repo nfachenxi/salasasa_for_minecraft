@@ -20,6 +20,8 @@ public interface RenderBuffers {
         return getBuffer(renderType);
     }
 
+    default void beginGlassTile() {}
+
     default VertexConsumer getGlassBackBuffer(RenderType renderType) {
         return getGlassShellBuffer(renderType);
     }

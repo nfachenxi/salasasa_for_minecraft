@@ -320,25 +320,25 @@ class WashizuPhaseThreeRulesTest {
     }
 
     @Test
-    void emptyHandAndInvalidLayoutsStaySafeAndDefaultIsAutomatic() {
+    void emptyHandAndInvalidLayoutsStaySafeAndDefaultIsManual() {
         var game = dealt(new JsonObject());
         game.clearWindow();
         var owner = game.seats.get(2);
-        assertTrue(owner.hand.isAutomatic());
-        assertTrue(owner.hand.order().isEmpty());
-        assertTrue(owner.handLayout().get("automatic").getAsBoolean());
+        assertFalse(owner.hand.isAutomatic());
+        assertEquals(IntStream.range(0, owner.hand.size()).boxed().toList(), owner.hand.order());
+        assertFalse(owner.handLayout().get("automatic").getAsBoolean());
         var own = game.snapshot(owner).getAsJsonObject("game_info");
-        assertTrue(own.getAsJsonArray("players_info").get(2).getAsJsonObject()
+        assertFalse(own.getAsJsonArray("players_info").get(2).getAsJsonObject()
                 .getAsJsonObject("local_hand_layout").get("automatic").getAsBoolean());
 
         // Invalid permutations are rejected without changing the hand.
         int revision = owner.hand.revision();
         game.action(owner.id, obj("type", "gamestate/local_reorder_hand", "gamestate_id", game.id,
                 "revision", revision, "slots", List.of(0, 0)));
-        assertTrue(owner.hand.isAutomatic());
+        assertFalse(owner.hand.isAutomatic());
         game.action(owner.id, obj("type", "gamestate/local_reorder_hand", "gamestate_id", game.id,
                 "revision", revision, "slots", List.of(99)));
-        assertTrue(owner.hand.isAutomatic());
+        assertFalse(owner.hand.isAutomatic());
 
         // Empty hand never creates a bogus manual arrangement.
         owner.hand.clear();
@@ -370,6 +370,127 @@ class WashizuPhaseThreeRulesTest {
             }
         }
         assertTrue(publicSnapshot.get("washizu_layouts").getAsBoolean());
+        packets.clear();
+        game.action(owner.id, obj("type", "gamestate/local_drag_tile", "gamestate_id", game.id,
+                "revision", owner.hand.revision(), "hand_index", 0, "slot", 1, "offset", 30, "depth", 0));
+        game.action(owner.id, obj("type", "gamestate/local_hover_tile", "gamestate_id", game.id,
+                "revision", owner.hand.revision(), "hand_index", 0));
+        assertTrue(packets.stream().noneMatch(e -> str(e, "event", "").equals("worldHover")));
+        game.activity(1, "cut", obj("cut_tile", owner.hand.getFirst(), "cut_tile_index", 0, "local_hand_index", 0));
+        for (var event : packets) {
+            var action = event.getAsJsonObject("packet").getAsJsonObject("do_action_info");
+            if (action == null || owner.id.toString().equals(str(event, "player", ""))) continue;
+            for (String key : List.of("local_hand_layout", "local_hand_tiles", "local_hand_index", "cut_tile_index"))
+                assertFalse(action.has(key), key);
+        }
+    }
+
+    @Test
+    void redealtCheckpointRetainsDiscardBudgetAndSettledBloodSync() {
+        var original = dealt(new JsonObject());
+        seedDiscards(original, 69);
+        original.suspendForSave();
+        var saved = roundTrip(checkpoints.getLast());
+        assertEquals(69, saved.washizuDiscards());
+        var restored = LocalMatch.restore(loop, packets::add, saved, () -> loop.now, false);
+        restored.checkpoints = checkpoints::add;
+        restored.start();
+        var east = restored.seats.getFirst();
+        var info = restored.snapshot(east).getAsJsonObject("game_info");
+        assertEquals(69, info.get("washizu_discards").getAsInt());
+        assertEquals(1, info.get("washizu_discards_left").getAsInt());
+        assertEquals(1, info.get("washizu_draws_left").getAsInt());
+
+        restored.clearWindow();
+        for (var player : restored.seats) player.hand.clear();
+        east.hand.add(38);
+        restored.adjust(new int[] {-25000, 25000, 0, 0});
+        restored.discard(east, 0, 0, false);
+        assertEquals(70, restored.washizuDiscards());
+        assertEquals("ryuukyoku", restored.settlements.getLast().getAsJsonObject("show_result_info")
+                .get("hu_class").getAsString());
+        var settled = roundTrip(checkpoints.getLast());
+        assertNotNull(settled.settlement());
+        assertEquals(70, settled.washizuDiscards());
+        int blood = TablePlayer.bloodLoss(restored.washizuStartingScore, settled.seats().getFirst().score());
+        assertTrue(blood >= restored.washizuBloodLimit, () -> "settled blood: " + blood);
+        packets.clear();
+        var finalReady = LocalMatch.restore(loop, packets::add, settled, () -> loop.now, false);
+        finalReady.start();
+        var event = packets.stream().filter(e -> str(e, "event", "").equals("washizuBlood")).findFirst().orElseThrow();
+        assertEquals(blood, event.getAsJsonArray("rows").get(0).getAsJsonObject().get("blood_cc").getAsInt());
+        finalReady.connection(east.id, true);
+        var synced = lastGameInfo(packets, east.id);
+        assertTrue(synced.get("washizu_final_confirmation").getAsBoolean());
+        assertEquals(70, synced.get("washizu_discards").getAsInt());
+        assertEquals(blood, synced.getAsJsonArray("players_info").get(0).getAsJsonObject().get("blood_cc").getAsInt());
+    }
+
+    @Test
+    void chiPonAndOpenKanKeepSurvivingCopiesInManualOrderAfterRedeal() {
+        for (String call : List.of("chi_middle", "peng", "gang")) {
+            var fixture = openingClaim(call);
+            var game = fixture.game();
+            var owner = fixture.owner();
+            var dealt = List.copyOf(owner.hand);
+            var openingIds = owner.hand.copyIds();
+            var reversed = IntStream.range(0, dealt.size()).map(i -> dealt.size() - i - 1).boxed().toList();
+            game.action(owner.id, obj("type", "gamestate/local_reorder_hand", "gamestate_id", game.id,
+                    "revision", owner.hand.revision(), "slots", reversed));
+            assertEquals(reversed, owner.hand.order());
+
+            game.source = Math.floorMod(game.seats.indexOf(owner) - 1, game.playerCount);
+            game.lastTile = fixture.face();
+            var source = game.seats.get(game.source);
+            source.river.add(game.lastTile);
+            source.oldRiver.add(game.lastTile);
+            source.sideways.add(false);
+            game.claimedMeld(owner, obj("action", call, "pair", fixture.pair()));
+            assertEquals(1, owner.melds.size(), call);
+            assertEquals(call.equals("gang") ? 8 : 6, owner.melds.getFirst().size(), call);
+            var surviving = owner.hand.order().stream()
+                    .map(slot -> openingIds.indexOf(owner.hand.copyIds().get(slot))).filter(i -> i >= 0).toList();
+            assertEquals(dealt.size() - (call.equals("gang") ? 3 : 2), surviving.size(), call);
+            assertEquals(reversed.stream().filter(surviving::contains).toList(), surviving, call);
+            var saved = roundTrip(checkpoints.getLast());
+            assertEquals(1, saved.washizuDiscards(), call);
+            var restored = LocalMatch.restore(loop, packets::add, saved, () -> loop.now, false);
+            restored.start();
+            var real = restored.identities.get(owner.id);
+            assertEquals(dealt, real.hand, call);
+            assertFalse(real.hand.isAutomatic(), call);
+            assertEquals(dealt.size(), real.hand.order().size(), call);
+            assertEquals(surviving, real.hand.order().stream().filter(surviving::contains).toList(), call);
+        }
+    }
+
+    private record ClaimFixture(LocalMatch game, TablePlayer owner, int face, List<Integer> pair) {}
+
+    private ClaimFixture openingClaim(String call) {
+        for (int seed = 1; seed <= 64; seed++) {
+            var game = dealt(obj("local_mode", "casual", "random_seed", Integer.toHexString(seed)));
+            game.clearWindow();
+            for (var player : game.seats.subList(1, game.playerCount)) {
+                for (int face = 11; face <= 47; face++) {
+                    if (call.equals("chi_middle")) {
+                        if (face >= 40 || face % 10 < 2 || face % 10 > 8) continue;
+                        int low = face - 1, high = face + 1;
+                        var first = player.hand.stream().filter(tile -> normal(tile) == low).findFirst();
+                        var second = player.hand.stream().filter(tile -> normal(tile) == high).findFirst();
+                        if (first.isPresent() && second.isPresent())
+                            return new ClaimFixture(game, player, face, List.of(first.get(), second.get()));
+                    } else if (player.count(face) == (call.equals("gang") ? 3 : 2)) {
+                        return new ClaimFixture(game, player, face, List.of());
+                    }
+                }
+            }
+        }
+        throw new AssertionError("No reproducible opening claim: " + call);
+    }
+
+    private static RoundCheckpoint roundTrip(RoundCheckpoint checkpoint) {
+        var gson = new Gson();
+        return gson.fromJson(gson.toJson(checkpoint), RoundCheckpoint.class);
     }
 
     @Test

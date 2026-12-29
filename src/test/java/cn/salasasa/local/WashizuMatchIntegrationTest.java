@@ -229,16 +229,20 @@ class WashizuMatchIntegrationTest {
             assertEquals(player.hand.size(), row.get("hand_tiles_count").getAsInt(), "hand count");
             var hand = ints(row.getAsJsonArray("hand_tiles"));
             assertEquals(player.hand.size(), hand.size(), "hand_tiles size");
-            assertEquals(seat == viewer || casual ? player.hand : expectedPublicHand(player.hand, player.drawn), hand,
-                    (publicView ? "public" : "viewer " + viewer) + " seat " + seat);
+            var expected = seat == viewer ? player.hand : expectedPublicHand(player.hand, player.drawn);
+            if (seat != viewer && casual) {
+                int standing = player.hand.size() - (player.drawn && !player.hand.isEmpty() ? 1 : 0);
+                expected = new ArrayList<>(player.hand.subList(0, standing).stream().sorted().toList());
+                if (standing < player.hand.size()) expected.add(player.hand.getLast());
+            }
+            assertEquals(expected, hand, (publicView ? "public" : "viewer " + viewer) + " seat " + seat);
             if (!publicView && !casual && seat != viewer && player.drawn && !player.hand.isEmpty()) {
                 int drawn = player.hand.getLast();
                 assertEquals(WashizuTiles.isTransparent(drawn) ? drawn : 0, hand.getLast(),
                         "14th drawn tile must stay masked when opaque");
             }
-            boolean ownRow = !publicView && seat == viewer && !casual;
-            if (ownRow) assertTrue(row.has("local_hand_layout"));
-            else if (!casual) assertFalse(row.has("local_hand_layout"));
+            boolean ownRow = !publicView && seat == viewer;
+            assertEquals(ownRow, row.has("local_hand_layout"));
             var masks = new ArrayList<List<Integer>>();
             for (var m : row.getAsJsonArray("combination_mask")) masks.add(ints(m.getAsJsonArray()));
             if (ownRow) {

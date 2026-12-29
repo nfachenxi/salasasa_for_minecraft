@@ -71,11 +71,13 @@ class TableSaveDataTest {
         options.addProperty("washizu_red_opaque", false);
         var round = new RoundCheckpoint("match", "riichi_washizu", options, BigInteger.TEN,
                 1, 1, 0, 0, 0, 0, seats, List.of(), -1, 0, null);
-        var saved = new TableSnapshot(round, ids.getFirst(), chairs, ids, Map.of(), List.of(), 0, true, options);
+        var saved = new TableSnapshot(round, ids.getFirst(), chairs, ids, Map.of(), List.of(), 0, true, options,
+                Set.of(ids.getFirst()));
         var inspected = TableSnapshot.inspect(saved.encode());
         assertEquals(TableSnapshot.Status.RESTORABLE, inspected.status());
         assertFalse(inspected.snapshot().options().get("washizu_red_opaque").getAsBoolean());
         assertFalse(inspected.snapshot().round().options().get("washizu_red_opaque").getAsBoolean());
+        assertEquals(Set.of(ids.getFirst()), inspected.snapshot().bloodExecutions());
     }
 
     @Test void retiredCheckpointCannotReserveSeatsAndCanBeClearedBeforeOpeningAnotherRoom() {

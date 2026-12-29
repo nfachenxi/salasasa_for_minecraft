@@ -47,6 +47,7 @@ final class SalasasaScreen extends CompatScreen {
     private int panelBottom;
     private int panelTop, panelInset, titleY, seatButtonHeight;
     private final List<Button> seatMenuButtons = new ArrayList<>();
+    private WashizuBloodHud.Bounds seatMenuBounds;
     private final StickerPicker stickerPicker = new StickerPicker();
     private EditBox roomName;
     private String draftName;
@@ -154,6 +155,7 @@ final class SalasasaScreen extends CompatScreen {
     protected void init() {
         choices.close(this);
         seatMenuButtons.clear();
+        seatMenuBounds = null;
         if (roomName != null) draftName = roomName.getValue();
         w = Math.min(width - 24, switch (c.page) {
             case RULES -> 584;
@@ -265,12 +267,13 @@ final class SalasasaScreen extends CompatScreen {
                     }
                     int menuSeat = c.board.seatMenuOpen();
                     if (menuSeat >= 0 && menuSeat < 4) {
-                        var slot = c.board.scoreSlot(menuSeat, width, height);
-                        int mw = 96;
-                        int mx = slot.x() + slot.width() + 4;
-                        if (mx + mw > width - 6) mx = Math.max(6, slot.x() - mw - 4);
-                        int my = Math.clamp(slot.y(), 28, height - 92);
-                        int rowY = my + 16;
+                        int rows = c.board.isEmptySeat(menuSeat) ? 3
+                                : (menuSeat != c.board.viewer ? 1 : 0) + (canKickBot(menuSeat) ? 1 : 0);
+                        seatMenuBounds = placeSeatMenu(c.board.scoreSlot(menuSeat, width, height), width, height,
+                                rows, c.board.bloodHudBounds(font, width, height, rightOverlayWidth()));
+                        int mw = seatMenuBounds.width();
+                        int mx = seatMenuBounds.x();
+                        int rowY = seatMenuBounds.y() + 16;
                         if (c.board.isEmptySeat(menuSeat)) {
                             int[] kinds = {0, 2, 3};
                             String[] names = {tr("salasasa.bot.moqie"), tr("salasasa.bot.efficiency"), tr("salasasa.bot.strong")};
@@ -952,6 +955,44 @@ final class SalasasaScreen extends CompatScreen {
         return addRenderableWidget(new EditBox(font, left, top, width, 19, Component.literal(label)));
     }
 
+    private int rightOverlayWidth() {
+        return settingsOpen ? 276 : c.tools.mayVote() && (voteOpen || c.tools.isVoteActive()) ? 196 : 0;
+    }
+
+    static WashizuBloodHud.Bounds placeSeatMenu(SeatCompass.Slot slot, int width, int height, int rows,
+                                               WashizuBloodHud.Bounds meter) {
+        int menuWidth = 96, menuHeight = 20 + rows * 21;
+        int right = slot.x() + slot.width() + 4;
+        int left = Math.max(6, slot.x() - menuWidth - 4);
+        int x = right + menuWidth <= width - 6 ? right : left;
+        int maxY = Math.max(1, height - menuHeight - 6);
+        int y = Math.clamp(slot.y(), Math.min(28, maxY), maxY);
+        var menu = new WashizuBloodHud.Bounds(x, y, menuWidth, menuHeight);
+        if (meter == null) return menu;
+        // Allow for the menu's one-pixel border.
+        var gap = new WashizuBloodHud.Bounds(meter.x() - 1, meter.y() - 1,
+                meter.width() + 2, meter.height() + 2);
+        if (!menu.intersects(gap)) return menu;
+        int below = gap.bottom() + WashizuBloodHud.GAP;
+        if (below <= maxY) return new WashizuBloodHud.Bounds(x, below, menuWidth, menuHeight);
+        int leftEdge = gap.x() - WashizuBloodHud.GAP;
+        int rightEdge = gap.right() + WashizuBloodHud.GAP;
+        int leftWidth = leftEdge - 6;
+        int rightWidth = width - 6 - rightEdge;
+        if (leftWidth >= menuWidth)
+            return new WashizuBloodHud.Bounds(leftEdge - menuWidth, y, menuWidth, menuHeight);
+        if (rightWidth >= menuWidth)
+            return new WashizuBloodHud.Bounds(rightEdge, y, menuWidth, menuHeight);
+        int above = gap.y() - menuHeight - WashizuBloodHud.GAP;
+        if (above >= 1) return new WashizuBloodHud.Bounds(x, above, menuWidth, menuHeight);
+        if (Math.max(leftWidth, rightWidth) >= 44) {
+            // On short and narrow screens keep the rows visible and let their labels truncate.
+            if (leftWidth >= rightWidth) return new WashizuBloodHud.Bounds(6, y, leftWidth, menuHeight);
+            return new WashizuBloodHud.Bounds(rightEdge, y, rightWidth, menuHeight);
+        }
+        return new WashizuBloodHud.Bounds(x, below, menuWidth, menuHeight);
+    }
+
     private boolean canKickBot(int seat) {
         return c.board.isBotSeat(seat)
                 && (!c.seat.has("manageMatchBots") || SalasasaClient.flag(c.seat, "manageMatchBots"));
@@ -1055,9 +1096,7 @@ final class SalasasaScreen extends CompatScreen {
                 return;
             }
             c.board.hover(mx, my, width, height);
-            int rightOverlay = settingsOpen ? 276
-                    : c.tools.mayVote() && (voteOpen || c.tools.isVoteActive()) ? 196 : 0;
-            c.board.render(g, font, width, height, mx, my, rightOverlay);
+            c.board.render(g, font, width, height, mx, my, rightOverlayWidth());
             if (c.board.hasBlockingResultOverlay()) {
                 c.board.renderTopOverlay(g, font, width, height);
                 super.render(g, mx, my, t);
@@ -1104,16 +1143,11 @@ final class SalasasaScreen extends CompatScreen {
                 }
             }
             int menuSeat = c.board.seatMenuOpen();
-            if (menuSeat >= 0 && menuSeat < 4) {
-                var slot = c.board.scoreSlot(menuSeat, width, height);
-                int rows = (c.board.isEmptySeat(menuSeat))
-                        ? 3
-                        : (menuSeat != c.board.viewer ? 1 : 0) + (canKickBot(menuSeat) ? 1 : 0);
-                int mw = 96;
-                int mh = 18 + rows * 21 + 2;
-                int pmx = slot.x() + slot.width() + 4;
-                if (pmx + mw > width - 6) pmx = Math.max(6, slot.x() - mw - 4);
-                int pmy = Math.clamp(slot.y(), 28, height - 92);
+            if (menuSeat >= 0 && menuSeat < 4 && seatMenuBounds != null) {
+                int mw = seatMenuBounds.width();
+                int mh = seatMenuBounds.height();
+                int pmx = seatMenuBounds.x();
+                int pmy = seatMenuBounds.y();
                 g.fill(pmx - 1, pmy - 1, pmx + mw + 1, pmy + mh + 1, 0xff466273);
                 g.fill(pmx, pmy, pmx + mw, pmy + mh, 0xf2172530);
                 g.fill(pmx, pmy, pmx + mw, pmy + 2, 0xffffa63a);

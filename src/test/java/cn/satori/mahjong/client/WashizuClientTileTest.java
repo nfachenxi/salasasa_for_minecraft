@@ -202,9 +202,10 @@ class WashizuClientTileTest {
     void glassmapTilesSkipOpaqueMasksAndAreNeverSelectable() {
         var mapped = TableLayout.glassMapTiles(3, List.of(
                 15 | FLAG, 0, 37, 37 | FLAG, 16 | FLAG, 0 | FLAG));
-        assertEquals(2, mapped.size());
-        assertEquals(List.of("glassmap-3-0", "glassmap-3-4"), mapped.stream().map(TableScene.Tile::key).toList());
-        assertEquals(List.of(4, 5), mapped.stream().map(TableScene.Tile::face).toList());
+        assertEquals(3, mapped.size());
+        assertEquals(List.of("glassmap-3-0", "glassmap-3-3", "glassmap-3-4"),
+                mapped.stream().map(TableScene.Tile::key).toList());
+        assertEquals(List.of(4, 24, 5), mapped.stream().map(TableScene.Tile::face).toList());
         assertTrue(mapped.stream().allMatch(TableScene.Tile::transparent));
         assertFalse(PlayBoard.selectableTile(mapped.getFirst()));
         var hand = TableLayout.handTile("hand-0-0", 0, 4, 0, 1, false, false);
@@ -217,6 +218,16 @@ class WashizuClientTileTest {
         var board = washizuBoard();
         assertFalse(board.autoSortState(), "Washizu starts unsorted in physical draw order");
         assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), board.handDisplayOrder());
+
+        var delta = layoutPacket("washizu-board", 99, true, List.of());
+        var info = new JsonObject();
+        info.addProperty("action_player", 0);
+        info.add("action_list", new JsonArray());
+        info.add("local_hand_layout", delta.remove("local_hand_layout"));
+        delta.addProperty("type", "gamestate/riichi/do_action");
+        delta.add("do_action_info", info);
+        board.accept(delta);
+        assertFalse(board.autoSortState(), "the first hand delta cannot enable sorting");
 
         var reversed = new ArrayList<Integer>();
         for (int i = 12; i >= 0; i--) reversed.add(i);

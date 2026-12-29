@@ -81,50 +81,42 @@ class WashizuHealthGuardTest {
         var guard = new WashizuHealthGuard();
         var fake = new FakeAccess();
         fake.eligible = false;
-        assertFalse(guard.link(PLAYER, fake, false));
+        assertFalse(guard.link(PLAYER, fake));
         fake.eligible = true;
         fake.alive = false;
-        assertFalse(guard.link(PLAYER, fake, false));
+        assertFalse(guard.link(PLAYER, fake));
         fake.alive = true;
         fake.max = 0f;
-        assertFalse(guard.link(PLAYER, fake, false));
+        assertFalse(guard.link(PLAYER, fake));
         fake.max = -4f;
-        assertFalse(guard.link(PLAYER, fake, false));
+        assertFalse(guard.link(PLAYER, fake));
         fake.max = 20f;
-        assertFalse(guard.link(null, fake, false));
+        assertFalse(guard.link(null, fake));
         assertTrue(guard.isEmpty());
-        assertTrue(guard.link(PLAYER, fake, false));
-        assertFalse(guard.link(PLAYER, fake, false), "duplicate links are ignored");
+        assertTrue(guard.link(PLAYER, fake));
+        assertFalse(guard.link(PLAYER, fake), "duplicate links are ignored");
         assertEquals(1, guard.size());
     }
 
     @Test
-    void nonRestoredLinkSnapshotsCurrentHealthAndRestoredLinkUsesSafeMaximum() {
+    void restoredSessionAnchorsToCurrentHealthAndPreservesNewDamage() {
         var guard = new WashizuHealthGuard();
         var hurt = new FakeAccess();
-        hurt.health = 13.5f;
-        assertTrue(guard.link(PLAYER, hurt, false));
-        assertEquals(13.5f, guard.state(PLAYER).originalHealth(), 0.0001f);
-        assertEquals(13.5f, hurt.health, 0.0001f);
+        hurt.health = 4f;
+        assertTrue(guard.link(PLAYER, hurt));
+        assertEquals(4f, guard.state(PLAYER).originalHealth(), 0.0001f);
+        guard.applyBlood(PLAYER, hurt, 1000, 2000, false);
+        assertEquals(4f, hurt.health, 0.0001f);
+        hurt.health = 2.5f;
         assertTrue(guard.restore(PLAYER, hurt));
-        assertEquals(13.5f, hurt.health, 0.0001f);
-        assertFalse(guard.isActive(PLAYER));
-
-        // Restoring a saved table must not freeze a previously linked half-health value forever.
-        var restoredFake = new FakeAccess();
-        restoredFake.health = 4f;
-        assertTrue(guard.link(PLAYER, restoredFake, true));
-        assertEquals(20f, guard.state(PLAYER).originalHealth(), 0.0001f);
-        assertEquals(20f, restoredFake.health, 0.0001f, "safe session maximum restores first");
-        assertTrue(guard.restore(PLAYER, restoredFake));
-        assertEquals(20f, restoredFake.health, 0.0001f);
+        assertEquals(2.5f, hurt.health, 0.0001f);
     }
 
     @Test
     void bloodLossSyncsTargetAndRetainsExternalDamageWithoutHealing() {
         var guard = new WashizuHealthGuard();
         var fake = new FakeAccess();
-        assertTrue(guard.link(PLAYER, fake, false));
+        assertTrue(guard.link(PLAYER, fake));
         guard.applyBlood(PLAYER, fake, 1000, 2000, false);
         assertEquals(10f, fake.health, 0.0001f);
         assertEquals(10f, guard.state(PLAYER).target(), 0.0001f);
@@ -153,7 +145,7 @@ class WashizuHealthGuardTest {
     void naturalRegenerationAboveTargetIsClampedEvenWithoutExternalDamage() {
         var guard = new WashizuHealthGuard();
         var fake = new FakeAccess();
-        assertTrue(guard.link(PLAYER, fake, false));
+        assertTrue(guard.link(PLAYER, fake));
         guard.applyBlood(PLAYER, fake, 1500, 2000, false);
         assertEquals(5f, fake.health, 0.0001f);
         fake.health = 9f;
@@ -168,7 +160,7 @@ class WashizuHealthGuardTest {
     void nonLethalFloorHoldsAtHalfHeartAndLethalSwitchExecutesOnce() {
         var guard = new WashizuHealthGuard();
         var safe = new FakeAccess();
-        assertTrue(guard.link(PLAYER, safe, false));
+        assertTrue(guard.link(PLAYER, safe));
         guard.applyBlood(PLAYER, safe, 2000, 2000, false);
         assertEquals(1f, safe.health, 0.0001f);
         assertEquals(0, safe.executions);
@@ -179,7 +171,7 @@ class WashizuHealthGuardTest {
         assertEquals(20f, safe.health, 0.0001f);
 
         var lethal = new FakeAccess();
-        assertTrue(guard.link(PLAYER, lethal, false));
+        assertTrue(guard.link(PLAYER, lethal));
         guard.applyBlood(PLAYER, lethal, 1999, 2000, true);
         assertEquals(0, lethal.executions);
         assertTrue(lethal.alive);
@@ -191,13 +183,19 @@ class WashizuHealthGuardTest {
         guard.tick(PLAYER, lethal);
         assertEquals(1, lethal.executions, "execution happens exactly once");
         assertFalse(guard.restore(PLAYER, lethal), "executed players are not revived by cleanup");
+        var respawned = new FakeAccess();
+        assertFalse(guard.link(PLAYER, respawned), "reseating does not repeat execution");
+        var restored = new WashizuHealthGuard();
+        restored.resetExecutions(guard.executedIds());
+        assertFalse(restored.link(PLAYER, respawned), "restoring the execution ledger prevents a second kill");
+        assertEquals(0, respawned.executions);
     }
 
     @Test
     void restoreCapturesExternalDamageTakenSinceLastTick() {
         var guard = new WashizuHealthGuard();
         var fake = new FakeAccess();
-        assertTrue(guard.link(PLAYER, fake, false));
+        assertTrue(guard.link(PLAYER, fake));
         guard.applyBlood(PLAYER, fake, 1000, 2000, false);
         fake.health = 7f;
         assertTrue(guard.restore(PLAYER, fake));
@@ -211,15 +209,15 @@ class WashizuHealthGuardTest {
         var fake = new FakeAccess();
         fake.max = 20f;
         fake.health = 2f;
-        assertTrue(guard.link(PLAYER, fake, false));
+        assertTrue(guard.link(PLAYER, fake));
         fake.health = 0.5f;
         guard.tick(PLAYER, fake);
         assertTrue(guard.restore(PLAYER, fake));
-        assertEquals(1f, fake.health, 0.0001f);
+        assertEquals(0.5f, fake.health, 0.0001f);
 
         var other = new UUID(0x57, 2);
         var dead = new FakeAccess();
-        assertTrue(guard.link(other, dead, false));
+        assertTrue(guard.link(other, dead));
         dead.health = 6f;
         guard.applyBlood(other, dead, 1000, 2000, false);
         dead.alive = false;
@@ -232,7 +230,7 @@ class WashizuHealthGuardTest {
     void spectatorOrCreativeSwitchRestoresAndUnlinksOnBloodOrTick() {
         var guard = new WashizuHealthGuard();
         var fake = new FakeAccess();
-        assertTrue(guard.link(PLAYER, fake, false));
+        assertTrue(guard.link(PLAYER, fake));
         guard.applyBlood(PLAYER, fake, 1000, 2000, false);
         fake.eligible = false; // switched to spectator or creative mid-match
         guard.tick(PLAYER, fake);
@@ -249,6 +247,10 @@ class WashizuHealthGuardTest {
         var off = new JsonObject();
         off.addProperty("washizu_mc_health_link", false);
         assertFalse(TableSession.healthLinkEnabled("riichi_washizu", off));
+        var bloodOff = new JsonObject();
+        bloodOff.addProperty("washizu_blood_rules", false);
+        bloodOff.addProperty("washizu_mc_health_link", true);
+        assertFalse(TableSession.healthLinkEnabled("riichi_washizu", bloodOff));
         var lethal = new JsonObject();
         lethal.addProperty("washizu_lethal_blood", true);
         assertTrue(TableSession.lethalBloodEnabled("riichi_washizu", lethal));

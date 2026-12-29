@@ -56,6 +56,22 @@ class TableAnimationTest {
         var kept = TableLayout.handTile("hand-0-0", 0, 5, 0, 1, false, false);
         var before = List.of(kept);
         var after = List.of(kept, rack);
+        var opening = new TableTransition(List.of(), after, events("[{\"type\":\"start_kyoku\"}]"), 0, wall);
+        long firstDoraAt = Math.round((TableDice.SINGLE_DEAL_START + 1.30f
+                + wall.extraRollMillis() / 1000f) * 1_000_000_000.0);
+        assertTrue(opening.sample(firstDoraAt - 1_000_000L).stream().noneMatch(t -> t.key().equals(rack.key())));
+        var emerging = opening.sample(firstDoraAt + 1_000_000L).stream()
+                .filter(t -> t.key().equals(rack.key())).findFirst().orElseThrow();
+        assertEquals(0f, emerging.x(), .0001f);
+        assertEquals(0f, emerging.z(), .0001f);
+        assertEquals(TableLayout.HOLE_SURFACE_Y, emerging.y(), .01f);
+        assertEquals(-1, emerging.face());
+        var airborne = opening.sample(firstDoraAt + 210_000_000L).stream()
+                .filter(t -> t.key().equals(rack.key())).findFirst().orElseThrow();
+        assertTrue(Math.abs(airborne.z()) > 0 && Math.abs(airborne.z()) < Math.abs(rack.z()));
+        assertTrue(airborne.y() > rack.y());
+        assertEquals(rack, opening.sample(firstDoraAt + 430_000_000L).getLast());
+
         var motion = new TableTransition(before, after,
                 events("[{\"type\":\"dora\"}]"), 0, wall);
         var start = motion.sample(0).stream()

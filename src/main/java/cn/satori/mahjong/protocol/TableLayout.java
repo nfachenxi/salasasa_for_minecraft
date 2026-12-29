@@ -304,7 +304,7 @@ public final class TableLayout {
     public static boolean publicGlassMapSource(int raw) {
         if (!WashizuTiles.isTransparent(raw)) return false;
         int base = WashizuTiles.baseFace(raw);
-        if (base == 0 || base == 37 || base < 0) return false;
+        if (base <= 0) return false;
         int face = TableWall.face(base);
         return face >= 0 && face <= TileGlass.LAST_GLASS_FACE;
     }

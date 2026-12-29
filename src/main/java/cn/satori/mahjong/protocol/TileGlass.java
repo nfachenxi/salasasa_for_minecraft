@@ -60,6 +60,10 @@ public final class TileGlass {
         return localCamera.z < 0f;
     }
 
+    public static int shellSide(boolean viewedFromBack, boolean near) {
+        return near == viewedFromBack ? 5 : 4;
+    }
+
     public static int shellColor(int side) {
         return side == 4 ? FRONT_COLOR : side == 5 ? BACK_COLOR : EDGE_COLOR;
     }
@@ -85,6 +89,10 @@ public final class TileGlass {
      */
     public static List<Vertex> innerFaceQuads() {
         return INNER_QUADS;
+    }
+
+    public static List<Vertex> innerFaceQuads(boolean viewedFromBack) {
+        return viewedFromBack ? INNER_QUADS.subList(4, 8) : INNER_QUADS.subList(0, 4);
     }
 
     private static List<Vertex> buildInnerQuads() {

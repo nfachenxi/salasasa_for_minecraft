@@ -201,15 +201,31 @@ class TransparentTileRenderTest {
         //?}
         //? if >=1.21.9 {
         /*var buffers = new SubmitBufferSource();
-        // Deliberately visit front, inner, back out of order; fixed submit layers keep them ordered.
+        // Distinct textures on consecutive tiles must never be batched across their shells.
         buffers.getGlassFrontBuffer(shell).addVertex(0, 0, 0);
         buffers.getGlassInnerBuffer(inner).addVertex(0, 0, 0);
         buffers.getGlassBackBuffer(shell).addVertex(0, 0, 0);
+        buffers.beginGlassTile();
+        buffers.getGlassBackBuffer(shell).addVertex(1, 0, 0);
+        buffers.getGlassInnerBuffer(RenderCompat.tileGlassInner(ResourceLocation.parse("minecraft:other")))
+                .addVertex(1, 0, 0);
+        buffers.getGlassFrontBuffer(shell).addVertex(1, 0, 0);
         buffers.getBuffer(inner).addVertex(0, 0, 0);
         var collector = new SubmitNodeStorage();
         buffers.flush(collector);
-        assertEquals(List.of(0, 1, 2, 3), List.copyOf(collector.getSubmitsPerOrder().keySet()));
+        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6), List.copyOf(collector.getSubmitsPerOrder().keySet()));
         *///?}
+    }
+
+    @Test
+    void rearViewCompositesFarFrontShellCardAndNearBackShell() {
+        assertEquals(5, TileGlass.shellSide(false, false));
+        assertEquals(4, TileGlass.shellSide(false, true));
+        assertEquals(4, TileGlass.shellSide(true, false));
+        assertEquals(5, TileGlass.shellSide(true, true));
+        assertEquals(4, TileGlass.innerFaceQuads(true).size());
+        assertTrue(TileGlass.innerFaceQuads(true).stream().allMatch(v -> v.nz() == -1f));
+        assertTrue(TileGlass.innerFaceQuads(false).stream().allMatch(v -> v.nz() == 1f));
     }
 
     @Test
@@ -217,11 +233,11 @@ class TransparentTileRenderTest {
         List<Integer> raw = List.of(
                 15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG);
         var mapped = TableLayout.glassMapTiles(2, raw);
-        assertEquals(3, mapped.size());
+        assertEquals(4, mapped.size());
         assertEquals(
-                List.of("glassmap-2-0", "glassmap-2-5", "glassmap-2-6"),
+                List.of("glassmap-2-0", "glassmap-2-3", "glassmap-2-5", "glassmap-2-6"),
                 mapped.stream().map(Tile::key).toList());
-        assertEquals(List.of(4, 5, 34), mapped.stream().map(Tile::face).toList());
+        assertEquals(List.of(4, 24, 5, 34), mapped.stream().map(Tile::face).toList());
         for (var tile : mapped) {
             assertTrue(tile.transparent());
             assertTrue(TileGlass.isGlass(tile));
@@ -231,7 +247,7 @@ class TransparentTileRenderTest {
         assertFalse(TableLayout.publicGlassMapSource(0));
         assertFalse(TableLayout.publicGlassMapSource(37));
         assertFalse(TableLayout.publicGlassMapSource(0 | FLAG));
-        assertFalse(TableLayout.publicGlassMapSource(37 | FLAG));
+        assertTrue(TableLayout.publicGlassMapSource(37 | FLAG));
         assertFalse(TableLayout.publicGlassMapSource(15));
         assertTrue(TableLayout.publicGlassMapSource(15 | FLAG));
     }
