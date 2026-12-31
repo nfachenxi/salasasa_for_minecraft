@@ -187,7 +187,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.tiles = localWorld.renderTiles();
             boolean ownMatch = salasasa.board.active && table.getBlockPos().equals(salasasa.pos)
                     && localWorld.game().equals(salasasa.board.id);
-            boolean desk = PlayPreferences.glassDisplay().showsDesk(localWorld.deskProjection())
+            boolean desk = PlayPreferences.deskProjection().showsDesk(localWorld.deskProjection())
                     && (!ownMatch || salasasa.board.showsGlassDesk());
             if (!desk || ownMatch)
                 state.tiles = visibleGlassMappings(state.tiles, desk, ownMatch ? salasasa.board.viewer : -1);
@@ -206,7 +206,11 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
 
     private static List<TableScene.Tile> visibleGlassMappings(List<TableScene.Tile> tiles, boolean desk, int viewer) {
         return tiles.stream().filter(tile -> !tile.key().startsWith("glassmap-")
-                || (desk && tile.seat() != viewer)).toList();
+                || (desk && tile.seat() != viewer)).map(tile -> {
+                    if (viewer < 0 || !tile.key().startsWith("glassmap-")) return tile;
+                    return tile.pose(tile.x(), tile.y(), tile.z(),
+                            TableLayout.glassMapYaw(tile.seat(), viewer), tile.pitch(), tile.face());
+                }).toList();
     }
 
     private static void drawCaption(PoseStack pose, RenderBuffers buffers, Quaternionf rotation, Font font,

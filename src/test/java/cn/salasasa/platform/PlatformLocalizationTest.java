@@ -62,7 +62,7 @@ class PlatformLocalizationTest {
         assertEquals(tables.get(0).keySet(), tables.get(1).keySet());
         assertEquals(tables.get(0).keySet(), tables.get(2).keySet());
         for (String key : List.of("salasasa.settings.animation_speed", "salasasa.settings.voice_gap_ms",
-                "salasasa.settings.glass_display")) {
+                "salasasa.settings.desk_projection")) {
             for (var table : tables) {
                 assertTrue(table.has(key), key);
                 assertFalse(table.get(key).getAsString().isBlank(), key);
@@ -73,9 +73,11 @@ class PlatformLocalizationTest {
             for (var table : tables)
                 assertEquals(2, table.get(key).getAsString().split("%s", -1).length, key);
         }
-        for (var table : tables)
-            for (var mode : List.of("both", "hud", "desk", "off"))
-                assertFalse(table.get("salasasa.pref.glass_display." + mode).getAsString().isBlank());
+        for (var table : tables) {
+            for (var mode : List.of("on", "off"))
+                assertFalse(table.get("salasasa.pref.desk_projection." + mode).getAsString().isBlank());
+            assertTrue(table.keySet().stream().noneMatch(key -> key.contains("glass_display")));
+        }
         for (String key : tables.get(0).keySet()) {
             if (!key.startsWith("salasasa.")) continue;
             long placeholders = tables.get(0).get(key).getAsString().split("%s", -1).length;

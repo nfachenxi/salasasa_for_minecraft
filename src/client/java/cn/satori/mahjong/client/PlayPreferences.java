@@ -11,35 +11,27 @@ import java.util.Set;
 
 /** Client-side gameplay preferences aligned with Open Mahjong Unity ConfigManager. */
 final class PlayPreferences {
-    enum GlassDisplay {
-        BOTH(true, true), HUD(true, false), DESK(false, true), OFF(false, false);
-
-        final boolean hud;
-        private final boolean desk;
-
-        GlassDisplay(boolean hud, boolean desk) {
-            this.hud = hud;
-            this.desk = desk;
-        }
+    enum DeskProjection {
+        ON, OFF;
 
         boolean showsDesk(boolean roomAllowsProjection) {
-            return desk && roomAllowsProjection;
+            return this == ON && roomAllowsProjection;
         }
 
         String label() {
             return net.minecraft.client.resources.language.I18n.get(
-                    "salasasa.pref.glass_display." + name().toLowerCase(java.util.Locale.ROOT));
+                    this == ON ? "salasasa.pref.desk_projection.on" : "salasasa.pref.desk_projection.off");
         }
 
-        GlassDisplay next() {
-            return values()[(ordinal() + 1) % values().length];
+        DeskProjection next() {
+            return this == ON ? OFF : ON;
         }
 
-        static GlassDisplay read(JsonElement value) {
-            if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
-                for (var mode : values()) if (mode.name().equalsIgnoreCase(value.getAsString())) return mode;
-            }
-            return BOTH;
+        static DeskProjection read(JsonElement value) {
+            if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) return ON;
+            String mode = value.getAsString();
+            // Preserve the desktop setting for old installs, including HUD-only.
+            return "OFF".equalsIgnoreCase(mode) || "HUD".equalsIgnoreCase(mode) ? OFF : ON;
         }
     }
 
@@ -128,7 +120,7 @@ final class PlayPreferences {
     private static final Path FILE =
             SatoriMahjong.configPath().resolve("salasasa-play-prefs.json");
     private static ClaimStyle claimStyle = ClaimStyle.MAJSOUL;
-    private static GlassDisplay glassDisplay = GlassDisplay.BOTH;
+    private static DeskProjection deskProjection = DeskProjection.ON;
     private static AuraStyle auraStyle = AuraStyle.CHAMPAGNE_GOLD;
     private static MouseShortcut moqieShortcut = MouseShortcut.DOUBLE_CLICK;
     private static MouseShortcut passShortcut = MouseShortcut.RIGHT_CLICK;
@@ -153,7 +145,8 @@ final class PlayPreferences {
         if (Files.exists(FILE)) {
             try {
                 JsonObject o = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
-                glassDisplay = GlassDisplay.read(o.get("washizu_glass_display"));
+                deskProjection = DeskProjection.read(o.get(o.has("washizu_desk_projection")
+                        ? "washizu_desk_projection" : "washizu_glass_display"));
                 if (o.has("claim_style")) {
                     String s = o.get("claim_style").getAsString();
                     claimStyle = "TENHOU".equalsIgnoreCase(s) ? ClaimStyle.TENHOU : ClaimStyle.MAJSOUL;
@@ -192,7 +185,7 @@ final class PlayPreferences {
             Files.createDirectories(FILE.getParent());
             JsonObject o = new JsonObject();
             o.addProperty("claim_style", claimStyle.name());
-            o.addProperty("washizu_glass_display", glassDisplay.name());
+            o.addProperty("washizu_desk_projection", deskProjection.name());
             o.addProperty("aura_style", auraStyle.name());
             o.addProperty("moqie_shortcut", moqieShortcut.name());
             o.addProperty("pass_shortcut", passShortcut.name());
@@ -208,13 +201,13 @@ final class PlayPreferences {
         } catch (Exception ignored) {}
     }
 
-    static GlassDisplay glassDisplay() {
+    static DeskProjection deskProjection() {
         ensureLoaded();
-        return glassDisplay;
+        return deskProjection;
     }
 
-    static void cycleGlassDisplay() {
-        glassDisplay = glassDisplay().next();
+    static void toggleDeskProjection() {
+        deskProjection = deskProjection().next();
         save();
     }
 

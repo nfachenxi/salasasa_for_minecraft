@@ -14,7 +14,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.level.ClipContext;
-import java.util.List;
 
 /** Projects the seated layout around the center panel and nearby calls at each seat. */
 final class TableCallHud {
@@ -23,7 +22,7 @@ final class TableCallHud {
     private TableCallHud() {}
 
     static void renderBoard(GuiGraphics graphics, Font font, int width, int height, PlayBoard board,
-                            BlockPos table, List<WashizuBloodHud.Bounds> occupied) {
+                            BlockPos table) {
         long now = board.scene().now();
         var calls = board.visibleCalls(now);
         if (table == null || calls.isEmpty()) return;
@@ -39,16 +38,14 @@ final class TableCallHud {
             var anchor = projectSeat(table, seat, rotation, width, height);
             if (anchor == null) continue;
 
-            WashizuBloodHud.Bounds bounds;
             if (relative == 1 || relative == 3) {
                 var aligned = new HandTilePicker.Point(anchor.x(), center.y());
-                bounds = draw(graphics, font, width, height, aligned, call, now, true, relative == 1 ? 1 : -1, 0);
+                draw(graphics, font, width, height, aligned, call, now, true, relative == 1 ? 1 : -1, 0);
             } else {
                 double inset = height * (relative == 0 ? .075 : .039);
                 var aligned = new HandTilePicker.Point(center.x(), anchor.y() + inset);
-                bounds = draw(graphics, font, width, height, aligned, call, now, true, 0, relative == 0 ? 1 : -1);
+                draw(graphics, font, width, height, aligned, call, now, true, 0, relative == 0 ? 1 : -1);
             }
-            if (occupied != null && bounds != null) occupied.add(bounds);
         }
     }
 
@@ -86,11 +83,11 @@ final class TableCallHud {
         return new HandTilePicker.Point((ndc.x + 1) * width / 2, (1 - ndc.y) * height / 2);
     }
 
-    private static WashizuBloodHud.Bounds draw(GuiGraphics g, Font font, int width, int height, HandTilePicker.Point anchor,
+    private static void draw(GuiGraphics g, Font font, int width, int height, HandTilePicker.Point anchor,
                              TableAnnouncements.Call call, long now, boolean seated, int slideX, int slideY) {
         var style = TableCallStyle.forAction(call.action());
         float alpha = call.opacity(now);
-        if (style == null || alpha < .03f) return null;
+        if (style == null || alpha < .03f) return;
         String label = tr(style.label());
         float slide = style.slides() ? 10 * call.slide(now) : 0;
         float scale = seated ? 2f : 1.5f;
@@ -107,7 +104,6 @@ final class TableCallHud {
         GuiCompat.scale(g, scale, scale);
         g.drawString(font, label, 0, 0, argb(alpha, 0xFFFFFF), true);
         GuiCompat.popPose(g);
-        return bounds;
     }
 
     static WashizuBloodHud.Bounds panel(int width, int height, HandTilePicker.Point anchor, boolean seated,

@@ -213,110 +213,113 @@ class TransparentTileRenderTest {
     }
 
     @Test
-    void deskProjectionMapsOnlyPublicTransparentHandAndDrawTiles() {
-        List<Integer> raw = List.of(
-                15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG);
-        var mapped = TableLayout.glassMapTiles(2, 0, raw);
-        assertTrue(TableLayout.glassMapTiles(0, 0, raw).isEmpty());
-        assertEquals(4, mapped.size());
-        assertEquals(
-                List.of("glassmap-2-0", "glassmap-2-3", "glassmap-2-5", "glassmap-2-6"),
-                mapped.stream().map(Tile::key).toList());
-        assertEquals(List.of(4, 24, 5, 34), mapped.stream().map(Tile::face).toList());
+    void projectionKeepsEverySlotAndUsesTheActualTileBackForOpaqueCodes() {
+        List<Integer> raw = List.of(15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG, 999 | FLAG);
+        var mapped = java.util.stream.IntStream.range(0, raw.size())
+                .mapToObj(i -> TableLayout.glassMapTile(2, 0, raw.get(i), i, false)).toList();
+        assertEquals(List.of(4, -1, -1, 24, -1, 5, 34, -1), mapped.stream().map(Tile::face).toList());
+        var mesh = RoundedTileMesh.faces();
         for (var tile : mapped) {
-            assertTrue(tile.transparent());
-            assertTrue(TileGlass.isGlass(tile));
-            assertEquals(-90f, tile.pitch());
-            assertEquals(TileGeometry.GLASSMAP_SCALE, tile.scale(), .0001f);
+            boolean glass = tile.face() >= 0;
+            assertEquals(glass, tile.transparent());
+            assertEquals(glass, TileGlass.isGlass(tile));
+            assertTrue(TileGeometry.isTileBody(tile));
+            var transform = TileGeometry.localTransform(tile);
+            var printed = mesh.get(4).stream().filter(v -> v.nz() > .9999f).findFirst().orElseThrow();
+            var back = mesh.get(5).stream().filter(v -> v.nz() < -.9999f).findFirst().orElseThrow();
+            assertEquals(glass ? tile.scale() : -tile.scale(),
+                    transform.transformDirection(printed.nx(), printed.ny(), printed.nz(), new Vector3f()).y, .0001f);
+            assertEquals(glass ? -tile.scale() : tile.scale(),
+                    transform.transformDirection(back.nx(), back.ny(), back.nz(), new Vector3f()).y, .0001f);
         }
-        assertFalse(TableLayout.publicGlassMapSource(0));
-        assertFalse(TableLayout.publicGlassMapSource(37));
-        assertFalse(TableLayout.publicGlassMapSource(0 | FLAG));
-        assertTrue(TableLayout.publicGlassMapSource(37 | FLAG));
-        assertFalse(TableLayout.publicGlassMapSource(15));
-        assertTrue(TableLayout.publicGlassMapSource(15 | FLAG));
     }
 
     @Test
-    void fourteenProjectedTilesClearTheRiversMeldLanesAndDoraForEveryViewer() {
-        var hand = java.util.Collections.nCopies(14, 37 | FLAG);
-        float riverEdge = TileGeometry.CENTER_HALF + .11f + 4 * .13f
-                + TileGeometry.HEIGHT * TileGeometry.RIVER_SCALE / 2;
-        for (int viewer = 0; viewer < 4; viewer++) {
-            var toViewer = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-viewer * 90f));
-            for (int relative : List.of(1, 2, 3)) {
-                var tiles = TableLayout.glassMapTiles((viewer + relative) % 4, viewer, hand);
-                assertEquals(14, tiles.size());
-                float previous = Float.NEGATIVE_INFINITY;
-                for (var tile : tiles) {
-                    var pos = toViewer.transformPosition(new Vector3f(tile.x(), tile.y(), tile.z()));
-                    boolean side = relative != 2;
-                    float lateral = side ? pos.z : pos.x;
-                    float radius = side ? Math.abs(pos.x) : -pos.z;
-                    float halfWidth = TileGeometry.WIDTH * tile.scale() / 2;
-                    float halfHeight = TileGeometry.HEIGHT * tile.scale() / 2;
-                    float depth = side ? halfWidth : halfHeight;
-                    float span = side ? halfHeight : halfWidth;
-                    assertTrue(radius - depth > riverEdge);
-                    assertTrue(radius + depth < 1.19f);
-                    assertTrue(lateral - span > previous);
-                    assertTrue(Math.abs(lateral) + span < 1.19f);
-                    assertEquals(viewer * 90f, tile.yaw());
-                    assertEquals(24, tile.face());
-                    previous = lateral + span;
-                    // Dora stays in the home lane, and a side strip clears its width even there.
-                    assertTrue(side ? Math.abs(pos.x) - halfWidth > .20f : pos.z + halfHeight < 0);
-                }
-            }
-        }
-        assertEquals(14, TableLayout.glassMapTiles(0, -1, hand).size(), "public observers include all seats");
-        assertTrue(TableLayout.glassMapTiles(1, 0, List.of(0, 37)).isEmpty());
-    }
-
-    @Test
-    void fourRealMeldsIncludingTwoOpenKansAndAnAddedKanClearAllProjectionLanes() {
-        var firstOpenKan = List.of(1, 11, 0, 11, 0, 11, 0, 11);
-        var secondOpenKan = List.of(0, 22, 1, 22, 0, 22, 0, 22);
-        var addedKan = List.of(0, 33, 3, 33, 1, 33, 0, 33);
-        var lastKan = List.of(2, 41, 2, 41, 2, 41, 2, 41);
-        var combination = List.of(firstOpenKan, secondOpenKan, addedKan, lastKan);
-        float smallestGap = Float.POSITIVE_INFINITY;
+    void projectionsMatchStandingSlotsAndReadingDirectionAcrossSeatsAndDraws() {
         for (int viewer = -1; viewer < 4; viewer++) {
-            for (int mapSeat = 0; mapSeat < 4; mapSeat++) {
-                if (mapSeat == viewer) continue;
-                var mapped = TableLayout.glassMapTiles(mapSeat, viewer, java.util.Collections.nCopies(14, 37 | FLAG));
-                assertEquals(14, mapped.size(), "viewer " + viewer + ", seat " + mapSeat);
-                for (int meldSeat = 0; meldSeat < 4; meldSeat++) {
-                    var melds = new ArrayList<Tile>();
-                    SalasasaTableLayout.melds(melds, meldSeat, combination, TableWall::face);
-                    assertEquals(16, melds.size());
-                    assertTrue(melds.stream().anyMatch(tile -> tile.key().endsWith("-added")));
-                    for (var map : mapped) {
-                        var a = tileFootprint(map);
-                        for (var tile : melds) {
-                            var b = tileFootprint(tile);
-                            float gap = Math.max(Math.max(a[0] - b[1], b[0] - a[1]),
-                                    Math.max(a[2] - b[3], b[2] - a[3]));
-                            assertTrue(gap > .001f, () -> map.key() + " and " + tile.key() + " clearance " + gap);
-                            smallestGap = Math.min(smallestGap, gap);
+            for (int seat = 0; seat < 4; seat++) {
+                if (seat == viewer) continue;
+                var toSeat = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-seat * 90f));
+                boolean opposite = viewer >= 0 && Math.floorMod(seat - viewer, 4) == 2;
+                var reading = new org.joml.Matrix4f()
+                        .rotateY((float) Math.toRadians(-(opposite ? viewer : seat) * 90f));
+                for (int count : List.of(13, 14)) {
+                    float prevEnd = Float.NEGATIVE_INFINITY;
+                    for (int slot = 0; slot < count; slot++) {
+                        boolean drawn = slot == 13;
+                        int raw = count == 14 ? 37 | FLAG : 0;
+                        var projected = TableLayout.glassMapTile(seat, viewer, raw, slot, drawn);
+                        var hand = TableLayout.handTile("hand", seat, 37, slot, 1, drawn, false);
+                        var p = toSeat.transformPosition(projected.x(), projected.y(), projected.z(), new Vector3f());
+                        var h = toSeat.transformPosition(hand.x(), hand.y(), hand.z(), new Vector3f());
+                        float halfWidth = TileGeometry.WIDTH * projected.scale() / 2;
+                        float halfHeight = TileGeometry.HEIGHT * projected.scale() / 2;
+                        assertEquals(h.x, p.x, .0001f);
+                        assertTrue(p.x - halfWidth > prevEnd);
+                        assertEquals(.007f, h.z - TileGeometry.THICKNESS / 2 - (p.z + halfHeight), .0001f);
+                        assertTrue(p.z - halfHeight > .975f, "even the fifth legacy river row clears the strip");
+                        assertEquals((opposite ? viewer : seat) * 90f, projected.yaw());
+                        assertEquals(count == 14 ? 24 : -1, projected.face());
+                        if (count == 14) {
+                            var transform = TileGeometry.localTransform(projected);
+                            var right = reading.transformDirection(transform.transformDirection(new Vector3f(1, 0, 0)));
+                            var top = reading.transformDirection(transform.transformDirection(new Vector3f(0, 1, 0)));
+                            assertEquals(projected.scale(), right.x, .0001f, "printed face is not mirrored");
+                            assertEquals(-projected.scale(), top.z, .0001f, "printed face is upright");
                         }
+                        if (drawn) assertEquals(TileGeometry.HAND_PITCH + TileGeometry.WIDTH * .4f,
+                                p.x - halfWidth - prevEnd + TileGeometry.WIDTH * projected.scale(), .0001f);
+                        prevEnd = p.x + halfWidth;
                     }
                 }
             }
         }
-        assertTrue(smallestGap < .01f, "fixture must exercise the narrow added-kan clearance");
+    }
 
-        // The public observer's home-lane strip splits around the five-slot dora rack.
-        var homeLane = TableLayout.glassMapTiles(0, -1, java.util.Collections.nCopies(14, 37 | FLAG));
-        var rack = new ArrayList<Tile>();
-        for (int i = 0; i < 5; i++) rack.add(TableLayout.doraRackTile("rack-" + i, 34, true, i, 5, -1));
-        for (var map : homeLane) {
-            var a = tileFootprint(map);
-            for (var tile : rack) {
-                var b = tileFootprint(tile);
+    @Test
+    void fourRealMeldsAndRiversClearAllPublicProjectionSlotsAndTheDoraRack() {
+        var openKan = List.of(1, 11, 0, 11, 0, 11, 0, 11);
+        var secondOpenKan = List.of(0, 22, 1, 22, 0, 22, 0, 22);
+        var addedKan = List.of(0, 33, 3, 33, 1, 33, 0, 33);
+        var closedKan = List.of(2, 41, 2, 41, 2, 41, 2, 41);
+        var combination = List.of(addedKan, openKan, secondOpenKan, closedKan);
+        var shortHands = new ArrayList<Tile>();
+        var longHands = new ArrayList<Tile>();
+        var melds = new ArrayList<Tile>();
+        var rivers = new ArrayList<Tile>();
+        for (int seat = 0; seat < 4; seat++) {
+            for (int slot = 0; slot < 14; slot++)
+                longHands.add(TableLayout.glassMapTile(seat, -1, 37 | FLAG, slot, slot == 13));
+            shortHands.add(TableLayout.glassMapTile(seat, -1, 0, 0, false));
+            shortHands.add(TableLayout.glassMapTile(seat, -1, 37 | FLAG, 1, true));
+            SalasasaTableLayout.melds(melds, seat, combination, TableWall::face, false, false, true);
+            for (int i = 0; i < 30; i++)
+                rivers.add(TableLayout.tile("river-" + seat + "-" + i, seat, 4,
+                        (i % 6 - 2.5f) * TileGeometry.PITCH * TileGeometry.RIVER_SCALE,
+                        TileGeometry.CENTER_HALF + .11f + (i / 6) * .13f, false, i == 0));
+        }
+        assertEquals(64, melds.size());
+        assertEquals(4, melds.stream().filter(t -> t.key().endsWith("-added")).count());
+        assertFootprintsClear(shortHands, melds);
+        assertFootprintsClear(longHands, rivers);
+        assertFootprintsClear(shortHands, rivers);
+        for (int count = 1; count <= 5; count++) {
+            var rack = new ArrayList<Tile>();
+            for (int i = 0; i < count; i++) rack.add(TableLayout.doraRackTile("rack-" + i, 34, true, i, count, -1));
+            assertFootprintsClear(longHands, rack);
+            assertFootprintsClear(rack, rivers);
+            assertFootprintsClear(rack, melds);
+        }
+    }
+
+    private static void assertFootprintsClear(List<Tile> left, List<Tile> right) {
+        for (var tile : left) {
+            var a = tileFootprint(tile);
+            for (var other : right) {
+                var b = tileFootprint(other);
                 float gap = Math.max(Math.max(a[0] - b[1], b[0] - a[1]),
                         Math.max(a[2] - b[3], b[2] - a[3]));
-                assertTrue(gap > .001f, () -> map.key() + " and " + tile.key() + " clearance " + gap);
+                assertTrue(gap > .001f, () -> tile.key() + " and " + other.key() + " clearance " + gap);
             }
         }
     }

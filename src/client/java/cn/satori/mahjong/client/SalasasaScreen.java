@@ -363,9 +363,9 @@ final class SalasasaScreen extends CompatScreen {
                                         PlayPreferences.cycleAnimationSpeed();
                                         rebuildWidgets();
                                     });
-                            settingsButton(panel, tr("salasasa.settings.glass_display", PlayPreferences.glassDisplay().label()),
+                            settingsButton(panel, tr("salasasa.settings.desk_projection", PlayPreferences.deskProjection().label()),
                                     px + 8, bodyY + 4 * panel.step(), rowW, () -> {
-                                        PlayPreferences.cycleGlassDisplay();
+                                        PlayPreferences.toggleDeskProjection();
                                         rebuildWidgets();
                                     });
                         } else {
@@ -1018,32 +1018,6 @@ final class SalasasaScreen extends CompatScreen {
         };
     }
 
-    private void renderGlassHud(GuiGraphics g, List<WashizuBloodHud.Bounds> occupied) {
-        c.board.addGlassHudObstacles(occupied, font, width, height, rightOverlayWidth());
-        for (var child : children()) {
-            if (child instanceof AbstractWidget widget && widget.visible)
-                occupied.add(new WashizuBloodHud.Bounds(widget.getX() - 1, widget.getY() - 1,
-                        widget.getWidth() + 2, widget.getHeight() + 2));
-        }
-        var card = rightOverlay();
-        if (card != null) occupied.add(panelBorder(card));
-        if (seatMenuBounds != null && c.board.seatMenuOpen() >= 0)
-            occupied.add(new WashizuBloodHud.Bounds(seatMenuBounds.x() - 1, seatMenuBounds.y() - 1,
-                    seatMenuBounds.width() + 2, seatMenuBounds.height() + 2));
-        for (int relative : new int[]{2, 3, 1}) {
-            int seat = (c.board.viewer + relative) % 4;
-            var faces = c.board.publicGlassHudFaces(seat);
-            if (faces.isEmpty()) continue;
-            var slot = c.board.scoreSlot(seat, width, height);
-            String name = tr("salasasa.ui.eswn").charAt(seat) + " " + c.board.seatName(seat);
-            var strip = WashizuGlassHud.place(relative, faces.size(), font.width(name), font.lineHeight,
-                    width, height, slot, occupied);
-            if (strip == null) continue;
-            WashizuGlassHud.draw(g, font, strip, name, faces);
-            occupied.add(strip.bounds());
-        }
-    }
-
     static WashizuBloodHud.Bounds placeSeatMenu(SeatCompass.Slot slot, int width, int height, int rows,
                                                WashizuBloodHud.Bounds meter) {
         int menuWidth = 96, menuHeight = 20 + rows * 21;
@@ -1174,7 +1148,6 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float t) {
-        List<WashizuBloodHud.Bounds> glassObstacles = null;
         if (c.page == GAME) {
             if (leaveConfirmOpen) {
                 c.board.render(g, font, width, height, -1, -1);
@@ -1182,8 +1155,7 @@ final class SalasasaScreen extends CompatScreen {
                 return;
             }
             c.board.hover(mx, my, width, height);
-            if (c.board.showsGlassHud()) glassObstacles = new ArrayList<>();
-            c.board.render(g, font, width, height, mx, my, rightOverlayWidth(), glassObstacles);
+            c.board.render(g, font, width, height, mx, my, rightOverlayWidth());
             if (c.board.hasBlockingResultOverlay()) {
                 c.board.renderTopOverlay(g, font, width, height);
                 super.render(g, mx, my, t);
@@ -1279,8 +1251,7 @@ final class SalasasaScreen extends CompatScreen {
         super.render(g, mx, my, t);
         choices.render(g, mx, my, t);
         if (c.page == GAME && !stickerPicker.open())
-            c.board.renderHints(g, font, width, height, mx, my, glassObstacles);
-        if (glassObstacles != null && c.board.showsGlassHud()) renderGlassHud(g, glassObstacles);
+            c.board.renderHints(g, font, width, height, mx, my);
         if (!c.message.isBlank())
             g.drawString(
                     font,

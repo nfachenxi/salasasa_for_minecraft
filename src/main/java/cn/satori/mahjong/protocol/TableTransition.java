@@ -134,6 +134,11 @@ final class TableTransition {
         Set<String> used = allocation.used;
         float end = Math.max(.15f, time);
         for (Tile next : after) {
+            if (next.key().startsWith("glassmap-")) {
+                // The projection is a floor display. A slot changes content without flipping or flying.
+                paths.add(new Path(next, next, 0, end, 0, false, false, false));
+                continue;
+            }
             Tile origin = allocation.origins.getOrDefault(next.key(), old.get(next.key()));
             Cue cue =
                     forTile(
@@ -204,7 +209,8 @@ final class TableTransition {
                             liftInsert));
         }
         for (Tile tile : before)
-            if (!used.contains(tile.key()) && !oldKey(after, tile.key())) removed.add(tile);
+            if (!tile.key().startsWith("glassmap-") && !used.contains(tile.key()) && !oldKey(after, tile.key()))
+                removed.add(tile);
         duration = end;
     }
 

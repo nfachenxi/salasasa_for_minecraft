@@ -500,7 +500,8 @@ final class LocalMatch {
         if (wall != null) wall.addSnapshot(snapshot, phase == null, riichi ? openingRemainingMillis() : 0L);
         addWashizuFlags(snapshot);
         if (washizu) snapshot.addProperty(cn.satori.mahjong.protocol.TableLayout.GLASS_PROJECTION_STATE,
-                phase == Phase.FINISHED ? "finished" : frozen() ? "frozen" : "playing");
+                phase == Phase.FINISHED ? "finished" : frozen() ? "frozen"
+                        : phase == Phase.READY ? "settling" : "playing");
         addWashizuCounts(snapshot);
         addRegionalInfo(snapshot, null);
         return snapshot;

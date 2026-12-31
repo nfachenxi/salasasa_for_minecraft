@@ -60,12 +60,17 @@ public final class SalasasaTableLayout {
 
     public static void melds(List<TableScene.Tile> output, int seat, List<List<Integer>> melds,
             IntUnaryOperator face, boolean ownPrivateView, boolean uprightMelds) {
+        melds(output, seat, melds, face, ownPrivateView, uprightMelds, false);
+    }
+
+    public static void melds(List<TableScene.Tile> output, int seat, List<List<Integer>> melds,
+            IntUnaryOperator face, boolean ownPrivateView, boolean uprightMelds, boolean stackAddedKan) {
         float edge = FELT_EDGE;
         for (int group = 0; group < melds.size(); group++) {
             List<Integer> mask = melds.get(group);
             String key = "meld-" + seat + "-" + group + "-";
+            TableScene.Tile claimed = null;
             float claimedAlong = 0;
-            boolean claimed = false;
             int added = -1;
             boolean addedTransparent = false;
             int slot = 0;
@@ -95,14 +100,18 @@ public final class SalasasaTableLayout {
                 }
                 edge -= width + TileGeometry.GAP;
                 if (side) {
-                    claimed = true;
+                    claimed = tile;
                     claimedAlong = along;
                 }
             }
-            if (claimed && added >= 0) {
-                output.add(TableLayout.tile(key + "added", seat, added, claimedAlong,
-                    FELT_EDGE - TileGeometry.WIDTH * 1.5f, false, true)
-                        .withTransparent(addedTransparent));
+            if (claimed != null && added >= 0) {
+                // Keep the neighboring hand's first projection slot clear in Washizu.
+                var extra = TableLayout.tile(key + "added", seat, added, claimedAlong,
+                        FELT_EDGE - TileGeometry.WIDTH * (stackAddedKan ? .5f : 1.5f), false, true);
+                if (stackAddedKan)
+                    extra = extra.pose(extra.x(), claimed.y() + TileGeometry.THICKNESS + TileGeometry.GAP,
+                            extra.z(), extra.yaw(), extra.pitch(), added);
+                output.add(extra.withTransparent(addedTransparent));
             }
             edge -= GROUP_GAP;
         }

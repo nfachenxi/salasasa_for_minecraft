@@ -30,8 +30,9 @@ final class TableCenterRenderer {
         float u = TableCenter.UNIT;
         if (holeWall) {
             float cut = (TableLayout.HOLE_HALF + TableLayout.HOLE_RIM) / u;
-            ring(-218, cut, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
-            ring(-211, cut, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
+            float edge = TableCenter.HOLE_PANEL_HALF / u;
+            ring(edge, cut, OUTER_BORDER_Y, 0xFF4C5553, pose, buffers);
+            ring(edge - 3, cut, TableCenter.SCORE_SURFACE_Y, 0xFF222C2C, pose, buffers);
         } else {
             rect(-218, -218, 218, 218, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
             rect(-211, -211, 211, 211, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
@@ -54,6 +55,16 @@ final class TableCenterRenderer {
             pose.pushPose();
             int displayed = center.displaySeat(seat);
             pose.mulPose(Axis.YP.rotationDegrees(displayed * 90));
+            if (holeWall) {
+                rect(-153, 119, -117, 154, MARKING_Y,
+                        info.dealer() ? 0xFFC8601E : 0xFF354747, pose, buffers);
+                text(wind(info.wind()), -135, 137, 27, 0xFFF3EEE2, pose, buffers);
+                rect(-47, 162, 47, 165, MARKING_Y,
+                        info.active() ? activeBarColor : 0xFF43534F, pose, buffers);
+                score(info.score(), 136, 31, 21, 0xFFEEF2F7, pose, buffers);
+                pose.popPose();
+                continue;
+            }
             rect(
                     -212,
                     146,
@@ -73,7 +84,7 @@ final class TableCenterRenderer {
                     info.active() ? activeBarColor : 0xFF344357,
                     pose,
                     buffers);
-            score(info.score(), TableCenter.SCORE_RADIUS / u, 0xFFEEF2F7, pose, buffers);
+            score(info.score(), TableCenter.SCORE_RADIUS / u, 46, 30, 0xFFEEF2F7, pose, buffers);
             if (center.ruleMode().equals("sichuan"))
                 text(
                         info.won()
@@ -91,7 +102,6 @@ final class TableCenterRenderer {
                         buffers);
             pose.popPose();
         }
-        if (holeWall) return;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(center.displaySeat(center.viewer()) * 90));
         boolean guobiao = center.ruleMode().equals("guobiao");
@@ -102,6 +112,15 @@ final class TableCenterRenderer {
                     wind(Math.floorMod(center.round() - 1, 4)));
             default -> tr("salasasa.center.riichi_hand", wind(center.roundWind()), center.round());
         };
+        if (holeWall) {
+            holeCaption(hand, -52, -112, 0xFFF0D489, pose, buffers);
+            holeCaption(tr("salasasa.center.left", center.remaining()), 52, -112, 0xFFCFE0F2, pose, buffers);
+            if (center.ruleMode().equals("riichi"))
+                holeCaption(tr("salasasa.center.counters", center.honba(), center.kyotaku()),
+                        0, 112, 0xFFDBE1DD, pose, buffers);
+            pose.popPose();
+            return;
+        }
         text(
                 hand,
                 0,
@@ -134,15 +153,22 @@ final class TableCenterRenderer {
     }
 
     private void score(
-            int value, float radius, int color, PoseStack pose, RenderBuffers buffers) {
+            int value, float radius, float mainSize, float smallSize, int color, PoseStack pose, RenderBuffers buffers) {
         String all = Integer.toString(value);
         boolean split = Math.abs((long) value) >= 100;
         String high = split ? all.substring(0, all.length() - 2) : all;
         String low = split ? all.substring(all.length() - 2) : "";
-        float large = TableCenterGlyphs.width(high, 46), small = TableCenterGlyphs.width(low, 30);
+        float large = TableCenterGlyphs.width(high, mainSize), small = TableCenterGlyphs.width(low, smallSize);
         float width = large + small;
-        text(high, -width / 2 + large / 2, radius, 46, color, pose, buffers);
-        if (split) text(low, width / 2 - small / 2, radius + 7, 30, color, pose, buffers);
+        text(high, -width / 2 + large / 2, radius, mainSize, color, pose, buffers);
+        if (split) text(low, width / 2 - small / 2, radius + (mainSize - smallSize) * .4375f,
+                smallSize, color, pose, buffers);
+    }
+
+    private void holeCaption(String value, float x, float z, int color, PoseStack pose, RenderBuffers buffers) {
+        float width = x == 0 ? 190 : 94;
+        float size = Math.min(21, width / TableCenterGlyphs.width(value, 1));
+        text(value, x, z, size, color, pose, buffers);
     }
 
     private void text(

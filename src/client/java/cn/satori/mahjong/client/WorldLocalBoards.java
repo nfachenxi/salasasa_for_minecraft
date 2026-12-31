@@ -232,6 +232,8 @@ final class WorldLocalBoards {
                 PlayBoard.bool(j, "washizu_layouts")
                         || PlayBoard.text(j, "sub_rule").equals("riichi/washizu");
         boolean deskProjection = TableLayout.publicGlassProjection(j);
+        int viewer = PlayBoard.number(j, "view_player_index", -1);
+        if (viewer < 0 || viewer >= 4) viewer = -1;
         boolean holeWall = washizu;
         int playersCount = PlayBoard.bool(j, "public_board") ? j.getAsJsonArray("players_info").size()
                 : PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
@@ -290,7 +292,8 @@ final class WorldLocalBoards {
                     || order.stream().anyMatch(index -> index < 0 || index >= hand.size())) {
                 var sorted = new ArrayList<Integer>(hand.size());
                 for (int i = 0; i < hand.size(); i++) sorted.add(i);
-                if (casual) sorted.subList(0, Math.max(0, hand.size() - (draw ? 1 : 0)))
+                if (casual && (!washizu || !hand.contains(0)))
+                    sorted.subList(0, Math.max(0, hand.size() - (draw ? 1 : 0)))
                         .sort(Comparator.comparingInt(i -> PlayBoard.normal(hand.get(i))));
                 order = sorted;
             }
@@ -298,10 +301,9 @@ final class WorldLocalBoards {
             if (ids.size() == hand.size() && new HashSet<>(ids).size() == ids.size())
                 for (int i = 0; i < ids.size(); i++) copyIds.put(handKey(seat, i), ids.get(i));
             int position = 0;
-            List<Integer> glassSources = deskProjection ? new ArrayList<>() : null;
+            boolean project = deskProjection && seat != viewer;
             for (int i : order) {
                 int code = hand.get(i);
-                if (glassSources != null) glassSources.add(code);
                 int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = question mark for competitive masking
                 boolean drawn = draw && i == hand.size() - 1 && position == hand.size() - 1;
                 if (drawn) drawnKeys.add(handKey(seat, i));
@@ -310,14 +312,14 @@ final class WorldLocalBoards {
                                 handKey(seat, i),
                                 seat,
                                 face,
-                                position++,
+                                position,
                                 1,
                                 drawn,
                                 PlayBoard.bool(p, "settlement_revealed"))
                         .withTransparent(WashizuTiles.isTransparent(code)));
+                if (project) list.add(TableLayout.glassMapTile(seat, viewer, code, position, drawn));
+                position++;
             }
-            // Public world snapshots have no private viewer. Seat zero defines the reading direction.
-            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, -1, glassSources));
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
             List<Boolean> sideways = new ArrayList<>();
             if (p.has("discard_riichi_flags")) {
@@ -345,7 +347,7 @@ final class WorldLocalBoards {
                     melds.add(mask);
                 }
             }
-            SalasasaTableLayout.melds(list, seat, melds, PlayBoard::face, casual, rule.equals("hongque"));
+            SalasasaTableLayout.melds(list, seat, melds, PlayBoard::face, casual, rule.equals("hongque"), holeWall);
             List<Integer> flowers = PlayBoard.ints(p, "huapai_list");
             for (int i = 0; i < flowers.size(); i++) {
                 list.add(SalasasaTableLayout.flower(seat, i, PlayBoard.face(flowers.get(i))));
@@ -354,7 +356,7 @@ final class WorldLocalBoards {
                 list.add(SalasasaTableLayout.sichuanWinTile(seat, flowers.size(),
                         PlayBoard.face(PlayBoard.number(p, "blood_hu_tile", 0)), PlayBoard.bool(p, "blood_hu_zimo")));
             if (stick && (rule.equals("riichi") || rule.equals("shanxi"))) {
-                list.add(TableLayout.riichiStick("world-stick-" + seat, seat));
+                list.add(TableLayout.riichiStick("world-stick-" + seat, seat, holeWall));
             }
             if (!displaySeats.isEmpty())
                 for (int i = firstTile; i < list.size(); i++)
@@ -396,14 +398,14 @@ final class WorldLocalBoards {
                             "wall-" + indicator.slot(),
                             WashizuTiles.baseFace(indicator.face()),
                             WashizuTiles.isTransparent(indicator.face()),
-                            rackIndex++, wall.indicators.size(), -1));
+                            rackIndex++, wall.indicators.size(), viewer));
             } else if (rule.equals("riichi")) {
                 for (int raw : dora) {
                     list.add(TableLayout.doraRackTile(
                             "wall-" + (4 + 2 * rackIndex),
                             PlayBoard.face(raw),
                             WashizuTiles.isTransparent(raw),
-                            rackIndex++, dora.size(), -1));
+                            rackIndex++, dora.size(), viewer));
                 }
             }
         } else {
@@ -493,7 +495,7 @@ final class WorldLocalBoards {
         Map<String, Motion> motions = new HashMap<>();
         for (Tile nt : nextTiles) {
             String k = nt.key();
-            if (k.startsWith("wall-")) continue;
+            if (k.startsWith("wall-") || k.startsWith("glassmap-")) continue;
             boolean hand = ObserverHand.isHand(nt);
             Tile pt = hand && previous.casual ? sources.get(k) : prevByKey.get(k);
             if (pt != null) {

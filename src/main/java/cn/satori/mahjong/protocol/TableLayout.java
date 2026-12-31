@@ -1,5 +1,6 @@
 package cn.satori.mahjong.protocol;
 
+import cn.salasasa.platform.LobbyRules;
 import cn.satori.mahjong.protocol.TableScene.Tile;
 
 import com.google.gson.*;
@@ -18,14 +19,15 @@ public final class TableLayout {
 
     /** Washizu center draw-hole geometry shared by the table model, layout and transitions. */
     public static final float HOLE_HALF = .11f;
-    public static final float HOLE_RIM = .022f;
-    public static final float HOLE_FLOOR_Y = .957f;
+    public static final float HOLE_RIM = .010f;
+    public static final float HOLE_FLOOR_Y = .908f;
+    public static final float HOLE_LIP_Y = 1.014f;
     public static final float HOLE_SURFACE_Y = 1.012f;
     public static final float HOLE_TILE_SCALE = .82f;
-    /** Fits the .88-scale projection between the fifth river row (~.9754) and an added kan (1.1145). */
-    public static final float GLASSMAP_AWAY = 1.045f;
-    /** Revealed dora indicators occupy the viewer's former wall lane. */
-    public static final float DORA_RACK_AWAY = 1.06f;
+    private static final float GLASSMAP_AWAY = HAND_AWAY - TileGeometry.THICKNESS / 2
+            - .007f - TileGeometry.HEIGHT * TileGeometry.GLASSMAP_SCALE / 2;
+    /** The dora rack sits on the felt between the compact score ring and the first river row. */
+    public static final float DORA_RACK_AWAY = .272f;
     public static final float DORA_RACK_SCALE = .62f;
 
     private TableLayout() {}
@@ -86,9 +88,8 @@ public final class TableLayout {
         JsonObject p = view.publicData();
         boolean washizu = washizu(p);
         boolean hole = washizu || (view.wall() != null && view.wall().hole);
-        boolean deskProjection =
-                publicGlassProjection(p)
-                        && !Set.of("waiting_players", "ready", "cancelled").contains(view.status());
+        int viewer = view.viewerSeat();
+        boolean deskProjection = publicGlassProjection(p) && "playing".equals(view.status());
         for (int seat = 0; seat < 4; seat++) {
             List<Integer> hand = new ArrayList<>(view.hand(seat));
             var winning = view.winningTile(seat);
@@ -126,7 +127,7 @@ public final class TableLayout {
                         Comparator.comparingInt(
                                 tile -> tile.face < 27 && tile.face / 9 == voidSuit ? 1 : 0));
             if (drawn) handDisplay.add(new HandFace("hand-" + seat + "-drawn", drawnFace, true));
-            List<Integer> deskSources = deskProjection && seat != view.viewerSeat() ? new ArrayList<>() : null;
+            boolean project = deskProjection && seat != viewer;
             for (int i = 0; i < handDisplay.size(); i++) {
                 HandFace tile = handDisplay.get(i);
                 int shownFace = WashizuTiles.baseFace(tile.face);
@@ -140,9 +141,8 @@ public final class TableLayout {
                                         tile.drawn,
                                         view.tableObserver() || view.revealed(seat))
                                 .withTransparent(WashizuTiles.isTransparent(tile.face)));
-                if (deskSources != null) deskSources.add(tile.face);
+                if (project) tiles.add(glassMapTile(seat, viewer, tile.face, i, tile.drawn));
             }
-            if (deskSources != null) tiles.addAll(glassMapTiles(seat, view.viewerSeat(), deskSources));
             if (winning.isPresent()) {
                 int winningFace = WashizuTiles.baseFace(winning.getAsInt());
                 tiles.add(
@@ -282,7 +282,7 @@ public final class TableLayout {
         if (p.has("riichi_accepted"))
             for (int seat = 0; seat < 4; seat++) {
                 if (p.getAsJsonArray("riichi_accepted").get(seat).getAsBoolean())
-                    tiles.add(riichiStick("stick-" + seat, seat));
+                    tiles.add(riichiStick("stick-" + seat, seat, hole));
             }
         return List.copyOf(tiles);
     }
@@ -299,7 +299,7 @@ public final class TableLayout {
     }
 
     public static boolean washizuDeskProjection(JsonObject p) {
-        var value = p.get("washizu_desk_projection");
+        var value = p.get(LobbyRules.WASHIZU_DESK_PROJECTION);
         return washizu(p) && (value == null || !value.isJsonPrimitive()
                 || !value.getAsJsonPrimitive().isBoolean() || value.getAsBoolean());
     }
@@ -313,69 +313,34 @@ public final class TableLayout {
                 && (state == null || state.isJsonPrimitive() && "playing".equals(state.getAsString()));
     }
 
-    /** True only for public transparent tiles that may appear in the decorative desk projection. */
-    public static boolean publicGlassMapSource(int raw) {
-        if (!WashizuTiles.isTransparent(raw)) return false;
-        int base = WashizuTiles.baseFace(raw);
-        if (base <= 0) return false;
-        int face = TableWall.face(base);
-        return face >= 0 && face <= TileGlass.LAST_GLASS_FACE;
-    }
-
-    /** Decorative top-down copies of only public transparent hand/draw tiles; opaque masks are skipped. */
-    public static List<Tile> glassMapTiles(int seat, int viewer, List<Integer> rawCodes) {
-        if (seat == viewer) return List.of();
-        List<Tile> result = new ArrayList<>();
-        int count = 0;
-        for (int raw : rawCodes) if (publicGlassMapSource(raw)) count++;
-        int index = 0;
-        for (int i = 0; i < rawCodes.size(); i++) {
-            int raw = rawCodes.get(i);
-            if (!publicGlassMapSource(raw)) continue;
-            int face = TableWall.face(WashizuTiles.baseFace(raw));
-            result.add(glassMapTile("glassmap-" + seat + "-" + i, seat, viewer, face, index++, count));
-        }
-        return List.copyOf(result);
-    }
-
-    private static Tile glassMapTile(String key, int seat, int viewer, int face, int index, int count) {
-        int heading = glassMapHeading(viewer);
-        int relative = Math.floorMod(seat - heading, 4);
-        boolean side = (relative & 1) != 0;
+    /** One copy per displayed hand slot. An opaque code can only become a face-down blank. */
+    public static Tile glassMapTile(int seat, int viewer, int raw, int slot, boolean drawn) {
+        int face = WashizuTiles.isTransparent(raw) ? TableWall.face(raw) : -1;
+        boolean transparent = face >= 0 && face <= TileGlass.LAST_GLASS_FACE;
+        if (!transparent) face = -1;
         float scale = TileGeometry.GLASSMAP_SCALE;
-        float step = (side ? TileGeometry.HEIGHT : TileGeometry.WIDTH) * scale + TileGeometry.GAP;
-        float offset = (index - (count - 1) * .5f) * step;
-        // A spectator retains all four hands. Split the near strip around the five-slot dora rack.
-        if (relative == 0) {
-            int left = count / 2;
-            float clearance = 2.5f * (TileGeometry.WIDTH * DORA_RACK_SCALE + TileGeometry.GAP) + .01f;
-            offset = index < left ? -clearance - (left - index - .5f) * step
-                    : clearance + (index - left + .5f) * step;
-        }
-        float x = side ? (relative == 1 ? GLASSMAP_AWAY : -GLASSMAP_AWAY) : offset;
-        float z = side ? offset : relative == 0 ? GLASSMAP_AWAY : -GLASSMAP_AWAY;
+        Tile tile = tile("glassmap-" + seat + "-" + slot, seat, face,
+                handAlong(slot, 1, drawn), GLASSMAP_AWAY, false, false);
         float y = 1.003f + TileGeometry.THICKNESS * scale / 2;
-        float yaw = heading * 90f;
-        double angle = Math.toRadians(yaw);
-        float worldX = (float) (x * Math.cos(angle) + z * Math.sin(angle));
-        float worldZ = (float) (z * Math.cos(angle) - x * Math.sin(angle));
-        return new Tile(key, seat, face, worldX, y, worldZ, yaw, false, false, -90, scale)
-                .withTransparent(true);
+        // The local +Z printed face points up at -90; the local -Z tile back points up at +90.
+        return tile.pose(tile.x(), y, tile.z(), glassMapYaw(seat, viewer), transparent ? -90 : 90, face)
+                .withTransparent(transparent);
+    }
+
+    public static float glassMapYaw(int seat, int viewer) {
+        return (viewer >= 0 && viewer < 4 && Math.floorMod(seat - viewer, 4) == 2 ? viewer : seat) * 90f;
     }
 
     /** Revealed dora indicator resting face-up on the table dora rack (hole wall mode). */
     public static Tile doraRackTile(String key, int face, boolean transparent, int index, int count, int viewer) {
         float step = TileGeometry.WIDTH * DORA_RACK_SCALE + TileGeometry.GAP;
         float along = (index - (count - 1) * .5f) * step;
-        Tile base = tile(key, glassMapHeading(viewer), face, along, DORA_RACK_AWAY, false, false);
+        int heading = viewer >= 0 && viewer < 4 ? viewer : 0;
+        Tile base = tile(key, heading, face, along, DORA_RACK_AWAY, false, false);
         float y = 1.003f + TileGeometry.THICKNESS * DORA_RACK_SCALE / 2;
         return base.pose(base.x(), y, base.z(), base.yaw(), -90, face)
                 .scaled(DORA_RACK_SCALE)
                 .withTransparent(transparent && face >= 0 && face <= TileGlass.LAST_GLASS_FACE);
-    }
-
-    private static int glassMapHeading(int viewer) {
-        return viewer >= 0 && viewer < 4 ? viewer : 0;
     }
 
     public static Tile holeTile(String key, int seat, int face, float lift) {
@@ -400,12 +365,7 @@ public final class TableLayout {
     public static Tile handTile(
             String key, int seat, int face, int index, float scale, boolean drawn, boolean faceUp) {
         float pitch = faceUp ? -90 : 0;
-        float along =
-                HAND_LEFT
-                        + TileGeometry.WIDTH * scale / 2
-                        + index * TileGeometry.HAND_PITCH * scale
-                        + (drawn ? TileGeometry.WIDTH * scale * .4f : 0);
-        Tile tile = tile(key, seat, face, along, HAND_AWAY, true, false);
+        Tile tile = tile(key, seat, face, handAlong(index, scale, drawn), HAND_AWAY, true, false);
         float rad = (float) Math.toRadians(pitch);
         float halfHeight =
                 scale
@@ -414,6 +374,11 @@ public final class TableLayout {
                         / 2;
         return tile.pose(tile.x(), 1.003f + halfHeight, tile.z(), tile.yaw(), pitch, face)
                 .scaled(scale);
+    }
+
+    private static float handAlong(int slot, float scale, boolean drawn) {
+        return HAND_LEFT + (TileGeometry.WIDTH / 2 + slot * TileGeometry.HAND_PITCH
+                + (drawn ? TileGeometry.WIDTH * .4f : 0)) * scale;
     }
 
     public static Tile wall(int i, float lift) {
@@ -457,8 +422,12 @@ public final class TableLayout {
     }
 
     public static Tile riichiStick(String key, int seat) {
+        return riichiStick(key, seat, false);
+    }
+
+    public static Tile riichiStick(String key, int seat, boolean hole) {
         // Leave room for the score glyphs while keeping the stick inside the panel.
-        float belowScore = TableCenter.SCORE_RADIUS + 41 * TableCenter.UNIT;
+        float belowScore = hole ? TableCenter.HOLE_STICK_RADIUS : TableCenter.SCORE_RADIUS + 41 * TableCenter.UNIT;
         var tile = tile(key, seat, -2, 0, belowScore, false, false);
         // Rest the ivory body's bottom on the score surface.
         float height = TableCenter.RIICHI_STICK_BASE_Y + TableCenter.RIICHI_STICK_HALF_MODEL_HEIGHT / 16;

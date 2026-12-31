@@ -62,11 +62,6 @@ final class TableStickers {
         image(g, stickers[seat], box.x(), box.y(), size, alpha);
     }
 
-    WashizuBloodHud.Bounds occupied(int seat, int viewer, SeatCompass.Slot slot, int width, int height) {
-        if (stickers[seat] == 0) return null;
-        return bounds(seat, viewer, slot, width, height, 37);
-    }
-
     private static WashizuBloodHud.Bounds bounds(
             int seat, int viewer, SeatCompass.Slot slot, int width, int height, int size) {
         int relative = Math.floorMod(seat - viewer, 4);

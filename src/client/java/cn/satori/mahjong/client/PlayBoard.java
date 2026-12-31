@@ -1855,39 +1855,8 @@ final class PlayBoard {
     }
 
     boolean showsGlassDesk() {
-        return PlayPreferences.glassDisplay().showsDesk(active && !ended && pausedAt == 0 && washizuDeskProjection);
-    }
-
-    boolean showsGlassHud() {
-        return active && washizu && !ended && pausedAt == 0 && roundResult == null
-                && finalRanks.isEmpty() && !openingDealPending()
-                && viewer >= 0 && viewer < playerCount && PlayPreferences.glassDisplay().hud;
-    }
-
-    List<Integer> publicGlassHudFaces(int seat) {
-        if (!active || !washizu || seat < 0 || seat >= playerCount || seat == viewer) return List.of();
-        var hand = seats[seat];
-        return displayOrder(hand).stream().map(hand.hand::get)
-                .filter(TableLayout::publicGlassMapSource).map(PlayBoard::guiFace).toList();
-    }
-
-    void addGlassHudObstacles(List<WashizuBloodHud.Bounds> obstacles, Font font,
-                             int width, int height, int rightOverlayWidth) {
-        obstacles.add(new WashizuBloodHud.Bounds(8, 7,
-                font.width(roundCaption(scene.center(scene.now()))), font.lineHeight));
-        if (!dora.isEmpty()) {
-            int x = doraHudX(font);
-            int w = font.width(tr("salasasa.ui.dora_indicators")) + 4 + dora.size() * 16;
-            obstacles.add(new WashizuBloodHud.Bounds(x, 21, w, 19));
-        }
-        for (int seat = 0; seat < playerCount; seat++) {
-            var slot = scoreSlot(seat, width, height);
-            obstacles.add(new WashizuBloodHud.Bounds(slot.x(), slot.y(), slot.width(), 23));
-            var sticker = stickers.occupied(seat, viewer, slot, width, height);
-            if (sticker != null) obstacles.add(sticker);
-        }
-        var blood = bloodHudBounds(font, width, height, rightOverlayWidth);
-        if (blood != null) obstacles.add(blood);
+        return PlayPreferences.deskProjection().showsDesk(washizuDeskProjection && active && !ended
+                && pausedAt == 0 && roundResult == null && finalRanks.isEmpty());
     }
 
     private int doraHudX(Font font) {
@@ -1930,17 +1899,16 @@ final class PlayBoard {
             int firstTile = list.size();
             Seat s = seats[seat];
             int position = 0;
-            List<Integer> glassSources = washizuDeskProjection && seat != viewer ? new ArrayList<>() : null;
+            boolean project = washizuDeskProjection && !ended && seat != viewer;
             for (int index : displayOrder(s)) {
                 boolean drawn = separateDraw(s) && index == s.hand.size() - 1 && position == s.hand.size() - 1;
                 boolean revealed = s.revealed;
                 int rawHandTile = s.hand.get(index);
-                if (glassSources != null) glassSources.add(rawHandTile);
                 Tile handTile = TableLayout.handTile(
                                 handKey(seat, index),
                                 seat,
                                 face(rawHandTile),
-                                position++,
+                                position,
                                 1,
                                 drawn,
                                 revealed)
@@ -1963,8 +1931,9 @@ final class PlayBoard {
                             handTile.yaw(), 90, 37);
                 }
                 list.add(handTile);
+                if (project) list.add(TableLayout.glassMapTile(seat, viewer, rawHandTile, position, drawn));
+                position++;
             }
-            if (glassSources != null) list.addAll(TableLayout.glassMapTiles(seat, viewer, glassSources));
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < s.river.size(); i++) {
                 int rawRiver = s.river.get(i);
@@ -1979,13 +1948,14 @@ final class PlayBoard {
                                         s.sideways.get(i))
                                 .withTransparent(WashizuTiles.isTransparent(rawRiver)));
             }
-            SalasasaTableLayout.melds(list, seat, s.melds, PlayBoard::face, canPeekMeld(seat), channel.equals("hongque"));
+            SalasasaTableLayout.melds(list, seat, s.melds, PlayBoard::face,
+                    canPeekMeld(seat), channel.equals("hongque"), washizuHoleWall);
             for (int i = 0; i < s.flowers.size(); i++)
                 list.add(SalasasaTableLayout.flower(seat, i, face(s.flowers.get(i))));
             if (s.bloodWinTile >= 0)
                 list.add(SalasasaTableLayout.sichuanWinTile(seat, s.flowers.size(), face(s.bloodWinTile), s.bloodWinSelfDraw));
             if (s.stick && (channel.equals("riichi") || channel.equals("shanxi")))
-                list.add(TableLayout.riichiStick("stick-" + seat, seat));
+                list.add(TableLayout.riichiStick("stick-" + seat, seat, washizuHoleWall));
             if (playerCount == 3) {
                 int displayed = displaySeat(seat);
                 for (int i = firstTile; i < list.size(); i++) list.set(i, TableLayout.rotateSeat(list.get(i), displayed));
@@ -3135,9 +3105,7 @@ final class PlayBoard {
         return currentWaitVisible() && CurrentWaitIndicator.contains(width, height, x, y);
     }
 
-    void renderHints(
-            GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY,
-            List<WashizuBloodHud.Bounds> occupied) {
+    void renderHints(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
         if (!maySeeWaits()) {
             hints.clearWhenUnused();
             hintsDirty = true;
@@ -3177,10 +3145,7 @@ final class PlayBoard {
         }
         boolean visibleBadge = currentWaitVisible();
         boolean overBadge = visibleBadge && CurrentWaitIndicator.contains(width, height, mouseX, mouseY);
-        if (visibleBadge) {
-            CurrentWaitIndicator.draw(graphics, font, width, height, overBadge);
-            if (occupied != null) occupied.add(CurrentWaitIndicator.bounds(width, height));
-        }
+        if (visibleBadge) CurrentWaitIndicator.draw(graphics, font, width, height, overBadge);
         int discard = overBadge ? currentWaitKey() : -1;
         if (!overBadge && !own.hand.isEmpty() && (channel.equals("hongque")
                 ? handAsk && options.contains("cut") : own.hand.size() % 3 == 2)) {
@@ -3201,9 +3166,8 @@ final class PlayBoard {
                 for (int i = 1; i < meld.size(); i += 2) countVisible(visible, meld.get(i));
         }
         for (int tile : dora) countVisible(visible, tile);
-        var popup = CurrentWaitIndicator.popup(graphics, font, width, height,
+        CurrentWaitIndicator.popup(graphics, font, width, height,
                 rows, hints.describe(discard, visible, fanTips, countTips));
-        if (occupied != null && popup != null) occupied.add(popup);
     }
 
     private static void countVisible(int[] visible, int tile) {
@@ -3236,11 +3200,10 @@ final class PlayBoard {
     }
 
     void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
-        render(g, font, width, height, mouseX, mouseY, 0, null);
+        render(g, font, width, height, mouseX, mouseY, 0);
     }
 
-    void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY, int rightOverlayWidth,
-                List<WashizuBloodHud.Bounds> occupied) {
+    void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY, int rightOverlayWidth) {
         if (!active) return;
         syncTenhouHighlights();
         if (sichuanLedger != null && sichuanLedger.tick()) client.update();
@@ -3255,7 +3218,7 @@ final class PlayBoard {
             bloodHud.renderPulse(g, width, height, now);
         }
         var visibleCenter = scene.center(now);
-        TableCallHud.renderBoard(g, font, width, height, this, client.pos, occupied);
+        TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);
         renderSeats(g, font, width, height, mouseX, mouseY);
         if (!teamScore.isEmpty()) {
@@ -3295,11 +3258,6 @@ final class PlayBoard {
             String shown = font.plainSubstrByWidth(prompt, line.width());
             int center = line.x() + line.width() / 2;
             g.drawCenteredString(font, shown, center, line.y(), 0xffffe29c);
-            if (occupied != null && !shown.isEmpty()) {
-                int textWidth = font.width(shown);
-                occupied.add(new WashizuBloodHud.Bounds(center - textWidth / 2, line.y(),
-                        textWidth + 1, font.lineHeight + 1));
-            }
         }
     }
 

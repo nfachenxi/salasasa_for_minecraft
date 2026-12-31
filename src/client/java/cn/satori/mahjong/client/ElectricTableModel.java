@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.SatoriMahjong;
+import cn.satori.mahjong.protocol.TableCenter;
 import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TileGeometry;
 
@@ -46,7 +47,8 @@ final class ElectricTableModel {
             rail(side, "brass", .99f, 1.037f, 1.363f, .22f, .015f, .10f);
             rail(side, "screen", 1.008f, 1.053f, 1.377f, .184f, .002f, .074f);
         }
-        box("felt", -.935f, .965f, -.935f, 1.87f, .035f, 1.87f);
+        if (hole) squareRing("felt", .935f, TableLayout.HOLE_HALF, .965f, .035f);
+        else box("felt", -.935f, .965f, -.935f, 1.87f, .035f, 1.87f);
         for (int x : new int[] {-1, 1})
             for (int z : new int[] {-1, 1})
                 box(
@@ -84,27 +86,24 @@ final class ElectricTableModel {
                                 .addBox(-14.94f, 15.53f, 15.03f, 29.88f, .42f, 2.76f));
     }
 
-    /** Recessed dark draw hole in the center; the full score plate is replaced by a rim around it. */
+    /** A dark well with an open mouth through the felt and a thin lip below the score ring. */
     private void holeCenter() {
         float h = TableLayout.HOLE_HALF;
-        float rim = TableLayout.HOLE_RIM;
-        float outer = h + rim;
-        float top = 1.002f;
+        float lip = h + TableLayout.HOLE_RIM;
+        float top = TableLayout.HOLE_LIP_Y;
         float floor = TableLayout.HOLE_FLOOR_Y;
-        float wall = .012f;
-        box("brass", -outer, top, -outer, outer * 2, .016f, rim);
-        box("brass", -outer, top, h, outer * 2, .016f, rim);
-        box("brass", -outer, top, -h, rim, .016f, h * 2);
-        box("brass", h, top, -h, rim, .016f, h * 2);
-        box("screen", -h, floor, -h, h * 2, .012f, h * 2);
-        float height = top - floor;
-        box("steel", -h, floor, -h, h * 2, height, wall);
-        box("steel", -h, floor, h - wall, h * 2, height, wall);
-        box("steel", -h + wall, floor, -h + wall, wall, height, h * 2 - wall * 2);
-        box("steel", h - wall - .001f, floor, -h + wall, wall, height, h * 2 - wall * 2);
-        // A recessed dark lip frames the inner opening without covering the cavity.
-        box("screen", -h + wall, top - .004f, -h + wall, h * 2 - wall * 2, .004f, .004f);
-        box("screen", -h + wall, top - .004f, h - wall - .004f, h * 2 - wall * 2, .004f, .004f);
+        box("screen", -h, floor - .008f, -h, h * 2, .008f, h * 2);
+        squareRing("steel", lip, h, floor, top - floor - .004f);
+        squareRing("brass", lip, h, top - .004f, .004f);
+        squareRing("steel", TableCenter.HOLE_PANEL_HALF, lip, 1f, .041f);
+    }
+
+    private void squareRing(String material, float outer, float cut, float y, float height) {
+        float width = outer - cut;
+        box(material, -outer, y, -outer, outer * 2, height, width);
+        box(material, -outer, y, cut, outer * 2, height, width);
+        box(material, -outer, y, -cut, width, height, cut * 2);
+        box(material, cut, y, -cut, width, height, cut * 2);
     }
 
     private void box(String material, float x, float y, float z, float w, float h, float d) {

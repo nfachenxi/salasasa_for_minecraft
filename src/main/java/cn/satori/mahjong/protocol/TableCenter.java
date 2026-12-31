@@ -30,6 +30,8 @@ public record TableCenter(
     public static final float UNIT = TileGeometry.CENTER_HALF * 2 / 448;
     public static final float INNER_HALF = Math.round(448f / 3.72f) * UNIT;
     public static final float SCORE_RADIUS = INNER_HALF + 34 * UNIT;
+    public static final float HOLE_PANEL_HALF = 168 * UNIT;
+    public static final float HOLE_STICK_RADIUS = 157 * UNIT;
     public static final float SCORE_SURFACE_Y = 1.043f;
     // Thin depth spacing for overlapping print layers on the same screen surface.
     public static final float PRINT_LAYER_STEP = .0004f;

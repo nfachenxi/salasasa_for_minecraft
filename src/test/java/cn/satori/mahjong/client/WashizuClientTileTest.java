@@ -426,61 +426,85 @@ class WashizuClientTileTest {
     }
 
     @Test
-    void hudAndDeskReadTheSamePublicCodesInCurrentHandOrder() {
+    void seatedBoardProjectsPublicSlotsAndClosesAfterPauseStopOrLeaving() {
         var raw = List.of(37 | FLAG, 0, 105 | FLAG, 15, 15 | FLAG, 0 | FLAG, 37);
         var board = washizuBoard(raw, true);
-        assertEquals(List.of(24 | FLAG, 34 | FLAG, 4 | FLAG), board.publicGlassHudFaces(1));
-        assertTrue(board.publicGlassHudFaces(0).isEmpty());
-        assertTrue(board.publicGlassHudFaces(2).isEmpty());
         var projected = board.tiles().stream().filter(t -> t.key().startsWith("glassmap-")).toList();
-        assertEquals(List.of(24, 34, 4), projected.stream().map(TableScene.Tile::face).toList());
-        assertTrue(projected.stream().allMatch(t -> t.seat() == 1));
-        var noDesk = washizuBoard(raw, false);
-        assertEquals(board.publicGlassHudFaces(1), noDesk.publicGlassHudFaces(1));
-        assertTrue(noDesk.tiles().stream().noneMatch(t -> t.key().startsWith("glassmap-")));
+        assertEquals(List.of(24, -1, 34, -1, 4, -1, -1),
+                projected.stream().filter(t -> t.seat() == 1).map(TableScene.Tile::face).toList());
+        assertTrue(projected.stream().noneMatch(t -> t.seat() == 0));
+        for (int seat : List.of(2, 3))
+            assertEquals(java.util.Collections.nCopies(13, -1),
+                    projected.stream().filter(t -> t.seat() == seat).map(TableScene.Tile::face).toList());
+        assertTrue(projected.stream().noneMatch(PlayBoard::selectableTile));
+        assertTrue(board.showsGlassDesk());
+        board.accept(JsonParser.parseString("""
+                {"gamestate_id":"washizu-board","vote_info":{"phase":"paused"}}
+                """).getAsJsonObject());
+        assertFalse(board.showsGlassDesk());
+        board.accept(JsonParser.parseString("""
+                {"gamestate_id":"washizu-board","vote_info":{"phase":"idle"}}
+                """).getAsJsonObject());
+        assertTrue(board.showsGlassDesk());
+        board.accept(JsonParser.parseString("""
+                {"gamestate_id":"washizu-board","type":"gamestate/game_end"}
+                """).getAsJsonObject());
+        assertFalse(board.showsGlassDesk());
         board.clear();
-        assertTrue(board.publicGlassHudFaces(1).isEmpty());
+        assertTrue(board.tiles().stream().noneMatch(t -> t.key().startsWith("glassmap-")));
+        assertFalse(board.showsGlassDesk());
+        var noDesk = washizuBoard(raw, false);
+        assertFalse(noDesk.showsGlassDesk());
+        assertTrue(noDesk.tiles().stream().noneMatch(t -> t.key().startsWith("glassmap-")));
+
+        var standard = washizuPacket(raw, true);
+        var info = standard.getAsJsonObject("game_info");
+        info.addProperty("sub_rule", "riichi/standard");
+        info.addProperty("washizu_layouts", false);
+        board.accept(standard);
+        assertFalse(board.showsGlassDesk());
+        assertTrue(board.tiles().stream().noneMatch(t -> t.key().startsWith("glassmap-")));
     }
 
     @Test
-    void glassDisplayCyclesAllModesAndAllowsOnlyRoomApprovedDeskProjection() {
-        var both = PlayPreferences.GlassDisplay.read(null);
-        assertEquals(PlayPreferences.GlassDisplay.BOTH, both);
-        assertEquals(both, PlayPreferences.GlassDisplay.read(JsonParser.parseString("false")));
-        assertEquals(both, PlayPreferences.GlassDisplay.read(JsonParser.parseString("\"future\"")));
-        var hud = both.next();
-        var desk = hud.next();
-        var off = desk.next();
-        assertEquals(both, off.next());
-        assertTrue(both.hud);
-        assertTrue(hud.hud);
-        assertFalse(desk.hud);
-        assertFalse(off.hud);
-        assertTrue(both.showsDesk(true));
-        assertFalse(hud.showsDesk(true));
-        assertTrue(desk.showsDesk(true));
+    void deskSwitchDefaultsOnAndMigratesTheOldTabletopSetting() {
+        var on = PlayPreferences.DeskProjection.ON;
+        var off = PlayPreferences.DeskProjection.OFF;
+        assertEquals(on, PlayPreferences.DeskProjection.read(null));
+        assertEquals(on, PlayPreferences.DeskProjection.read(JsonParser.parseString("false")));
+        for (String value : List.of("BOTH", "DESK", "ON", "future"))
+            assertEquals(on, PlayPreferences.DeskProjection.read(new com.google.gson.JsonPrimitive(value)));
+        for (String value : List.of("HUD", "OFF"))
+            assertEquals(off, PlayPreferences.DeskProjection.read(new com.google.gson.JsonPrimitive(value)));
+        assertEquals(off, on.next());
+        assertEquals(on, off.next());
+        assertTrue(on.showsDesk(true));
+        assertFalse(on.showsDesk(false));
         assertFalse(off.showsDesk(true));
-        for (var mode : PlayPreferences.GlassDisplay.values()) {
-            assertFalse(mode.showsDesk(false));
-            assertEquals(mode, PlayPreferences.GlassDisplay.read(new com.google.gson.JsonPrimitive(mode.name())));
-        }
+        assertFalse(off.showsDesk(false));
     }
 
     @Test
     void spectatorFrameDropsOldMappingsWhileFrozenAndAfterTheMatchEnds() {
         var packet = washizuPacket(List.of(37 | FLAG, 0, 105 | FLAG, 37), true).getAsJsonObject("game_info");
+        packet.remove("view_player_index");
         var self = packet.getAsJsonArray("players_info").get(0).getAsJsonObject();
         self.add("hand_tiles", JsonParser.parseString("[0,0,0]").getAsJsonArray());
         packet.addProperty(TableLayout.GLASS_PROJECTION_STATE, "playing");
         var running = WorldLocalBoards.build(packet, null, 1);
-        assertEquals(List.of(24, 34), renderedGlass(running));
+        assertEquals(List.of(-1, -1, -1, 24, -1, 34, -1), renderedGlass(running));
+        packet.addProperty("view_player_index", 0);
+        assertEquals(List.of(24, -1, 34, -1), renderedGlass(WorldLocalBoards.build(packet, null, 1)));
+        packet.remove("view_player_index");
         packet.addProperty(TableLayout.GLASS_PROJECTION_STATE, "frozen");
         var frozen = WorldLocalBoards.build(packet, running, 1);
         assertTrue(renderedGlass(frozen).isEmpty());
         assertTrue(frozen.renderTiles().stream().anyMatch(t -> t.key().startsWith("world-hand-")));
         packet.addProperty(TableLayout.GLASS_PROJECTION_STATE, "playing");
         var continued = WorldLocalBoards.build(packet, frozen, 1);
-        assertEquals(List.of(24, 34), renderedGlass(continued));
+        assertEquals(renderedGlass(running), renderedGlass(continued));
+        packet.addProperty(TableLayout.GLASS_PROJECTION_STATE, "settling");
+        assertTrue(renderedGlass(WorldLocalBoards.build(packet, continued, 1)).isEmpty());
         packet.addProperty(TableLayout.GLASS_PROJECTION_STATE, "finished");
         assertTrue(renderedGlass(WorldLocalBoards.build(packet, continued, 1)).isEmpty());
     }
@@ -491,57 +515,44 @@ class WashizuClientTileTest {
     }
 
     @Test
-    void fullTransparentHandsFitAroundRealSettingsAndFloatingActionLayout() {
-        var board = washizuBoard(java.util.Collections.nCopies(14, 37 | FLAG), true);
-        assertEquals(14, board.publicGlassHudFaces(1).size());
+    void liveAndWorldBoardsAlignFourteenthDrawAndFullOpaqueHandsWithStandingSlots() {
+        for (int count : List.of(13, 14)) {
+            var packet = washizuPacket(java.util.Collections.nCopies(count, count == 13 ? 0 : 37 | FLAG), true);
+            var info = packet.getAsJsonObject("game_info");
+            info.getAsJsonArray("players_info").get(1).getAsJsonObject().addProperty("has_draw_slot", count == 14);
+            var board = new PlayBoard(null);
+            board.accept(packet);
+            var world = WorldLocalBoards.build(info, null, 1);
+            for (var frame : List.of(board.tiles(), world.renderTiles())) {
+                var standing = frame.stream().filter(t -> t.standing() && t.seat() == 1).toList();
+                var projected = frame.stream().filter(t -> t.key().startsWith("glassmap-") && t.seat() == 1).toList();
+                assertEquals(count, standing.size());
+                assertEquals(count, projected.size());
+                for (int slot = 0; slot < count; slot++) {
+                    var tile = projected.get(slot);
+                    assertEquals(standing.get(slot).z(), tile.z(), .0001f);
+                    assertEquals(count == 13 ? -1 : 24, tile.face());
+                    assertEquals(count == 13 ? 90f : -90f, tile.pitch());
+                }
+                if (count == 14) assertEquals(cn.satori.mahjong.protocol.TileGeometry.HAND_PITCH
+                                + cn.satori.mahjong.protocol.TileGeometry.WIDTH * .4f,
+                        Math.abs(projected.get(13).z() - projected.get(12).z()), .0001f);
+            }
+        }
+    }
+
+    @Test
+    void settingsPanelFitsBothGuiScales() {
         for (int scale : List.of(1, 2)) {
             int w = 854 / scale, h = 480 / scale;
             for (int tab : List.of(0, 1)) {
-                var occupied = new ArrayList<WashizuBloodHud.Bounds>();
                 var panel = SalasasaScreen.settingsPanel(w, h, tab);
                 assertEquals(h < 275, panel.compact());
                 assertTrue(panel.bounds().x() >= 6 && panel.bounds().right() <= w - 6);
                 assertTrue(panel.outerBounds().bottom() <= h);
                 assertTrue(panel.doneY() + panel.buttonHeight() <= panel.bounds().bottom());
-                occupied.add(panel.outerBounds());
-                occupied.add(TableCallHud.panel(w, h, new HandTilePicker.Point(w * .79, h * .48),
-                        true, 7, 0, 18, 9, 2f));
-                occupied.add(PlayBoard.promptLine(w, h, 2, 9, board.scoreSlot(0, w, h)));
-                occupied.add(CurrentWaitIndicator.bounds(w, h));
-                for (int seat = 0; seat < 4; seat++) {
-                    var slot = board.scoreSlot(seat, w, h);
-                    occupied.add(new WashizuBloodHud.Bounds(slot.x(), slot.y(), slot.width(), 23));
-                }
-                for (int relative : List.of(2, 3, 1)) {
-                    var slot = board.scoreSlot(relative, w, h);
-                    var strip = WashizuGlassHud.place(relative, 14, 74, 9, w, h, slot, occupied);
-                    assertNotNull(strip, "seat " + relative + ", GUI scale " + scale + ", tab " + tab);
-                    var box = strip.bounds();
-                    var margin = new WashizuBloodHud.Bounds(box.x() - 8, box.y() - 8, box.width() + 16, box.height() + 16);
-                    assertTrue(occupied.stream().noneMatch(margin::intersects));
-                    assertTrue(box.x() >= 8 && box.right() <= w - 8 && box.y() >= 8 && box.bottom() <= h - 8);
-                    assertTrue(relative == 2 || (relative == 1 ? box.x() >= w / 2 : box.right() <= w / 2));
-                    assertTrue(strip.columns() * (strip.tileWidth() + 1) - 1 <= box.width() - 8);
-                    occupied.add(box);
-                }
             }
         }
-        assertNull(WashizuGlassHud.place(1, 0, 60, 9, 427, 240, board.scoreSlot(1, 427, 240), List.of()));
-    }
-
-    @Test
-    void glassmapTilesSkipOpaqueMasksAndAreNeverSelectable() {
-        var mapped = TableLayout.glassMapTiles(3, 0, List.of(
-                15 | FLAG, 0, 37, 37 | FLAG, 16 | FLAG, 0 | FLAG));
-        assertEquals(3, mapped.size());
-        assertEquals(List.of("glassmap-3-0", "glassmap-3-3", "glassmap-3-4"),
-                mapped.stream().map(TableScene.Tile::key).toList());
-        assertEquals(List.of(4, 24, 5), mapped.stream().map(TableScene.Tile::face).toList());
-        assertTrue(mapped.stream().allMatch(TableScene.Tile::transparent));
-        assertFalse(PlayBoard.selectableTile(mapped.getFirst()));
-        var hand = TableLayout.handTile("hand-0-0", 0, 4, 0, 1, false, false);
-        assertTrue(PlayBoard.selectableTile(hand));
-        assertFalse(PlayBoard.selectableTile(null));
     }
 
     @Test
