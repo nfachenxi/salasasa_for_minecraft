@@ -54,6 +54,7 @@ final class PlayBoard {
     private List<Integer> physicalChairs = List.of();
     private boolean qingque, unlimited, withdrew, competitiveWashizu;
     private boolean washizu, washizuDeskProjection, washizuHoleWall, washizuDefaultManual;
+    private boolean washizuProjectionPlaying;
     private boolean endingUnlimited;
     private int unlimitedRevision = -1;
     private int hongqueVersion = -1, hongqueEvent = -1, hongqueResultRound = -1;
@@ -259,6 +260,7 @@ final class PlayBoard {
         stickers.clear();
         hongqueVersion = hongqueEvent = hongqueResultRound = -1;
         clearRound();
+        scene = new TableScene();
     }
 
     private void clearRound() {
@@ -287,6 +289,7 @@ final class PlayBoard {
         ended = false;
         competitiveWashizu = false;
         washizu = washizuDeskProjection = washizuHoleWall = washizuDefaultManual = false;
+        washizuProjectionPlaying = false;
         id = "";
         options = List.of();
         status = "";
@@ -359,6 +362,12 @@ final class PlayBoard {
     void accept(JsonObject incoming) {
         JsonObject packet = active ? incoming : RegionalGamePackets.coldStandings(incoming);
         String type = text(packet, "type");
+        if (type.equals(TableLayout.GLASS_PROJECTION_UPDATE)) {
+            if (active && washizu && !ended && id.equals(text(packet, "gamestate_id"))
+                    && packet.has(TableLayout.GLASS_PROJECTION_STATE))
+                washizuProjectionPlaying = TableLayout.glassProjectionPlaying(packet);
+            return;
+        }
         var hongque = HongqueWire.object(packet, "hongque_state");
         if (hongque != null) {
             acceptHongque(packet, hongque);
@@ -1487,6 +1496,7 @@ final class PlayBoard {
         clearRound();
         washizu = bool(j, "washizu_layouts") || text(j, "sub_rule").equals("riichi/washizu");
         washizuDeskProjection = TableLayout.washizuDeskProjection(j);
+        washizuProjectionPlaying = TableLayout.glassProjectionPlaying(j);
         washizuHoleWall = washizu;
         washizuDefaultManual = washizu && (!j.has("auto_sort_default") || !bool(j, "auto_sort_default"));
         active = true;
@@ -1856,7 +1866,7 @@ final class PlayBoard {
 
     boolean showsGlassDesk() {
         return PlayPreferences.deskProjection().showsDesk(washizuDeskProjection && active && !ended
-                && pausedAt == 0 && roundResult == null && finalRanks.isEmpty());
+                && washizuProjectionPlaying && pausedAt == 0 && roundResult == null && finalRanks.isEmpty());
     }
 
     private int doraHudX(Font font) {

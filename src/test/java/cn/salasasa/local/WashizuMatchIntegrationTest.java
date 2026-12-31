@@ -1125,14 +1125,25 @@ class WashizuMatchIntegrationTest {
     }
 
     @Test
-    void spectatorsReceiveProjectionStateOnReconnectPauseResumeAndBloodlessEnd() throws Exception {
+    void spectatorsAndSeatedPlayersReceiveProjectionStateOnReconnectPauseResumeAndBloodlessEnd() throws Exception {
         var game = create(true, Map.of(), 1, obj("washizu_blood_rules", false));
         assertWorldProjection("playing", true);
-
+        var seated = game.identities.get(playerId(0));
+        var snapshotBeforeDisconnect = game.snapshot(seated);
+        assertEquals("playing", str(snapshotBeforeDisconnect.getAsJsonObject("game_info"),
+                TableLayout.GLASS_PROJECTION_STATE, ""));
+        int disconnectStart = events.size();
         game.connection(playerId(1), false);
         assertWorldProjection("frozen", false);
+        assertSeatedProjectionUpdates(disconnectStart, game.id, "frozen", Set.of(playerId(0), playerId(2), playerId(3)));
+        game.sendNow(seated, snapshotBeforeDisconnect);
+        assertEquals("frozen", str(events.getLast().getAsJsonObject("packet").getAsJsonObject("game_info"),
+                TableLayout.GLASS_PROJECTION_STATE, ""), "a delayed snapshot must not reopen the projection");
+        int reconnectStart = events.size();
         game.connection(playerId(1), true);
         assertWorldProjection("playing", true);
+        assertSeatedProjectionUpdates(reconnectStart, game.id, "playing",
+                Set.of(playerId(0), playerId(1), playerId(2), playerId(3)));
 
         game.action(playerId(0), SalasasaProtocol.vote(game.id, "pause"));
         for (int i = 1; i < 4; i++) game.action(playerId(i), SalasasaProtocol.vote(game.id, "agree"));
@@ -1148,6 +1159,19 @@ class WashizuMatchIntegrationTest {
         assertWorldProjection("frozen", false);
         loop.until(() -> game.phase == LocalMatch.Phase.FINISHED, java.util.concurrent.TimeUnit.SECONDS.toNanos(6));
         assertWorldProjection("finished", false);
+    }
+
+    private void assertSeatedProjectionUpdates(int start, String gameId, String state, Set<UUID> expectedRecipients) {
+        var recipients = new HashSet<UUID>();
+        for (var event : events.subList(start, events.size())) {
+            if (!"packet".equals(str(event, "event", ""))) continue;
+            var packet = event.getAsJsonObject("packet");
+            if (!TableLayout.GLASS_PROJECTION_UPDATE.equals(str(packet, "type", ""))) continue;
+            assertEquals(gameId, str(packet, "gamestate_id", ""));
+            assertEquals(state, str(packet, TableLayout.GLASS_PROJECTION_STATE, ""));
+            assertTrue(recipients.add(UUID.fromString(str(event, "player", ""))));
+        }
+        assertEquals(expectedRecipients, recipients);
     }
 
     private void assertWorldProjection(String state, boolean visible) {

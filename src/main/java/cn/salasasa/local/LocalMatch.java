@@ -17,6 +17,7 @@ import cn.salasasa.platform.PublicTableCall;
 import cn.salasasa.platform.TurtleSticker;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableDice;
+import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.WashizuTiles;
 
 import com.google.gson.*;
@@ -429,7 +430,17 @@ final class LocalMatch {
     }
 
     void sendNow(TablePlayer p, JsonObject packet) {
-        if (p.bot < 0 && !p.disconnected) deliver("packet", p.id, packet);
+        if (p.bot >= 0 || p.disconnected) return;
+        if (washizu && packet.has("game_info")) {
+            // Claim protection can deliver a snapshot after an immediate projection state update.
+            var info = packet.getAsJsonObject("game_info");
+            String state = washizuProjectionState();
+            if (!state.equals(str(info, TableLayout.GLASS_PROJECTION_STATE, ""))) {
+                packet = packet.deepCopy();
+                packet.getAsJsonObject("game_info").addProperty(TableLayout.GLASS_PROJECTION_STATE, state);
+            }
+        }
+        deliver("packet", p.id, packet);
     }
 
     void broadcast(JsonObject packet) {
@@ -499,9 +510,6 @@ final class LocalMatch {
                 "players_info", rows);
         if (wall != null) wall.addSnapshot(snapshot, phase == null, riichi ? openingRemainingMillis() : 0L);
         addWashizuFlags(snapshot);
-        if (washizu) snapshot.addProperty(cn.satori.mahjong.protocol.TableLayout.GLASS_PROJECTION_STATE,
-                phase == Phase.FINISHED ? "finished" : frozen() ? "frozen"
-                        : phase == Phase.READY ? "settling" : "playing");
         addWashizuCounts(snapshot);
         addRegionalInfo(snapshot, null);
         return snapshot;
@@ -543,6 +551,19 @@ final class LocalMatch {
         target.addProperty("washizu_desk_projection", washizuDeskProjection);
         target.addProperty("washizu_mc_health_link", washizuMcHealthLink);
         target.addProperty("washizu_lethal_blood", washizuLethalBlood);
+        target.addProperty(TableLayout.GLASS_PROJECTION_STATE, washizuProjectionState());
+    }
+
+    private String washizuProjectionState() {
+        if (phase == Phase.FINISHED) return "finished";
+        if (frozen()) return "frozen";
+        return phase == Phase.READY ? "settling" : "playing";
+    }
+
+    private void sendWashizuProjectionState() {
+        var packet = obj("type", TableLayout.GLASS_PROJECTION_UPDATE, "gamestate_id", id,
+                TableLayout.GLASS_PROJECTION_STATE, washizuProjectionState());
+        for (var p : seats) sendNow(p, packet);
     }
 
     private void addWashizuCounts(JsonObject target) {
@@ -1026,7 +1047,10 @@ final class LocalMatch {
             notice("牌局继续。");
             resumeClocks();
         }
-        if (washizu && wasFrozen != nowFrozen) emitWorldView();
+        if (washizu && wasFrozen != nowFrozen) {
+            sendWashizuProjectionState();
+            emitWorldView();
+        }
     }
 
     private void notice(String message) {
@@ -1063,7 +1087,10 @@ final class LocalMatch {
     void suspendForSave() {
         boolean wasFrozen = frozen();
         saving = true;
-        if (washizu && !wasFrozen) emitWorldView();
+        if (washizu && !wasFrozen) {
+            sendWashizuProjectionState();
+            emitWorldView();
+        }
         voteGeneration++;
         if (reconnectAlarm != null) reconnectAlarm.cancel(false);
         clearWindow();
@@ -3645,7 +3672,7 @@ final class LocalMatch {
         int generation = ++voteGeneration;
         voteDeadline = seconds == 0 ? 0 : nanoTime.getAsLong() + TimeUnit.SECONDS.toNanos(seconds);
         broadcast(votePacket());
-        if (washizu && wasFrozen != frozen()) emitWorldView();
+        if (washizu && wasFrozen != frozen()) sendWashizuProjectionState();
         if (atEnd != null)
             loop.schedule(
                     () -> {

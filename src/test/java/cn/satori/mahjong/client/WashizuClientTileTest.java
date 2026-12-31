@@ -467,6 +467,57 @@ class WashizuClientTileTest {
     }
 
     @Test
+    void seatedRenderDropsProjectionOnDisconnectAndClearsThePrivateFrameOnDismount() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var client = new SalasasaClient();
+        client.pos = net.minecraft.core.BlockPos.ZERO;
+        var board = client.board;
+        var snapshot = washizuPacket(List.of(37 | FLAG, 0), true);
+        var info = snapshot.getAsJsonObject("game_info");
+        info.addProperty(TableLayout.GLASS_PROJECTION_STATE, "playing");
+        board.accept(snapshot);
+        var original = seatedProjection(board);
+        assertFalse(original.isEmpty());
+        assertTrue(original.stream().anyMatch(t -> t.face() == -1));
+
+        var state = new JsonObject();
+        state.addProperty("type", TableLayout.GLASS_PROJECTION_UPDATE);
+        state.addProperty("gamestate_id", "washizu-board");
+        state.addProperty(TableLayout.GLASS_PROJECTION_STATE, "frozen");
+        board.accept(state);
+        assertTrue(seatedProjection(board).isEmpty());
+        assertTrue(TableRenderer.renderSeatedTiles(board, true, board.scene().now()).stream()
+                .anyMatch(t -> t.key().startsWith("hand-")));
+        assertEquals(original, board.tiles().stream().filter(t -> t.key().startsWith("glassmap-")).toList());
+
+        // Reopening the interface with a frozen snapshot must still hide the projection.
+        info.addProperty(TableLayout.GLASS_PROJECTION_STATE, "frozen");
+        board.accept(snapshot);
+        assertTrue(seatedProjection(board).isEmpty());
+        state.addProperty(TableLayout.GLASS_PROJECTION_STATE, "playing");
+        state.addProperty("gamestate_id", "different-match");
+        board.accept(state);
+        assertTrue(seatedProjection(board).isEmpty());
+        state.addProperty("gamestate_id", "washizu-board");
+        board.accept(state);
+        assertEquals(original, seatedProjection(board));
+
+        // The renderer observes the dismount before the client's next tick clears the board.
+        assertTrue(TableRenderer.renderSeatedTiles(board, false, board.scene().now()).isEmpty());
+        client.detachTable();
+        assertNull(client.pos);
+        assertTrue(board.tiles().isEmpty());
+        board.accept(state);
+        assertTrue(TableRenderer.renderSeatedTiles(board, true, board.scene().now()).isEmpty());
+    }
+
+    private static List<TableScene.Tile> seatedProjection(PlayBoard board) {
+        return TableRenderer.renderSeatedTiles(board, true, board.scene().now()).stream()
+                .filter(t -> t.key().startsWith("glassmap-")).toList();
+    }
+
+    @Test
     void deskSwitchDefaultsOnAndMigratesTheOldTabletopSetting() {
         var on = PlayPreferences.DeskProjection.ON;
         var off = PlayPreferences.DeskProjection.OFF;

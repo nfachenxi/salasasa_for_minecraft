@@ -301,6 +301,24 @@ class TransparentTileRenderTest {
         assertEquals(64, melds.size());
         assertEquals(4, melds.stream().filter(t -> t.key().endsWith("-added")).count());
         assertFootprintsClear(shortHands, melds);
+        for (var added : melds.stream().filter(t -> t.key().endsWith("-added")).toList()) {
+            var called = melds.stream().filter(t -> t.key().startsWith("meld-" + added.seat() + "-0-")
+                    && t.sideways() && !t.key().endsWith("-added")).findFirst().orElseThrow();
+            var baseBounds = tileBounds(called);
+            var addedBounds = tileBounds(added);
+            assertArrayEquals(java.util.Arrays.copyOf(baseBounds, 4), java.util.Arrays.copyOf(addedBounds, 4), .0001f);
+            assertEquals(TileGeometry.GAP, addedBounds[4] - baseBounds[5], .0001f, "gap between the stacked tiles");
+
+            int neighboringSeat = (added.seat() + 1) % 4;
+            var neighboring = shortHands.stream().filter(t -> t.seat() == neighboringSeat).toList();
+            assertEquals(List.of(-1, 24), neighboring.stream().map(Tile::face).toList());
+            for (var projection : neighboring) {
+                var bounds = tileBounds(projection);
+                float verticalGap = addedBounds[4] - bounds[5];
+                assertTrue(verticalGap > .001f && verticalGap < .01f,
+                        () -> added.key() + " and " + projection.key() + " vertical clearance " + verticalGap);
+            }
+        }
         assertFootprintsClear(longHands, rivers);
         assertFootprintsClear(shortHands, rivers);
         for (int count = 1; count <= 5; count++) {
@@ -314,9 +332,9 @@ class TransparentTileRenderTest {
 
     private static void assertFootprintsClear(List<Tile> left, List<Tile> right) {
         for (var tile : left) {
-            var a = tileFootprint(tile);
+            var a = tileBounds(tile);
             for (var other : right) {
-                var b = tileFootprint(other);
+                var b = tileBounds(other);
                 float gap = Math.max(Math.max(a[0] - b[1], b[0] - a[1]),
                         Math.max(a[2] - b[3], b[2] - a[3]));
                 assertTrue(gap > .001f, () -> tile.key() + " and " + other.key() + " clearance " + gap);
@@ -324,10 +342,10 @@ class TransparentTileRenderTest {
         }
     }
 
-    private static float[] tileFootprint(Tile tile) {
+    private static float[] tileBounds(Tile tile) {
         var transform = TileGeometry.localTransform(tile);
         float[] bounds = {Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
-                Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
+                Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
         for (int x : new int[]{-1, 1})
             for (int y : new int[]{-1, 1})
                 for (int z : new int[]{-1, 1}) {
@@ -337,6 +355,8 @@ class TransparentTileRenderTest {
                     bounds[1] = Math.max(bounds[1], pos.x);
                     bounds[2] = Math.min(bounds[2], pos.z);
                     bounds[3] = Math.max(bounds[3], pos.z);
+                    bounds[4] = Math.min(bounds[4], pos.y);
+                    bounds[5] = Math.max(bounds[5], pos.y);
                 }
         return bounds;
     }

@@ -142,21 +142,16 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                         && mc.player.getVehicle() instanceof TableSeatEntity chair
                         && chair.center().equals(table.getBlockPos());
         var salasasa = SalasasaClient.INSTANCE;
-        if (table.getBlockPos().equals(salasasa.pos) && RenderCompat.getScreen(mc) != null)
+        var board = salasasa.board;
+        boolean attached = table.getBlockPos().equals(salasasa.pos);
+        if (attached && RenderCompat.getScreen(mc) != null)
             state.networkLabel = "";
-        if (salasasa.board.active && table.getBlockPos().equals(salasasa.pos) && physicallySeated) {
+        boolean seatedHere = board.active && attached && physicallySeated;
+        var scene = board.scene();
+        long now = seatedHere ? scene.now() : 0;
+        state.tiles = renderSeatedTiles(board, seatedHere, now);
+        if (seatedHere) {
             state.networkLabel = "";
-            var scene = salasasa.board.scene();
-            long now = scene.now();
-            state.tiles =
-                    salasasa.board.presentation.peek(
-                            scene.sampleForRender(now),
-                            salasasa.board.canPeekMeld(salasasa.board.viewer)
-                                    ? salasasa.board.viewer
-                                    : -1);
-            state.tiles = state.tiles.stream().map(salasasa.board::liftDiscardSelection).toList();
-            state.tiles = salasasa.board.renderHandDrags(state.tiles);
-            if (!salasasa.board.showsGlassDesk()) state.tiles = visibleGlassMappings(state.tiles, false, -1);
             var nearby = WorldLocalBoards.forTable(table);
             if (nearby != null && nearby.game().equals(salasasa.board.id) && !nearby.reveals().isEmpty())
                 state.tiles = state.tiles.stream().map(tile -> nearby.lightRevealedHand(tile, salasasa.board.viewer)).toList();
@@ -185,7 +180,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         var localWorld = WorldLocalBoards.forTable(table);
         if (localWorld != null) {
             state.tiles = localWorld.renderTiles();
-            boolean ownMatch = salasasa.board.active && table.getBlockPos().equals(salasasa.pos)
+            boolean ownMatch = board.active && attached
                     && localWorld.game().equals(salasasa.board.id);
             boolean desk = PlayPreferences.deskProjection().showsDesk(localWorld.deskProjection())
                     && (!ownMatch || salasasa.board.showsGlassDesk());
@@ -202,6 +197,14 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.holeWall = localWorld.holeWall();
             return;
         }
+    }
+
+    static List<TableScene.Tile> renderSeatedTiles(PlayBoard board, boolean seatedHere, long now) {
+        if (!seatedHere || !board.active) return List.of();
+        var tiles = board.presentation.peek(board.scene().sampleForRender(now),
+                board.canPeekMeld(board.viewer) ? board.viewer : -1);
+        tiles = board.renderHandDrags(tiles.stream().map(board::liftDiscardSelection).toList());
+        return board.showsGlassDesk() ? tiles : visibleGlassMappings(tiles, false, -1);
     }
 
     private static List<TableScene.Tile> visibleGlassMappings(List<TableScene.Tile> tiles, boolean desk, int viewer) {

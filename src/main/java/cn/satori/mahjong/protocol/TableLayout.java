@@ -305,12 +305,16 @@ public final class TableLayout {
     }
 
     public static final String GLASS_PROJECTION_STATE = "washizu_projection_state";
+    public static final String GLASS_PROJECTION_UPDATE = "gamestate/local_washizu_projection";
 
-    /** Old public packets omit the state. New packets explicitly stop projection while play is suspended. */
     public static boolean publicGlassProjection(JsonObject p) {
+        return washizuDeskProjection(p) && glassProjectionPlaying(p);
+    }
+
+    /** Legacy snapshots omit the state. */
+    public static boolean glassProjectionPlaying(JsonObject p) {
         var state = p.get(GLASS_PROJECTION_STATE);
-        return washizuDeskProjection(p)
-                && (state == null || state.isJsonPrimitive() && "playing".equals(state.getAsString()));
+        return state == null || state.isJsonPrimitive() && "playing".equals(state.getAsString());
     }
 
     /** One copy per displayed hand slot. An opaque code can only become a face-down blank. */
