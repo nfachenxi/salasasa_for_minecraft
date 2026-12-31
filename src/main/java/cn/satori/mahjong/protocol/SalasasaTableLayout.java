@@ -65,7 +65,7 @@ public final class SalasasaTableLayout {
 
     public static void melds(List<TableScene.Tile> output, int seat, List<List<Integer>> melds,
             IntUnaryOperator face, boolean ownPrivateView, boolean uprightMelds, boolean stackAddedKan) {
-        float edge = FELT_EDGE;
+        float edge = 0;
         for (int group = 0; group < melds.size(); group++) {
             List<Integer> mask = melds.get(group);
             String key = "meld-" + seat + "-" + group + "-";
@@ -74,7 +74,7 @@ public final class SalasasaTableLayout {
             int added = -1;
             boolean addedTransparent = false;
             int slot = 0;
-            // Salasasa masks are ordered from the caller's left. Placement starts at the right rim.
+            // Pack from the right before the shared seat row sets the final horizontal offset.
             for (int i = mask.size() - 2; i >= 0; i -= 2) {
                 int flag = mask.get(i);
                 if (flag == 3) {
@@ -105,7 +105,7 @@ public final class SalasasaTableLayout {
                 }
             }
             if (claimed != null && added >= 0) {
-                // Keep the neighboring hand's first projection slot clear in Washizu.
+                // Stack the added tile in Washizu so it uses the claimed tile's footprint.
                 var extra = TableLayout.tile(key + "added", seat, added, claimedAlong,
                         FELT_EDGE - TileGeometry.WIDTH * (stackAddedKan ? .5f : 1.5f), false, true);
                 if (stackAddedKan)

@@ -9,10 +9,9 @@ import java.util.*;
 
 /** Geometry derived only from the current authorized projection. */
 public final class TableLayout {
-    static final float HAND_LEFT = -1.12f;
     static final float HAND_AWAY =
             1.342f - Math.max(.015f + TileGeometry.HEIGHT / 2, .055f + TileGeometry.THICKNESS / 2);
-    private static final float MELD_RIGHT = 1.22f;
+    private static final float HAND_MELD_GAP = .030f;
     private static final float RIVER_LEFT = -TileGeometry.CENTER_HALF;
     private static final float RIVER_AWAY =
             TileGeometry.CENTER_HALF + .045f + TileGeometry.HEIGHT * TileGeometry.RIVER_SCALE / 2;
@@ -25,7 +24,8 @@ public final class TableLayout {
     public static final float HOLE_SURFACE_Y = 1.012f;
     public static final float HOLE_TILE_SCALE = .82f;
     private static final float GLASSMAP_AWAY = HAND_AWAY - TileGeometry.THICKNESS / 2
-            - .007f - TileGeometry.HEIGHT * TileGeometry.GLASSMAP_SCALE / 2;
+            - .024f - TileGeometry.HEIGHT * TileGeometry.GLASSMAP_SCALE / 2;
+    private static final float GLASSMAP_Y = 1.062f;
     /** The dora rack sits on the felt between the compact score ring and the first river row. */
     public static final float DORA_RACK_AWAY = .272f;
     public static final float DORA_RACK_SCALE = .62f;
@@ -107,7 +107,6 @@ public final class TableLayout {
                 throw new IllegalArgumentException("drawn_tile_missing_from_hand");
             int voidSuit = view.voidSuit(seat);
             if (!washizu || seat == view.viewerSeat()) hand.sort(Comparator.comparingInt(TableLayout::handOrder));
-            float scale = 1;
             Map<Integer, Integer> occurrences = new HashMap<>();
             List<HandFace> handDisplay = new ArrayList<>();
             for (int face : hand)
@@ -127,31 +126,27 @@ public final class TableLayout {
                         Comparator.comparingInt(
                                 tile -> tile.face < 27 && tile.face / 9 == voidSuit ? 1 : 0));
             if (drawn) handDisplay.add(new HandFace("hand-" + seat + "-drawn", drawnFace, true));
+            List<Tile> melds = meldTiles(p, seat);
+            var seatRow = seatRow(handDisplay.size() + (winning.isPresent() ? 1 : 0),
+                    drawn || winning.isPresent(), melds);
             boolean project = deskProjection && seat != viewer;
             for (int i = 0; i < handDisplay.size(); i++) {
                 HandFace tile = handDisplay.get(i);
                 int shownFace = WashizuTiles.baseFace(tile.face);
-                tiles.add(
-                        handTile(
-                                        tile.key,
-                                        seat,
-                                        shownFace,
-                                        i,
-                                        scale,
-                                        tile.drawn,
-                                        view.tableObserver() || view.revealed(seat))
-                                .withTransparent(WashizuTiles.isTransparent(tile.face)));
-                if (project) tiles.add(glassMapTile(seat, viewer, tile.face, i, tile.drawn));
+                Tile standing = seatRow.handTile(tile.key, seat, shownFace, i, tile.drawn,
+                                view.tableObserver() || view.revealed(seat))
+                        .withTransparent(WashizuTiles.isTransparent(tile.face));
+                tiles.add(standing);
+                if (project) tiles.add(glassMapTile(standing, viewer, tile.face, i));
             }
             if (winning.isPresent()) {
                 int winningFace = WashizuTiles.baseFace(winning.getAsInt());
                 tiles.add(
-                        handTile(
+                        seatRow.handTile(
                                         "win-" + seat,
                                         seat,
                                         winningFace,
-                                        hand.size(),
-                                        scale,
+                                        handDisplay.size(),
                                         true,
                                         true)
                                 .withTransparent(WashizuTiles.isTransparent(winning.getAsInt())));
@@ -192,64 +187,7 @@ public final class TableLayout {
                     visible++;
                 }
             }
-            if (p.has("melds")) {
-                JsonArray melds = p.getAsJsonArray("melds").get(seat).getAsJsonArray();
-                float edge = MELD_RIGHT;
-                for (int m = 0; m < melds.size(); m++) {
-                    JsonObject meld = melds.get(m).getAsJsonObject();
-                    JsonArray faces = meld.getAsJsonArray("tiles");
-                    boolean addedKan = meld.get("type").getAsString().equals("kakan");
-                    boolean closedKan = meld.get("type").getAsString().equals("ankan");
-                    int baseCount = addedKan ? 3 : faces.size();
-                    boolean called = meld.has("target") && !meld.get("target").isJsonNull();
-                    int direction =
-                            called ? Math.floorMod(meld.get("target").getAsInt() - seat, 4) : 0;
-                    // Groups are packed from right to left. Upstream (seat - 1) is on the left.
-                    int calledPosition = direction == 3 ? baseCount - 1 : direction == 2 ? 1 : 0;
-                    int consumed = 0;
-                    for (int display = 0; display < baseCount; display++) {
-                        boolean sideways = called && display == calledPosition;
-                        float width = TileGeometry.flatWidth(sideways);
-                        // Closed kan faces arrive left to right; packing walks right to left.
-                        int original =
-                                closedKan
-                                        ? baseCount - 1 - display
-                                        : sideways ? baseCount - 1 : consumed++;
-                        int rawMeldTile = faces.get(original).getAsInt();
-                        Tile base =
-                                tile(
-                                                "meld-" + seat + "-" + m + "-" + original,
-                                                seat,
-                                                WashizuTiles.baseFace(rawMeldTile),
-                                                edge - width / 2,
-                                                HAND_AWAY,
-                                                false,
-                                                sideways)
-                                        .withTransparent(WashizuTiles.isTransparent(rawMeldTile));
-                        if (closedKan && (original == 0 || original == 3))
-                            base = base.pose(base.x(), base.y(), base.z(), base.yaw(), 90, 37);
-                        tiles.add(base);
-                        if (addedKan && sideways) {
-                            int rawAdded = faces.get(3).getAsInt();
-                            tiles.add(
-                                    new Tile(
-                                                    "meld-" + seat + "-" + m + "-3",
-                                                    seat,
-                                                    WashizuTiles.baseFace(rawAdded),
-                                                    base.x(),
-                                                    base.y() + TileGeometry.THICKNESS,
-                                                    base.z(),
-                                                    base.yaw(),
-                                                    false,
-                                                    true,
-                                                    base.pitch())
-                                            .withTransparent(WashizuTiles.isTransparent(rawAdded)));
-                        }
-                        edge -= width;
-                    }
-                    edge -= TileGeometry.GAP * 5;
-                }
-            }
+            seatRow.appendMelds(tiles, melds);
         }
         if (!Set.of("waiting_players", "ready", "cancelled").contains(view.status())) {
             if (hole) {
@@ -287,6 +225,48 @@ public final class TableLayout {
         return List.copyOf(tiles);
     }
 
+    private static List<Tile> meldTiles(JsonObject p, int seat) {
+        if (!p.has("melds")) return List.of();
+        List<Tile> tiles = new ArrayList<>();
+        JsonArray melds = p.getAsJsonArray("melds").get(seat).getAsJsonArray();
+        float edge = 0;
+        for (int m = 0; m < melds.size(); m++) {
+            JsonObject meld = melds.get(m).getAsJsonObject();
+            JsonArray faces = meld.getAsJsonArray("tiles");
+            boolean addedKan = meld.get("type").getAsString().equals("kakan");
+            boolean closedKan = meld.get("type").getAsString().equals("ankan");
+            int baseCount = addedKan ? 3 : faces.size();
+            boolean called = meld.has("target") && !meld.get("target").isJsonNull();
+            int direction = called ? Math.floorMod(meld.get("target").getAsInt() - seat, 4) : 0;
+            // Groups are packed from right to left. Upstream (seat - 1) is on the left.
+            int calledPosition = direction == 3 ? baseCount - 1 : direction == 2 ? 1 : 0;
+            int consumed = 0;
+            for (int display = 0; display < baseCount; display++) {
+                boolean sideways = called && display == calledPosition;
+                float width = TileGeometry.flatWidth(sideways);
+                int original = closedKan ? baseCount - 1 - display : sideways ? baseCount - 1 : consumed++;
+                int rawMeldTile = faces.get(original).getAsInt();
+                String key = "meld-" + seat + "-" + m + "-";
+                Tile base = tile(key + original, seat, WashizuTiles.baseFace(rawMeldTile),
+                                edge - width / 2, HAND_AWAY, false, sideways)
+                        .withTransparent(WashizuTiles.isTransparent(rawMeldTile));
+                if (closedKan && (original == 0 || original == 3))
+                    base = base.pose(base.x(), base.y(), base.z(), base.yaw(), 90, 37);
+                tiles.add(base);
+                if (addedKan && sideways) {
+                    int rawAdded = faces.get(3).getAsInt();
+                    tiles.add(new Tile(key + "3", seat, WashizuTiles.baseFace(rawAdded),
+                                    base.x(), base.y() + TileGeometry.THICKNESS, base.z(), base.yaw(),
+                                    false, true, base.pitch())
+                            .withTransparent(WashizuTiles.isTransparent(rawAdded)));
+                }
+                edge -= width;
+            }
+            edge -= TileGeometry.GAP * 5;
+        }
+        return tiles;
+    }
+
     private record HandFace(String key, int face, boolean drawn) {}
 
     private static boolean washizu(JsonObject p) {
@@ -318,21 +298,24 @@ public final class TableLayout {
     }
 
     /** One copy per displayed hand slot. An opaque code can only become a face-down blank. */
-    public static Tile glassMapTile(int seat, int viewer, int raw, int slot, boolean drawn) {
+    public static Tile glassMapTile(Tile hand, int viewer, int raw, int slot) {
+        int seat = hand.seat();
         int face = WashizuTiles.isTransparent(raw) ? TableWall.face(raw) : -1;
         boolean transparent = face >= 0 && face <= TileGlass.LAST_GLASS_FACE;
         if (!transparent) face = -1;
-        float scale = TileGeometry.GLASSMAP_SCALE;
         Tile tile = tile("glassmap-" + seat + "-" + slot, seat, face,
-                handAlong(slot, 1, drawn), GLASSMAP_AWAY, false, false);
-        float y = 1.003f + TileGeometry.THICKNESS * scale / 2;
+                along(hand), GLASSMAP_AWAY, false, false);
         // The local +Z printed face points up at -90; the local -Z tile back points up at +90.
-        return tile.pose(tile.x(), y, tile.z(), glassMapYaw(seat, viewer), transparent ? -90 : 90, face)
-                .withTransparent(transparent);
+        return viewGlassMap(tile.pose(tile.x(), GLASSMAP_Y, tile.z(), tile.yaw(), transparent ? -90 : 90, face)
+                .withTransparent(transparent), seat, viewer);
     }
 
-    public static float glassMapYaw(int seat, int viewer) {
-        return (viewer >= 0 && viewer < 4 && Math.floorMod(seat - viewer, 4) == 2 ? viewer : seat) * 90f;
+    public static Tile viewGlassMap(Tile tile, int seat, int viewer) {
+        boolean seated = viewer >= 0 && viewer < 4;
+        int opposite = (seat + 2) % 4;
+        int heading = seated && viewer == opposite ? viewer : seat;
+        return tile.pose(tile.x(), tile.y(), tile.z(), heading * 90f, tile.pitch(), tile.face())
+                .tiltedToward(seated ? viewer : opposite);
     }
 
     /** Revealed dora indicator resting face-up on the table dora rack (hole wall mode). */
@@ -368,8 +351,12 @@ public final class TableLayout {
 
     public static Tile handTile(
             String key, int seat, int face, int index, float scale, boolean drawn, boolean faceUp) {
+        return handTileAt(key, seat, face, handAlong(index, drawn) * scale, scale, faceUp);
+    }
+
+    private static Tile handTileAt(String key, int seat, int face, float along, float scale, boolean faceUp) {
         float pitch = faceUp ? -90 : 0;
-        Tile tile = tile(key, seat, face, handAlong(index, scale, drawn), HAND_AWAY, true, false);
+        Tile tile = tile(key, seat, face, along, HAND_AWAY, true, false);
         float rad = (float) Math.toRadians(pitch);
         float halfHeight =
                 scale
@@ -380,9 +367,51 @@ public final class TableLayout {
                 .scaled(scale);
     }
 
-    private static float handAlong(int slot, float scale, boolean drawn) {
-        return HAND_LEFT + (TileGeometry.WIDTH / 2 + slot * TileGeometry.HAND_PITCH
-                + (drawn ? TileGeometry.WIDTH * .4f : 0)) * scale;
+    private static float handAlong(int slot, boolean drawn) {
+        return TileGeometry.WIDTH / 2 + slot * TileGeometry.HAND_PITCH
+                + (drawn ? TileGeometry.WIDTH * .4f : 0);
+    }
+
+    public static float along(Tile tile) {
+        return switch (tile.seat()) {
+            case 0 -> tile.x();
+            case 1 -> -tile.z();
+            case 2 -> -tile.x();
+            default -> tile.z();
+        };
+    }
+
+    /** Given melds packed leftwards from zero, fit both groups around the table edge midpoint. */
+    public static SeatRow seatRow(int handCount, boolean drawn, List<Tile> melds) {
+        float handWidth = handCount == 0 ? 0 : handAlong(handCount - 1, drawn) + TileGeometry.WIDTH / 2;
+        float meldWidth = 0;
+        for (var tile : melds)
+            meldWidth = Math.max(meldWidth, TileGeometry.flatWidth(tile.sideways()) / 2 - along(tile));
+        float gap = handCount > 0 && !melds.isEmpty() ? HAND_MELD_GAP : 0;
+        float half = (handWidth + gap + meldWidth) / 2;
+        return new SeatRow(-half, half);
+    }
+
+    public record SeatRow(float handLeft, float meldRight) {
+        public Tile handTile(String key, int seat, int face, int slot, boolean drawn, boolean faceUp) {
+            return handTileAt(key, seat, face, handLeft + handAlong(slot, drawn), 1, faceUp);
+        }
+
+        public void appendMelds(List<Tile> output, List<Tile> melds) {
+            for (var tile : melds) {
+                float dx = switch (tile.seat()) {
+                    case 0 -> meldRight;
+                    case 2 -> -meldRight;
+                    default -> 0;
+                };
+                float dz = switch (tile.seat()) {
+                    case 1 -> -meldRight;
+                    case 3 -> meldRight;
+                    default -> 0;
+                };
+                output.add(tile.pose(tile.x() + dx, tile.y(), tile.z() + dz, tile.yaw(), tile.pitch(), tile.face()));
+            }
+        }
     }
 
     public static Tile wall(int i, float lift) {
@@ -463,11 +492,13 @@ public final class TableLayout {
 
     public static Tile rotateSeat(Tile tile, int displayedSeat) {
         int shift = Math.floorMod(displayedSeat - tile.seat(), 4);
-        return switch (shift) {
+        Tile rotated = switch (shift) {
             case 1 -> tile.pose(tile.z(), tile.y(), -tile.x(), tile.yaw() + 90, tile.pitch(), tile.face());
             case 2 -> tile.pose(-tile.x(), tile.y(), -tile.z(), tile.yaw() + 180, tile.pitch(), tile.face());
             case 3 -> tile.pose(-tile.z(), tile.y(), tile.x(), tile.yaw() + 270, tile.pitch(), tile.face());
             default -> tile;
         };
+        return shift != 0 && tile.tiltTowardSeat() >= 0
+                ? rotated.tiltedToward((tile.tiltTowardSeat() + shift) % 4) : rotated;
     }
 }

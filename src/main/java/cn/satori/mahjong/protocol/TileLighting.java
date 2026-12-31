@@ -34,6 +34,40 @@ public final class TileLighting {
         return TileGeometry.WIDTH * HEIGHT;
     }
 
+    /** Vertex tint for the buffered entity passes, using the resin shader's studio lamp and AO. */
+    public static int resinTint(int color, float printed, float facing, float ambient, float direct) {
+        float face = smoothstep((printed - .65f) / .33f);
+        float bounce = .610f + .210f * face;
+        float lit = .740f + .160f * face;
+        float key = (lit - bounce) * smoothstep(facing / .85f) * direct;
+        float a2 = ambient * ambient;
+        float albedoFactor = 2.0404f * a2 - 4.7951f * ambient + 2.7552f;
+        float neutral = -.3324f * a2 + .6417f * ambient + .6903f;
+        int r = shade(color >> 16 & 255, ambient, bounce, key, albedoFactor, neutral);
+        int g = shade(color >> 8 & 255, ambient, bounce, key, albedoFactor, neutral);
+        int b = shade(color & 255, ambient, bounce, key, albedoFactor, neutral);
+        return color & 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    private static int shade(int channel, float ambient, float bounce, float key, float a, float b) {
+        double srgb = channel / 255.0;
+        double albedo = srgb <= .04045 ? srgb / 12.92 : Math.pow((srgb + .055) / 1.055, 2.4);
+        double indirect = Math.clamp((albedo * a + b) * ambient, ambient, 1);
+        double shaded = albedo * (bounce * indirect + key);
+        return (int) Math.round(255 * (shaded <= .0031308 ? shaded * 12.92
+                : 1.055 * Math.pow(shaded, 1 / 2.4) - .055));
+    }
+
+    private static float smoothstep(float value) {
+        float t = Math.clamp(value, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    public static float studioReflection(float reflectedUp, float roughness) {
+        float variance = .060f + roughness * roughness * .30f;
+        return (.192f / variance) * (float) Math.exp((reflectedUp - 1) / variance);
+    }
+
     public static Vector2f encodeDirection(Vector3f direction) {
         if (!Float.isFinite(direction.x)
                 || !Float.isFinite(direction.y)

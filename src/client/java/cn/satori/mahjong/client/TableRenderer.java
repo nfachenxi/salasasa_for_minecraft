@@ -55,6 +55,7 @@ import java.util.*;
         String networkLabel = "";
         String[] seatLabels = {"", "", "", ""};
         TableCenter center;
+        HandTileOutline handOutline;
         TableScene.Tile reaction;
         List<TileOutline.Edge> reactionEdges = List.of();
         List<TableAnnouncements.Call> worldCalls = List.of();
@@ -82,6 +83,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         String networkLabel = "";
         String[] seatLabels = {"", "", "", ""};
         TableCenter center;
+        HandTileOutline handOutline;
         TableScene.Tile reaction;
         List<TileOutline.Edge> reactionEdges = List.of();
         List<TableAnnouncements.Call> worldCalls = List.of();
@@ -120,6 +122,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         state.center = null;
         state.shutter = 0;
         state.rotation = 0;
+        state.handOutline = null;
         state.reaction = null;
         state.rackViewer = -1;
         state.holeWall = false;
@@ -161,6 +164,14 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.dice = salasasa.board.channel().equals("sichuan") ? salasasa.board.dice(now) : scene.dice(now);
             state.rotation =
                     TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
+            String hoveredKey = board.hoveredHandKey();
+            if (hoveredKey != null) {
+                for (var tile : state.tiles) {
+                    if (!tile.key().equals(hoveredKey)) continue;
+                    state.handOutline = HandTileOutline.from(tile, state.pos, state.rotation, camera);
+                    break;
+                }
+            }
             state.rackViewer = salasasa.board.viewer;
             state.holeWall = salasasa.board.holeWallMode();
             int[] bags = salasasa.board.washizuBloodBags();
@@ -185,7 +196,8 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             boolean desk = PlayPreferences.deskProjection().showsDesk(localWorld.deskProjection())
                     && (!ownMatch || salasasa.board.showsGlassDesk());
             if (!desk || ownMatch)
-                state.tiles = visibleGlassMappings(state.tiles, desk, ownMatch ? salasasa.board.viewer : -1);
+                state.tiles = visibleGlassMappings(state.tiles, desk, ownMatch ? salasasa.board.viewer : -1,
+                        localWorld.center());
             var opening = localWorld.opening();
             if (opening != null) {
                 state.dice = opening.dice(opening.now());
@@ -204,15 +216,17 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         var tiles = board.presentation.peek(board.scene().sampleForRender(now),
                 board.canPeekMeld(board.viewer) ? board.viewer : -1);
         tiles = board.renderHandDrags(tiles.stream().map(board::liftDiscardSelection).toList());
-        return board.showsGlassDesk() ? tiles : visibleGlassMappings(tiles, false, -1);
+        return board.showsGlassDesk() ? tiles : visibleGlassMappings(tiles, false, -1, null);
     }
 
-    private static List<TableScene.Tile> visibleGlassMappings(List<TableScene.Tile> tiles, boolean desk, int viewer) {
-        return tiles.stream().filter(tile -> !tile.key().startsWith("glassmap-")
+    private static List<TableScene.Tile> visibleGlassMappings(
+            List<TableScene.Tile> tiles, boolean desk, int viewer, TableCenter center) {
+        return tiles.stream().filter(tile -> !TileGeometry.isProjection(tile)
                 || (desk && tile.seat() != viewer)).map(tile -> {
-                    if (viewer < 0 || !tile.key().startsWith("glassmap-")) return tile;
-                    return tile.pose(tile.x(), tile.y(), tile.z(),
-                            TableLayout.glassMapYaw(tile.seat(), viewer), tile.pitch(), tile.face());
+                    if (viewer < 0 || !TileGeometry.isProjection(tile)) return tile;
+                    boolean remapped = center != null && !center.displaySeats().isEmpty();
+                    return TableLayout.viewGlassMap(tile, remapped ? center.displaySeat(tile.seat()) : tile.seat(),
+                            remapped ? center.displaySeat(viewer) : viewer);
                 }).toList();
     }
 
@@ -391,6 +405,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         *///?} else {
         TableTilePass.collect(state.pos, state.tiles, state.rotation, state.center, state.rackViewer);
         //?}
+        if (state.handOutline != null) state.handOutline.submit(pose, buffers);
         for (var die : state.dice) diceModel.submit(die, pose, buffers, state.tableLight);
         center.submit(state.center, pose, buffers, state.indicatorPulse, state.holeWall);
         if (state.reaction != null) {

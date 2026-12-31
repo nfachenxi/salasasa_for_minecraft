@@ -159,9 +159,9 @@ class TransparentTileRenderTest {
             assertTrue(alpha > 0 && alpha < 0xFF, "translucent alpha " + alpha);
             assertTrue(blue > red && blue > green && green > red, "cool ice-blue hue");
         }
-        assertEquals(.07f, (front >>> 24) / 255f, .005f);
-        assertEquals(.12f, (back >>> 24) / 255f, .005f);
-        assertTrue((edge >>> 24) / 255f >= .40f && (edge >>> 24) / 255f <= .58f);
+        assertEquals(.16f, (front >>> 24) / 255f, .005f);
+        assertEquals(.16f, (back >>> 24) / 255f, .005f);
+        assertTrue((edge >>> 24) / 255f >= .54f && (edge >>> 24) / 255f <= .58f);
         int grazing = TileGlass.shellColor(4, .1f, .18f, 1);
         assertTrue((grazing >>> 24) > (front >>> 24));
         assertTrue((edge >>> 24) > (TileGlass.shellColor(0, 0, .75f, 1) >>> 24));
@@ -177,8 +177,8 @@ class TransparentTileRenderTest {
         assertEquals(0xFFFFFF, inner & 0xFFFFFF);
         int styled = TileGlass.innerColor(0xFF7AAEFF);
         assertEquals(TileGlass.INNER_ALPHA_BYTE, styled >>> 24);
-        assertEquals(0xD2E4FF, styled & 0xFFFFFF);
-        assertTrue((TileGlass.innerColor(0xFF767676) & 0xFF) >= 200);
+        assertEquals(0xEAF2FF, styled & 0xFFFFFF);
+        assertTrue((TileGlass.innerColor(0xFF000000) & 0xFF) >= 215);
     }
 
     @Test
@@ -215,8 +215,10 @@ class TransparentTileRenderTest {
     @Test
     void projectionKeepsEverySlotAndUsesTheActualTileBackForOpaqueCodes() {
         List<Integer> raw = List.of(15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG, 999 | FLAG);
+        var row = TableLayout.seatRow(raw.size(), false, List.of());
         var mapped = java.util.stream.IntStream.range(0, raw.size())
-                .mapToObj(i -> TableLayout.glassMapTile(2, 0, raw.get(i), i, false)).toList();
+                .mapToObj(i -> TableLayout.glassMapTile(row.handTile("hand-2-" + i, 2, 37, i, false, false),
+                        0, raw.get(i), i)).toList();
         assertEquals(List.of(4, -1, -1, 24, -1, 5, 34, -1), mapped.stream().map(Tile::face).toList());
         var mesh = RoundedTileMesh.faces();
         for (var tile : mapped) {
@@ -227,10 +229,13 @@ class TransparentTileRenderTest {
             var transform = TileGeometry.localTransform(tile);
             var printed = mesh.get(4).stream().filter(v -> v.nz() > .9999f).findFirst().orElseThrow();
             var back = mesh.get(5).stream().filter(v -> v.nz() < -.9999f).findFirst().orElseThrow();
-            assertEquals(glass ? tile.scale() : -tile.scale(),
-                    transform.transformDirection(printed.nx(), printed.ny(), printed.nz(), new Vector3f()).y, .0001f);
-            assertEquals(glass ? -tile.scale() : tile.scale(),
-                    transform.transformDirection(back.nx(), back.ny(), back.nz(), new Vector3f()).y, .0001f);
+            var printNormal = transform.transformDirection(printed.nx(), printed.ny(), printed.nz(), new Vector3f());
+            var backNormal = transform.transformDirection(back.nx(), back.ny(), back.nz(), new Vector3f());
+            float thicknessScale = glass ? 1 : TileGeometry.DARK_PROJECTION_THICKNESS;
+            assertEquals(thicknessScale, printNormal.length() / tile.scale(), .0001f);
+            float up = (float) Math.cos(Math.toRadians(TileGeometry.GLASSMAP_TILT));
+            assertEquals(glass ? up : -up, printNormal.normalize().y, .0001f);
+            assertEquals(glass ? -up : up, backNormal.normalize().y, .0001f);
         }
     }
 
@@ -241,35 +246,44 @@ class TransparentTileRenderTest {
                 if (seat == viewer) continue;
                 var toSeat = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-seat * 90f));
                 boolean opposite = viewer >= 0 && Math.floorMod(seat - viewer, 4) == 2;
-                var reading = new org.joml.Matrix4f()
-                        .rotateY((float) Math.toRadians(-(opposite ? viewer : seat) * 90f));
+                var reading = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-(opposite ? viewer : seat) * 90f));
+                int toward = viewer < 0 ? (seat + 2) % 4 : viewer;
+                var eyeDirection = new Vector3f(0, 0, 1).rotateY((float) Math.toRadians(toward * 90));
+                float angle = (float) Math.toRadians(TileGeometry.GLASSMAP_TILT);
                 for (int count : List.of(13, 14)) {
-                    float prevEnd = Float.NEGATIVE_INFINITY;
+                    Tile previous = null;
+                    var row = TableLayout.seatRow(count, count == 14, List.of());
                     for (int slot = 0; slot < count; slot++) {
                         boolean drawn = slot == 13;
                         int raw = count == 14 ? 37 | FLAG : 0;
-                        var projected = TableLayout.glassMapTile(seat, viewer, raw, slot, drawn);
-                        var hand = TableLayout.handTile("hand", seat, 37, slot, 1, drawn, false);
+                        var hand = row.handTile("hand", seat, 37, slot, drawn, false);
+                        var projected = TableLayout.glassMapTile(hand, viewer, raw, slot);
                         var p = toSeat.transformPosition(projected.x(), projected.y(), projected.z(), new Vector3f());
                         var h = toSeat.transformPosition(hand.x(), hand.y(), hand.z(), new Vector3f());
-                        float halfWidth = TileGeometry.WIDTH * projected.scale() / 2;
-                        float halfHeight = TileGeometry.HEIGHT * projected.scale() / 2;
                         assertEquals(h.x, p.x, .0001f);
-                        assertTrue(p.x - halfWidth > prevEnd);
-                        assertEquals(.007f, h.z - TileGeometry.THICKNESS / 2 - (p.z + halfHeight), .0001f);
-                        assertTrue(p.z - halfHeight > .975f, "even the fifth legacy river row clears the strip");
+                        var b = tileBounds(projected);
+                        assertTrue(b[4] > 1.003f && b[5] < 1.155f);
+                        assertFootprintsClear(List.of(projected), List.of(hand));
                         assertEquals((opposite ? viewer : seat) * 90f, projected.yaw());
                         assertEquals(count == 14 ? 24 : -1, projected.face());
+                        var transform = TileGeometry.localTransform(projected);
+                        var normal = transform.transformDirection(new Vector3f(0, 0, count == 14 ? 1 : -1)).normalize();
+                        assertEquals(Math.sin(angle), normal.dot(eyeDirection), .0001f);
+                        assertEquals(Math.cos(angle), normal.y, .0001f);
+                        var across = transform.transformDirection(new Vector3f(1, 0, 0)).normalize();
                         if (count == 14) {
-                            var transform = TileGeometry.localTransform(projected);
-                            var right = reading.transformDirection(transform.transformDirection(new Vector3f(1, 0, 0)));
-                            var top = reading.transformDirection(transform.transformDirection(new Vector3f(0, 1, 0)));
-                            assertEquals(projected.scale(), right.x, .0001f, "printed face is not mirrored");
-                            assertEquals(-projected.scale(), top.z, .0001f, "printed face is upright");
+                            var right = reading.transformDirection(new Vector3f(across));
+                            var top = reading.transformDirection(transform.transformDirection(new Vector3f(0, 1, 0)).normalize());
+                            assertTrue(right.x >= Math.cos(angle) - .0001f, "printed face is not mirrored");
+                            assertTrue(top.z <= -Math.cos(angle) + .0001f, "printed face is upright");
                         }
-                        if (drawn) assertEquals(TileGeometry.HAND_PITCH + TileGeometry.WIDTH * .4f,
-                                p.x - halfWidth - prevEnd + TileGeometry.WIDTH * projected.scale(), .0001f);
-                        prevEnd = p.x + halfWidth;
+                        if (previous != null) {
+                            var delta = new Vector3f(projected.x() - previous.x(), 0, projected.z() - previous.z());
+                            assertTrue(Math.abs(delta.dot(across)) > TileGeometry.WIDTH * projected.scale());
+                            if (drawn) assertEquals(TileGeometry.HAND_PITCH + TileGeometry.WIDTH * .4f,
+                                    delta.length(), .0001f);
+                        }
+                        previous = projected;
                     }
                 }
             }
@@ -283,50 +297,52 @@ class TransparentTileRenderTest {
         var addedKan = List.of(0, 33, 3, 33, 1, 33, 0, 33);
         var closedKan = List.of(2, 41, 2, 41, 2, 41, 2, 41);
         var combination = List.of(addedKan, openKan, secondOpenKan, closedKan);
-        var shortHands = new ArrayList<Tile>();
-        var longHands = new ArrayList<Tile>();
-        var melds = new ArrayList<Tile>();
         var rivers = new ArrayList<Tile>();
         for (int seat = 0; seat < 4; seat++) {
-            for (int slot = 0; slot < 14; slot++)
-                longHands.add(TableLayout.glassMapTile(seat, -1, 37 | FLAG, slot, slot == 13));
-            shortHands.add(TableLayout.glassMapTile(seat, -1, 0, 0, false));
-            shortHands.add(TableLayout.glassMapTile(seat, -1, 37 | FLAG, 1, true));
-            SalasasaTableLayout.melds(melds, seat, combination, TableWall::face, false, false, true);
             for (int i = 0; i < 30; i++)
                 rivers.add(TableLayout.tile("river-" + seat + "-" + i, seat, 4,
                         (i % 6 - 2.5f) * TileGeometry.PITCH * TileGeometry.RIVER_SCALE,
                         TileGeometry.CENTER_HALF + .11f + (i / 6) * .13f, false, i == 0));
         }
-        assertEquals(64, melds.size());
-        assertEquals(4, melds.stream().filter(t -> t.key().endsWith("-added")).count());
-        assertFootprintsClear(shortHands, melds);
-        for (var added : melds.stream().filter(t -> t.key().endsWith("-added")).toList()) {
-            var called = melds.stream().filter(t -> t.key().startsWith("meld-" + added.seat() + "-0-")
-                    && t.sideways() && !t.key().endsWith("-added")).findFirst().orElseThrow();
-            var baseBounds = tileBounds(called);
-            var addedBounds = tileBounds(added);
-            assertArrayEquals(java.util.Arrays.copyOf(baseBounds, 4), java.util.Arrays.copyOf(addedBounds, 4), .0001f);
-            assertEquals(TileGeometry.GAP, addedBounds[4] - baseBounds[5], .0001f, "gap between the stacked tiles");
-
-            int neighboringSeat = (added.seat() + 1) % 4;
-            var neighboring = shortHands.stream().filter(t -> t.seat() == neighboringSeat).toList();
-            assertEquals(List.of(-1, 24), neighboring.stream().map(Tile::face).toList());
-            for (var projection : neighboring) {
-                var bounds = tileBounds(projection);
-                float verticalGap = addedBounds[4] - bounds[5];
-                assertTrue(verticalGap > .001f && verticalGap < .01f,
-                        () -> added.key() + " and " + projection.key() + " vertical clearance " + verticalGap);
+        for (int viewer = -1; viewer < 4; viewer++) {
+            for (int groups = 0; groups <= 4; groups++) {
+                var projected = new ArrayList<Tile>();
+                var standing = new ArrayList<Tile>();
+                var melds = new ArrayList<Tile>();
+                for (int seat = 0; seat < 4; seat++) {
+                    var packed = new ArrayList<Tile>();
+                    int count = 14 - 3 * groups;
+                    SalasasaTableLayout.melds(packed, seat, combination.subList(0, groups),
+                            TableWall::face, false, false, true);
+                    var row = TableLayout.seatRow(count, true, packed);
+                    row.appendMelds(melds, packed);
+                    for (int slot = 0; slot < count; slot++) {
+                        var hand = row.handTile("hand-" + seat + "-" + slot, seat, 37, slot, slot == count - 1, false);
+                        standing.add(hand);
+                        if (seat == viewer) continue;
+                        var copy = TableLayout.glassMapTile(hand, viewer, slot % 2 == 0 ? 37 | FLAG : 0, slot);
+                        assertEquals(TableLayout.along(hand), TableLayout.along(copy), .0001f);
+                        projected.add(copy);
+                    }
+                }
+                assertFootprintsClear(projected, standing);
+                assertFootprintsClear(projected, melds);
+                assertFootprintsClear(projected, rivers);
+                assertEquals(4L * groups * 4, melds.size());
+                for (var added : melds.stream().filter(t -> t.key().endsWith("-added")).toList()) {
+                    var called = melds.stream().filter(t -> t.key().startsWith("meld-" + added.seat() + "-0-")
+                            && t.sideways() && !t.key().endsWith("-added")).findFirst().orElseThrow();
+                    var baseBounds = tileBounds(called);
+                    var addedBounds = tileBounds(added);
+                    assertArrayEquals(java.util.Arrays.copyOf(baseBounds, 4), java.util.Arrays.copyOf(addedBounds, 4), .0001f);
+                    assertEquals(TileGeometry.GAP, addedBounds[4] - baseBounds[5], .0001f);
+                }
+                var rack = new ArrayList<Tile>();
+                for (int i = 0; i < 5; i++) rack.add(TableLayout.doraRackTile("rack-" + i, 34, true, i, 5, -1));
+                assertFootprintsClear(projected, rack);
+                assertFootprintsClear(rack, rivers);
+                assertFootprintsClear(rack, melds);
             }
-        }
-        assertFootprintsClear(longHands, rivers);
-        assertFootprintsClear(shortHands, rivers);
-        for (int count = 1; count <= 5; count++) {
-            var rack = new ArrayList<Tile>();
-            for (int i = 0; i < count; i++) rack.add(TableLayout.doraRackTile("rack-" + i, 34, true, i, count, -1));
-            assertFootprintsClear(longHands, rack);
-            assertFootprintsClear(rack, rivers);
-            assertFootprintsClear(rack, melds);
         }
     }
 

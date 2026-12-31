@@ -72,8 +72,12 @@ class SalasasaTableLayoutTest {
             masks.add(mask);
             var tiles = new ArrayList<TableScene.Tile>();
             SalasasaTableLayout.melds(tiles, seat, masks, value -> value);
-            float previousLeft = 1.342f;
-            for (var piece : tiles) {
+            int handCount = 14 - 3 * masks.size();
+            var row = TableLayout.seatRow(handCount, true, tiles);
+            var placed = new ArrayList<TableScene.Tile>();
+            row.appendMelds(placed, tiles);
+            float previousLeft = row.meldRight();
+            for (var piece : placed) {
                 float halfWidth = TileGeometry.flatWidth(piece.sideways()) / 2;
                 float halfDepth = TileGeometry.flatWidth(!piece.sideways()) / 2;
                 float left = along(piece) - halfWidth, right = along(piece) + halfWidth;
@@ -86,8 +90,12 @@ class SalasasaTableLayoutTest {
                     previousLeft = left;
                 }
             }
-            var first = tiles.getFirst();
-            assertEquals(1.342f, along(first) + TileGeometry.flatWidth(first.sideways()) / 2, EPSILON);
+            var first = placed.getFirst();
+            var firstHand = row.handTile("hand-" + seat + "-0", seat, 37, 0, false, false);
+            var drawn = row.handTile("hand-" + seat + "-drawn", seat, 37, handCount - 1, true, false);
+            float right = along(first) + TileGeometry.flatWidth(first.sideways()) / 2;
+            assertEquals(-along(firstHand) + TileGeometry.WIDTH / 2, right, EPSILON);
+            assertTrue(previousLeft > along(drawn) + TileGeometry.WIDTH / 2 + .025f);
             visitLayouts(seat, masks);
             masks.removeLast();
         }
@@ -172,7 +180,7 @@ class SalasasaTableLayoutTest {
     }
 
     @Test
-    void allSeatsPackAgainstTheRimAndAnAddedKongLeavesTheOriginalTilesInPlace() {
+    void allSeatsPackTheSameMeldsAndAnAddedKongLeavesTheOriginalTilesInPlace() {
         for (int seat=0; seat<4; seat++) {
             for (int source=0; source<3; source++) {
                 var pung = new ArrayList<Integer>();
@@ -186,7 +194,7 @@ class SalasasaTableLayoutTest {
                 var base = layout(seat,pung);
                 var added = layout(seat,upgraded);
                 assertEquals(base, added.subList(0,3));
-                assertEquals(1.342f, along(base.getFirst())+TileGeometry.flatWidth(base.getFirst().sideways())/2, EPSILON);
+                assertEquals(0, along(base.getFirst())+TileGeometry.flatWidth(base.getFirst().sideways())/2, EPSILON);
                 var called = base.stream().filter(TableScene.Tile::sideways).findFirst().orElseThrow();
                 for (var tile:base) {
                     float halfDepth=(tile.sideways() ? TileGeometry.WIDTH : TileGeometry.HEIGHT)/2;

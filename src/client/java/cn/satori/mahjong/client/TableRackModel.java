@@ -126,12 +126,22 @@ final class TableRackModel {
             HandViewMode mode,
             float targetMinAlong,
             float targetMaxAlong,
+            float meldLeft,
             PoseStack pose,
             RenderBuffers buffers,
             Vector3f lamp,
             Vector3f up) {
         if (!mode.hasRack) return;
 
+        var shape = HandViewMode.rackShape();
+        float overhang = switch (shape) {
+            case CLASSIC -> .75f / 16;
+            case TORII -> 1.25f / 16;
+            case MINIMAL -> 0;
+        };
+        // The drawn-slot reserve and the end ornament must both clear the first meld.
+        float rightLimit = meldLeft - overhang - .005f;
+        targetMaxAlong = Math.min(targetMaxAlong, rightLimit);
         long now = System.nanoTime();
         if (Float.isNaN(smoothMin) || seat != lastSeat || lastNanos == 0L) {
             smoothMin = targetMinAlong;
@@ -145,11 +155,12 @@ final class TableRackModel {
         }
         lastNanos = now;
 
-        float spanBlocks = Math.max(TileGeometry.WIDTH * 1.6f, smoothMax - smoothMin);
-        float centerAlong = (smoothMin + smoothMax) * 0.5f;
+        float right = Math.min(smoothMax, rightLimit);
+        float spanBlocks = Math.max(TileGeometry.WIDTH * 1.6f, right - smoothMin);
+        float centerAlong = right - spanBlocks / 2;
 
         HandViewMode.RackStyle style = HandViewMode.rackStyle();
-        Mesh mesh = meshes.getOrDefault(HandViewMode.rackShape(), meshes.get(HandViewMode.RackShape.CLASSIC));
+        Mesh mesh = meshes.get(shape);
 
         float angle = -seat * (float) Math.PI / 2;
         float cos = (float) Math.cos(angle);

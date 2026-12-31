@@ -1908,18 +1908,23 @@ final class PlayBoard {
         for (int seat = 0; seat < playerCount; seat++) {
             int firstTile = list.size();
             Seat s = seats[seat];
+            List<Integer> order = displayOrder(s);
+            boolean spacedDraw = !order.isEmpty() && separateDraw(s) && order.getLast() == s.hand.size() - 1;
+            List<Tile> melds = new ArrayList<>();
+            SalasasaTableLayout.melds(melds, seat, s.melds, PlayBoard::face,
+                    canPeekMeld(seat), channel.equals("hongque"), washizuHoleWall);
+            var row = TableLayout.seatRow(order.size(), spacedDraw, melds);
             int position = 0;
             boolean project = washizuDeskProjection && !ended && seat != viewer;
-            for (int index : displayOrder(s)) {
-                boolean drawn = separateDraw(s) && index == s.hand.size() - 1 && position == s.hand.size() - 1;
+            for (int index : order) {
+                boolean drawn = spacedDraw && position == order.size() - 1;
                 boolean revealed = s.revealed;
                 int rawHandTile = s.hand.get(index);
-                Tile handTile = TableLayout.handTile(
+                Tile handTile = row.handTile(
                                 handKey(seat, index),
                                 seat,
                                 face(rawHandTile),
                                 position,
-                                1,
                                 drawn,
                                 revealed)
                         .withTransparent(WashizuTiles.isTransparent(rawHandTile));
@@ -1941,7 +1946,7 @@ final class PlayBoard {
                             handTile.yaw(), 90, 37);
                 }
                 list.add(handTile);
-                if (project) list.add(TableLayout.glassMapTile(seat, viewer, rawHandTile, position, drawn));
+                if (project) list.add(TableLayout.glassMapTile(handTile, viewer, rawHandTile, position));
                 position++;
             }
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
@@ -1958,8 +1963,7 @@ final class PlayBoard {
                                         s.sideways.get(i))
                                 .withTransparent(WashizuTiles.isTransparent(rawRiver)));
             }
-            SalasasaTableLayout.melds(list, seat, s.melds, PlayBoard::face,
-                    canPeekMeld(seat), channel.equals("hongque"), washizuHoleWall);
+            row.appendMelds(list, melds);
             for (int i = 0; i < s.flowers.size(); i++)
                 list.add(SalasasaTableLayout.flower(seat, i, face(s.flowers.get(i))));
             if (s.bloodWinTile >= 0)
@@ -2633,6 +2637,11 @@ final class PlayBoard {
     private String handKey(int seat, int index) {
         boolean drawn = separateDraw(seats[seat]) && index == seats[seat].hand.size() - 1;
         return "hand-" + seat + "-" + (drawn ? "drawn" : index);
+    }
+
+    String hoveredHandKey() {
+        return hoveredHandIndex >= 0 && hoveredHandIndex < seats[viewer].hand.size()
+                ? handKey(viewer, hoveredHandIndex) : null;
     }
 
     private Tile pointedTile(double x, double y, int width, int height, int owner) {

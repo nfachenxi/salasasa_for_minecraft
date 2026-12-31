@@ -36,11 +36,6 @@ public final class ReferenceHandProjection {
         return REFERENCE.getAsJsonObject("presentation").get("handPitch").getAsFloat();
     }
 
-    private static float firstX() {
-        return number("firstX") / number("tileWidth")
-                + REFERENCE.getAsJsonObject("presentation").get("ownOffsetX").getAsFloat();
-    }
-
     private static Vector3f vector(String name) {
         var a = REFERENCE.getAsJsonArray(name);
         return new Vector3f(a.get(0).getAsFloat(), a.get(1).getAsFloat(), a.get(2).getAsFloat())
@@ -93,9 +88,7 @@ public final class ReferenceHandProjection {
         var canonical =
                 new Matrix4f()
                         .translation(
-                                firstX()
-                                        - (TableLayout.HAND_LEFT + TileGeometry.WIDTH / 2)
-                                                / TileGeometry.WIDTH,
+                                0,
                                 -1.003f / TileGeometry.WIDTH,
                                 number("rowZ") / number("tileWidth")
                                         - TableLayout.HAND_AWAY / TileGeometry.WIDTH)

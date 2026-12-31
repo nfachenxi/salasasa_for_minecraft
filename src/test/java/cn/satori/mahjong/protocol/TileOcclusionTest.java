@@ -68,8 +68,15 @@ class TileOcclusionTest {
                                 .min()
                                 .orElseThrow()
                         < 1);
+        var neighbor = cache.faceValues("a", 0);
+        int occluded = TileLighting.resinTint(0xFFFFFFFF, 1, .7f, neighbor.ambient(.5f, .5f),
+                neighbor.direct(.5f, .5f));
         cache.update(List.of(a), lamp);
         for (float v : cache.faceValues("a", 0).ambient()) assertEquals(1, v);
+        var clear = cache.faceValues("a", 0);
+        int lit = TileLighting.resinTint(0xFFFFFFFF, 1, .7f, clear.ambient(.5f, .5f), clear.direct(.5f, .5f));
+        assertTrue((occluded & 255) < (lit & 255));
+        assertEquals(255, occluded >>> 24);
     }
 
     @Test

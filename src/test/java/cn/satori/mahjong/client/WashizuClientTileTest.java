@@ -95,7 +95,7 @@ class WashizuClientTileTest {
             assertFalse(frontDepths.isEmpty());
             assertTrue(frontDepths.stream().allMatch(z -> z < depth));
             assertTrue(rearAlpha.stream().allMatch(alpha -> alpha <= 148));
-            assertTrue(frontAlpha.stream().allMatch(alpha -> alpha >= 30 && alpha <= 46));
+            assertTrue(frontAlpha.stream().allMatch(alpha -> alpha >= 40 && alpha <= 46));
             //? if <26.3 {
             assertInstanceOf(SubmitBufferSource.GlassShellGeometry.class, rear.render());
             assertInstanceOf(SubmitBufferSource.GlassShellGeometry.class, front.render());
@@ -225,11 +225,64 @@ class WashizuClientTileTest {
             assertTrue(back.stream().allMatch(vertex -> vertex.type == shellType && vertex.alpha <= 148f / 255f + 1e-6f));
             assertTrue(back.stream().anyMatch(vertex -> vertex.z > depth + .02f));
             assertTrue(front.stream().allMatch(vertex -> vertex.type == shellType
-                    && vertex.alpha >= 30f / 255f - 1e-6f && vertex.alpha <= 46f / 255f + 1e-6f));
+                    && vertex.alpha >= 40f / 255f - 1e-6f && vertex.alpha <= 46f / 255f + 1e-6f));
             assertTrue(front.stream().allMatch(vertex -> vertex.z < depth));
         }
     }
     //?}
+
+    @Test
+    void holeCaptionsAndSixDigitScoresClearEachOtherInEveryLanguageAndSeat() throws Exception {
+        for (String locale : List.of("zh_cn", "en_us", "ja_jp")) {
+            var path = "/assets/satori_mahjong/lang/" + locale + ".json";
+            try (var input = getClass().getResourceAsStream(path)) {
+                assertNotNull(input, path);
+                var lang = JsonParser.parseReader(new java.io.InputStreamReader(input,
+                        java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                String wind = lang.get("salasasa.center.wind.0").getAsString();
+                var captions = List.of(
+                        TableCenterRenderer.holeCaption(lang.get("salasasa.center.riichi_hand").getAsString()
+                                .formatted(wind, 4), -1),
+                        TableCenterRenderer.holeCaption(lang.get("salasasa.center.left").getAsString().formatted(67), 1),
+                        TableCenterRenderer.holeCaption(lang.get("salasasa.center.counters").getAsString().formatted(99, 99), 0));
+                for (int viewer = 0; viewer < 4; viewer++) {
+                    var placements = new ArrayList<org.joml.Vector4f>();
+                    for (var caption : captions) placements.add(labelBounds(List.of(caption), viewer));
+                    for (int seat = 0; seat < 4; seat++) {
+                        var score = TableCenterRenderer.holeScore(seat % 2 == 0 ? 100000 : -999999);
+                        placements.add(labelBounds(score, seat));
+                    }
+                    for (int i = 0; i < placements.size(); i++) {
+                        var a = placements.get(i);
+                        for (int j = i + 1; j < placements.size(); j++) {
+                            var b = placements.get(j);
+                            assertTrue(a.y < b.x || b.y < a.x || a.w < b.z || b.w < a.z,
+                                    () -> locale + ": " + a + " overlaps " + b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static org.joml.Vector4f labelBounds(List<TableCenterGlyphs.Label> labels, int seat) {
+        var bounds = new org.joml.Vector4f(Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY);
+        var turn = new org.joml.Matrix4f().rotateY((float) Math.toRadians(seat * 90));
+        for (var label : labels) {
+            float halfWidth = TableCenterGlyphs.quadWidth(label.value(), label.size()) / 2;
+            float halfHeight = TableCenterGlyphs.quadHalfHeight(label.size());
+            for (int x : new int[]{-1, 1}) for (int z : new int[]{-1, 1}) {
+                var point = turn.transformPosition(new org.joml.Vector3f(label.x() + x * halfWidth, 0,
+                        label.z() + z * halfHeight));
+                bounds.x = Math.min(bounds.x, point.x);
+                bounds.y = Math.max(bounds.y, point.x);
+                bounds.z = Math.min(bounds.z, point.z);
+                bounds.w = Math.max(bounds.w, point.z);
+            }
+        }
+        return bounds;
+    }
 
     @Test
     void guiTileStripsTransparentBitBeforeTextureLookup() {

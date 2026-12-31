@@ -180,12 +180,13 @@ class TableLayoutTest {
     }
 
     @Test
-    void fourHandsTouchAndKeepLeftAndOuterFeltMargins() {
+    void fourHandsTouchAndKeepSymmetricAlongAndOuterFeltMargins() {
         JsonObject raw = ProtocolTest.projection(0);
         hand(raw, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6);
         for (int seat = 0; seat < 4; seat++) {
             var tiles = group(view(raw), "hand", seat);
             float scale = tiles.getFirst().scale();
+            assertEquals(0, along(tiles.getFirst()) + along(tiles.getLast()), .00001f);
             assertTrue(along(tiles.getFirst()) - TileGeometry.WIDTH * scale / 2 + 1.342f >= .22f);
             for (int i = 0; i < tiles.size(); i++) {
                 double pitch = Math.toRadians(tiles.get(i).pitch());
@@ -476,9 +477,10 @@ class TableLayoutTest {
             var melds = group(view(raw), "meld", seat);
             assertEquals(16, melds.size());
             float left = Float.POSITIVE_INFINITY;
+            float right = Float.NEGATIVE_INFINITY;
             for (var tile : melds) {
                 left = Math.min(left, along(tile) - TileGeometry.flatWidth(tile.sideways()) / 2);
-                assertTrue(along(tile) + TileGeometry.flatWidth(tile.sideways()) / 2 <= 1.221f);
+                right = Math.max(right, along(tile) + TileGeometry.flatWidth(tile.sideways()) / 2);
                 assertTrue(
                         away(tile)
                                         + (tile.sideways()
@@ -487,6 +489,8 @@ class TableLayoutTest {
                                                 / 2
                                 < 1.342f);
             }
+            assertTrue(right < 1.342f);
+            assertEquals(-right, along(hand.getFirst()) - TileGeometry.WIDTH / 2, .00001f);
             assertTrue(
                     left - along(hand.getLast()) - TileGeometry.WIDTH * hand.getLast().scale() / 2
                             > .025f);

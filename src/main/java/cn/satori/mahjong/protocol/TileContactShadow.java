@@ -37,8 +37,10 @@ public final class TileContactShadow {
         float height = bottom - 1;
         // Emerging wall tiles beneath the shutter cast no shadow through the closed tabletop.
         if (height < -.003f || top >= lamp.y - .001f) return Optional.empty();
-        float spread = TileGeometry.WIDTH * .045f + Math.max(0, height) * .10f;
+        boolean projection = TileGeometry.isProjection(tile);
+        float spread = (projection ? .020f : TileGeometry.WIDTH * .045f) + Math.max(0, height) * .10f;
         float opacity = .26f * (float) Math.exp(-Math.max(0, height) / TileGeometry.WIDTH * .9f);
+        if (projection) opacity *= 1.4f;
         return Optional.of(
                 new Footprint(minX - spread, minZ - spread, maxX + spread, maxZ + spread, opacity));
     }

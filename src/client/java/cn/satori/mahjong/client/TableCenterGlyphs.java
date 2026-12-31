@@ -24,6 +24,17 @@ final class TableCenterGlyphs {
     private static final float WIDTH = ATLAS.get("width").getAsFloat();
     private static final float HEIGHT = ATLAS.get("height").getAsFloat();
 
+    record Label(String value, float x, float z, float size) {}
+
+    static float quadHalfHeight(float size) {
+        return size * CELL / EM / 2;
+    }
+
+    /** Conservative centered span including the atlas cell padding at both ends. */
+    static float quadWidth(String text, float size) {
+        return width(text, size) + 2 * quadHalfHeight(size);
+    }
+
     private static JsonObject load() {
         try (var reader =
                 new InputStreamReader(
@@ -62,7 +73,7 @@ final class TableCenterGlyphs {
         var matrix = pose.last();
         var glyphLayer = RenderCompat.entityTranslucent(SatoriMahjong.id("textures/gui/center-glyphs.png"));
         float cursor = left;
-        float half = size * CELL / EM / 2, u = TableCenter.UNIT;
+        float half = quadHalfHeight(size), u = TableCenter.UNIT;
         for (char c : text.toCharArray()) {
             JsonObject glyph = glyphOrNull(c);
             if (glyph == null) {

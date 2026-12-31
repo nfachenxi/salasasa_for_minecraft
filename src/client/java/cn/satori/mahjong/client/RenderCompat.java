@@ -16,8 +16,15 @@ import org.joml.Vector3f;
 
 public final class RenderCompat {
     public static final int FULL_BRIGHT = 0x00F000F0;
+    static final int TILE_STUDIO_LIGHT = 0x00D000D0;
 
     private RenderCompat() {}
+
+    static int tableTileLight(int packedLight) {
+        int block = Math.max(packedLight & 0xFFFF, TILE_STUDIO_LIGHT & 0xFFFF);
+        int sky = Math.max(packedLight >>> 16, TILE_STUDIO_LIGHT >>> 16);
+        return sky << 16 | block;
+    }
 
     public static RenderType entitySolid(ResourceLocation tex) {
         //? if >=1.21.11 {
@@ -53,7 +60,7 @@ public final class RenderCompat {
         //?}
     }
 
-    /** Opaque card stock uses the entity pipeline's depth test and depth writes. */
+    /** Studio tint is carried on the vertices. The print layer keeps the entity depth writes. */
     public static RenderType tileGlassInner(ResourceLocation tex) {
         return entitySolid(tex);
     }

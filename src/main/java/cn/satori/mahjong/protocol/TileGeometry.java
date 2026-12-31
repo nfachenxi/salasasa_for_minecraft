@@ -14,7 +14,10 @@ public final class TileGeometry {
     public static final int RIVER_ROWS = 4;
     public static final float RIVER_SCALE = .82f;
     public static final float WALL_SCALE = .92f;
-    public static final float GLASSMAP_SCALE = .97f;
+    // A lateral tilt foreshortens the spacing between projection slots in their own plane.
+    public static final float GLASSMAP_SCALE = .93f;
+    public static final float GLASSMAP_TILT = 20f;
+    public static final float DARK_PROJECTION_THICKNESS = .55f;
     public static final float WALL_AWAY = 1.025f;
     public static final float HAND_PITCH = WIDTH * ReferenceHandProjection.step();
     // MahjongBoard3D aligns six normal discards with each edge of the center panel.
@@ -37,12 +40,28 @@ public final class TileGeometry {
     }
 
     public static Matrix4f localTransform(TableScene.Tile tile) {
-        return (tile.viewTransform() == null ? new Matrix4f() : tile.viewTransform().matrix())
-                .translate(tile.x(), tile.y(), tile.z())
+        var transform = (tile.viewTransform() == null ? new Matrix4f() : tile.viewTransform().matrix())
+                .translate(tile.x(), tile.y(), tile.z());
+        if (tile.tiltTowardSeat() >= 0) {
+            // Table-space axis = up × direction to the viewing seat. Apply before the printed face's yaw.
+            double heading = Math.toRadians(tile.tiltTowardSeat() * 90);
+            transform.rotate((float) Math.toRadians(GLASSMAP_TILT),
+                    (float) Math.cos(heading), 0, -(float) Math.sin(heading));
+        }
+        return transform
                 .rotateY((float) Math.toRadians(tile.yaw()))
                 .rotateX((float) Math.toRadians(tile.pitch()))
                 .rotateZ((float) Math.toRadians(tile.roll()))
-                .scale(tile.scale());
+                .scale(tile.scale(), tile.scale(),
+                        tile.scale() * (isDarkProjection(tile) ? DARK_PROJECTION_THICKNESS : 1));
+    }
+
+    public static boolean isProjection(TableScene.Tile tile) {
+        return tile.key().startsWith("glassmap-");
+    }
+
+    public static boolean isDarkProjection(TableScene.Tile tile) {
+        return isProjection(tile) && tile.face() == -1;
     }
 
     public static float flatWidth(boolean sideways) {

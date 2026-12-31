@@ -10,7 +10,16 @@ import java.util.*;
 public final class TileOcclusion {
     public record Pose(String id, Matrix4f matrix) {}
 
-    public record Visibility(float[] ambient, float[] direct) {}
+    public record Visibility(float[] ambient, float[] direct) {
+        public float ambient(float u, float v) { return sample(ambient, u, v); }
+        public float direct(float u, float v) { return sample(direct, u, v); }
+
+        private static float sample(float[] values, float u, float v) {
+            float bottom = values[0] + u * (values[1] - values[0]);
+            float top = values[2] + u * (values[3] - values[2]);
+            return top + v * (bottom - top);
+        }
+    }
 
     private record Collider(
             String id,
@@ -45,6 +54,14 @@ public final class TileOcclusion {
     private final Map<String, List<List<Sample>>> samples = new HashMap<>();
     private int computed;
     private Vector3f lastLamp;
+
+    public static Pose tablePose(TableScene.Tile tile) {
+        float width = TileGeometry.WIDTH;
+        // The established resin volume is wider in Z than the projection's physical mesh.
+        float depth = TileGeometry.isProjection(tile) ? TileGeometry.THICKNESS / (2 * HALF[2]) : width;
+        return new Pose(tile.key(), new Matrix4f().scaling(1 / width)
+                .mul(TileGeometry.localTransform(tile)).scale(width, width, depth));
+    }
 
     public int computed() {
         return computed;

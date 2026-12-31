@@ -26,16 +26,8 @@ class ReferenceHandProjectionTest {
     }
 
     private static TableScene.Tile hand(int seat, int slot) {
-        var p =
-                new Vector3f(
-                                TableLayout.HAND_LEFT
-                                        + TileGeometry.WIDTH / 2
-                                        + slot * TileGeometry.HAND_PITCH,
-                                1.003f + TileGeometry.HEIGHT / 2,
-                                TableLayout.HAND_AWAY)
-                        .rotateY((float) Math.toRadians(seat * 90));
-        return new TableScene.Tile(
-                "hand-" + seat + "-" + slot, seat, 4, p.x, p.y, p.z, seat * 90, true, false);
+        return TableLayout.seatRow(13, false, List.of())
+                .handTile("hand-" + seat + "-" + slot, seat, 4, slot, false, false);
     }
 
     private static Matrix4f camera(double aspect, int seat) {
@@ -103,22 +95,10 @@ class ReferenceHandProjectionTest {
                 var projection = projection(aspect);
                 var stage = ReferenceHandProjection.fit(view, projection, (float) aspect, seat);
                 float left = Float.POSITIVE_INFINITY, right = Float.NEGATIVE_INFINITY;
+                var row = TableLayout.seatRow(14, true, List.of());
                 for (int slot = 0; slot < 14; slot++) {
-                    var tile = hand(seat, slot);
-                    if (slot == 13) {
-                        var offset =
-                                new Vector3f(TileGeometry.WIDTH * .4f, 0, 0)
-                                        .rotateY((float) Math.toRadians(seat * 90));
-                        tile =
-                                tile.pose(
-                                        tile.x() + offset.x,
-                                        tile.y(),
-                                        tile.z() + offset.z,
-                                        tile.yaw(),
-                                        tile.pitch(),
-                                        tile.face());
-                    }
-                    tile = ReferenceHandProjection.apply(tile, seat, stage);
+                    var tile = ReferenceHandProjection.apply(row.handTile("hand-" + seat + "-" + slot,
+                            seat, 4, slot, slot == 13, false), seat, stage);
                     for (float x : new float[] {-TileGeometry.WIDTH / 2, TileGeometry.WIDTH / 2})
                         for (float y :
                                 new float[] {-TileGeometry.HEIGHT / 2, TileGeometry.HEIGHT / 2})

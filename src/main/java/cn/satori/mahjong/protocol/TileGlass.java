@@ -17,12 +17,12 @@ public final class TileGlass {
     public static final int LAST_GLASS_FACE = 36;
 
     /** Inset embedded face relative to the full rounded tile. */
-    public static final float INNER_SCALE = 0.84f;
+    public static final float INNER_SCALE = 0.95f;
     // RoundedTileMesh face 4 spans local x ±0.47071066 and y ±0.64071065 in width units.
     public static final float INNER_HALF_WIDTH = 0.47071066f * TileGeometry.WIDTH * INNER_SCALE;
     public static final float INNER_HALF_HEIGHT = 0.64071065f * TileGeometry.WIDTH * INNER_SCALE;
-    /** Front/back embedded quads sit a hair apart so depth testing picks the camera-facing card. */
-    public static final float INNER_Z = TileGeometry.THICKNESS * 0.04f;
+    /** The embedded print sits close to the viewer-facing surface, inside the glass. */
+    public static final float INNER_Z = TileGeometry.THICKNESS * 0.30f;
 
     public record Vertex(float x, float y, float z, float u, float v,
                          float nx, float ny, float nz) {}
@@ -58,14 +58,18 @@ public final class TileGlass {
 
     /** Schlick-style edge response with a broader, dimmer reflection on rough surfaces. */
     public static int shellColor(int side, float normalDotView, float roughness, float coating) {
+        return shellColor(side, normalDotView, roughness, coating, 0);
+    }
+
+    public static int shellColor(int side, float normalDotView, float roughness, float coating, float highlight) {
         float grazing = 1f - Math.clamp(Math.abs(normalDotView), 0f, 1f);
         float gloss = 1f - Math.clamp(roughness, 0f, 1f);
-        float fresnel = grazing * grazing * grazing;
-        float reflection = coating * (fresnel * (.55f + .45f * gloss) + .12f * (1f - gloss) * grazing);
+        float fresnel = grazing * grazing;
+        float reflection = Math.clamp(coating * (fresnel * (.55f + .45f * gloss)
+                + .12f * (1f - gloss) * grazing + highlight * (.12f + .36f * fresnel)), 0, 1);
         float alpha = switch (side) {
-            case 4 -> .07f + .07f * reflection;
-            case 5 -> .12f + .06f * reflection;
-            default -> .40f + .18f * reflection;
+            case 4, 5 -> .16f + .02f * reflection;
+            default -> .45f + .13f * reflection;
         };
         float ice = side < 4 ? .50f + .50f * reflection : reflection;
         int red = Math.round(194 + 49 * ice);
@@ -75,9 +79,9 @@ public final class TileGlass {
 
     /** Retain selection cues while keeping the white paper and ink legible from either side. */
     public static int innerColor(int tint) {
-        int r = 170 + (tint >> 16 & 255) / 3;
-        int g = 170 + (tint >> 8 & 255) / 3;
-        int b = 170 + (tint & 255) / 3;
+        int r = 215 + (tint >> 16 & 255) * 40 / 255;
+        int g = 215 + (tint >> 8 & 255) * 40 / 255;
+        int b = 215 + (tint & 255) * 40 / 255;
         return INNER_ALPHA_BYTE << 24 | r << 16 | g << 8 | b;
     }
 

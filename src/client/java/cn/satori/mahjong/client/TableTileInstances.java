@@ -179,6 +179,7 @@ final class TableTileInstances implements AutoCloseable {
                                  + texture(Sampler0, texCoord + dx + dy)) * 0.25;
                 vec4 color = sampleColor * vertexColor;
                 if (color.a < 0.1) discard;
+                if ((tileHint & 128) != 0) color.rgb *= vec3(58.0, 78.0, 97.0) / 255.0;
                 vec4 surface = texture(Sampler1, texCoord);
                 vec3 normal = normalize(viewNormal);
                 vec2 visibility = vec2(
@@ -212,6 +213,9 @@ final class TableTileInstances implements AutoCloseable {
     };
     private static final Key[] FACES = new Key[46], VOID_FACES = new Key[27];
     private static final Key[] HONGQUE = new Key[150];
+    private static final Key[] DARK_SIDES = IntStream.range(0, 4)
+            .mapToObj(side -> new Key(side, TableTilePass.WHITE_TEX, SIDES[side].surface()))
+            .toArray(Key[]::new);
 
     static {
         for (int i = 0; i < FACES.length; i++)
@@ -250,6 +254,7 @@ final class TableTileInstances implements AutoCloseable {
     private final int uDoraElapsed;
     private final int uboInstances;
     private final int uboVisibility;
+    private final int sampler;
     private final List<Mesh> meshes;
     private final Map<Key, ArrayList<TilePose>> groups = new LinkedHashMap<>();
     private final ByteBuffer instancesBuf = MemoryUtil.memAlloc(CAPACITY * 128);
@@ -283,6 +288,12 @@ final class TableTileInstances implements AutoCloseable {
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uboVisibility);
         GL15.glBufferData(GL31.GL_UNIFORM_BUFFER, CAPACITY * 48L, GL15.GL_STREAM_DRAW);
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
+
+        sampler = GL33.glGenSamplers();
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
 
         meshes = IntStream.range(0, 6)
                 .mapToObj(side -> upload(IndexedTileMesh.faces().get(side), side == 4))
@@ -404,8 +415,11 @@ final class TableTileInstances implements AutoCloseable {
         var lens = TileLens.of(tile);
         var normal = TileLighting.instanceNormal(matrix, lens, lamp, up);
         for (int side = 0; side < 6; side++) {
-            groups.computeIfAbsent(side == 4 ? faceKey : SIDES[side], k -> new ArrayList<>())
-                    .add(new TilePose(matrix, normal, visibility.faceValues(tile.key(), side), style));
+            boolean darkSide = TileGeometry.isDarkProjection(tile) && side < DARK_SIDES.length;
+            Key material = darkSide ? DARK_SIDES[side] : side == 4 ? faceKey : SIDES[side];
+            groups.computeIfAbsent(material, k -> new ArrayList<>())
+                    .add(new TilePose(matrix, normal, visibility.faceValues(tile.key(), side),
+                            darkSide ? style | 128 : style));
         }
     }
 
@@ -462,6 +476,10 @@ final class TableTileInstances implements AutoCloseable {
 
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 0, uboInstances);
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 1, uboVisibility);
+        int colorSampler = GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, 0);
+        int surfaceSampler = GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, 1);
+        GL33.glBindSampler(0, sampler);
+        GL33.glBindSampler(1, sampler);
 
         int boundSide = -1;
         for (var entry : groups.entrySet()) {
@@ -471,18 +489,8 @@ final class TableTileInstances implements AutoCloseable {
             int[] ids = resolved.get(k);
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             GlStateManager._bindTexture(ids[0]);
-            // Restore 1.21.11 smooth rounded bevel filtering: CLAMP_TO_EDGE prevents UV wrap seam on corners,
-            // LINEAR eliminates jagged nearest-neighbor bevel pixels.
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
             GlStateManager._activeTexture(GL13.GL_TEXTURE1);
             GlStateManager._bindTexture(ids[1]);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
 
             if (boundSide != k.side()) {
                 boundSide = k.side();
@@ -519,6 +527,8 @@ final class TableTileInstances implements AutoCloseable {
         }
 
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
+        GL33.glBindSampler(0, colorSampler);
+        GL33.glBindSampler(1, surfaceSampler);
         GL30.glBindVertexArray(prevVao);
         GL20.glUseProgram(prevProg);
         for (int unit = 0; unit < prevBindings.length; unit++) {
@@ -542,6 +552,7 @@ final class TableTileInstances implements AutoCloseable {
         for (var m : meshes) m.close();
         GL15.glDeleteBuffers(uboInstances);
         GL15.glDeleteBuffers(uboVisibility);
+        GL33.glDeleteSamplers(sampler);
         GL20.glDeleteProgram(program);
         MemoryUtil.memFree(instancesBuf);
         MemoryUtil.memFree(visibilityBuf);

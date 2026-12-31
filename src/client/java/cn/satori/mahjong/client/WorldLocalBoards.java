@@ -300,24 +300,36 @@ final class WorldLocalBoards {
             var ids = casual && layout != null ? PlayBoard.ints(layout, "copy_ids") : List.<Integer>of();
             if (ids.size() == hand.size() && new HashSet<>(ids).size() == ids.size())
                 for (int i = 0; i < ids.size(); i++) copyIds.put(handKey(seat, i), ids.get(i));
+            List<List<Integer>> masks = new ArrayList<>();
+            if (p.has("combination_mask")) {
+                for (JsonElement m : p.getAsJsonArray("combination_mask")) {
+                    List<Integer> mask = new ArrayList<>();
+                    for (JsonElement e : m.getAsJsonArray()) mask.add(e.getAsInt());
+                    masks.add(mask);
+                }
+            }
+            List<TableScene.Tile> melds = new ArrayList<>();
+            SalasasaTableLayout.melds(melds, seat, masks, PlayBoard::face, casual, rule.equals("hongque"), holeWall);
+            boolean spacedDraw = draw && !order.isEmpty() && order.getLast() == hand.size() - 1;
+            var row = TableLayout.seatRow(order.size(), spacedDraw, melds);
             int position = 0;
             boolean project = deskProjection && seat != viewer;
             for (int i : order) {
                 int code = hand.get(i);
                 int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = question mark for competitive masking
-                boolean drawn = draw && i == hand.size() - 1 && position == hand.size() - 1;
+                boolean drawn = spacedDraw && position == order.size() - 1;
                 if (drawn) drawnKeys.add(handKey(seat, i));
                 // Stand hand tiles upright in both casual (faces visible) and competitive (question marks) modes.
-                list.add(TableLayout.handTile(
+                var standing = row.handTile(
                                 handKey(seat, i),
                                 seat,
                                 face,
                                 position,
-                                1,
                                 drawn,
                                 PlayBoard.bool(p, "settlement_revealed"))
-                        .withTransparent(WashizuTiles.isTransparent(code)));
-                if (project) list.add(TableLayout.glassMapTile(seat, viewer, code, position, drawn));
+                        .withTransparent(WashizuTiles.isTransparent(code));
+                list.add(standing);
+                if (project) list.add(TableLayout.glassMapTile(standing, viewer, code, position));
                 position++;
             }
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
@@ -339,15 +351,7 @@ final class WorldLocalBoards {
                                 sideways.get(i))
                         .withTransparent(WashizuTiles.isTransparent(rawRiver)));
             }
-            List<List<Integer>> melds = new ArrayList<>();
-            if (p.has("combination_mask")) {
-                for (JsonElement m : p.getAsJsonArray("combination_mask")) {
-                    List<Integer> mask = new ArrayList<>();
-                    for (JsonElement e : m.getAsJsonArray()) mask.add(e.getAsInt());
-                    melds.add(mask);
-                }
-            }
-            SalasasaTableLayout.melds(list, seat, melds, PlayBoard::face, casual, rule.equals("hongque"), holeWall);
+            row.appendMelds(list, melds);
             List<Integer> flowers = PlayBoard.ints(p, "huapai_list");
             for (int i = 0; i < flowers.size(); i++) {
                 list.add(SalasasaTableLayout.flower(seat, i, PlayBoard.face(flowers.get(i))));

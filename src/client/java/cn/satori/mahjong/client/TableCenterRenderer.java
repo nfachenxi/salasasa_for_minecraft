@@ -10,6 +10,8 @@ import com.mojang.math.Axis;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.List;
+
 /** Native rendering of the same center square, score ring and wind badges as MahjongBoard3D. */
 final class TableCenterRenderer {
     private static final float OUTER_BORDER_Y = TableCenter.SCORE_SURFACE_Y - TableCenter.PRINT_LAYER_STEP;
@@ -61,7 +63,7 @@ final class TableCenterRenderer {
                 text(wind(info.wind()), -135, 137, 27, 0xFFF3EEE2, pose, buffers);
                 rect(-47, 162, 47, 165, MARKING_Y,
                         info.active() ? activeBarColor : 0xFF43534F, pose, buffers);
-                score(info.score(), 136, 31, 21, 0xFFEEF2F7, pose, buffers);
+                labels(holeScore(info.score()), 0xFFEEF2F7, pose, buffers);
                 pose.popPose();
                 continue;
             }
@@ -113,11 +115,11 @@ final class TableCenterRenderer {
             default -> tr("salasasa.center.riichi_hand", wind(center.roundWind()), center.round());
         };
         if (holeWall) {
-            holeCaption(hand, -52, -112, 0xFFF0D489, pose, buffers);
-            holeCaption(tr("salasasa.center.left", center.remaining()), 52, -112, 0xFFCFE0F2, pose, buffers);
+            label(holeCaption(hand, -1), 0xFFF0D489, pose, buffers);
+            label(holeCaption(tr("salasasa.center.left", center.remaining()), 1), 0xFFCFE0F2, pose, buffers);
             if (center.ruleMode().equals("riichi"))
-                holeCaption(tr("salasasa.center.counters", center.honba(), center.kyotaku()),
-                        0, 112, 0xFFDBE1DD, pose, buffers);
+                label(holeCaption(tr("salasasa.center.counters", center.honba(), center.kyotaku()), 0),
+                        0xFFDBE1DD, pose, buffers);
             pose.popPose();
             return;
         }
@@ -154,21 +156,40 @@ final class TableCenterRenderer {
 
     private void score(
             int value, float radius, float mainSize, float smallSize, int color, PoseStack pose, RenderBuffers buffers) {
+        labels(scoreLabels(value, radius, mainSize, smallSize), color, pose, buffers);
+    }
+
+    static List<TableCenterGlyphs.Label> holeScore(int value) {
+        return scoreLabels(value, 134, 20, 15);
+    }
+
+    private static List<TableCenterGlyphs.Label> scoreLabels(
+            int value, float radius, float mainSize, float smallSize) {
         String all = Integer.toString(value);
         boolean split = Math.abs((long) value) >= 100;
         String high = split ? all.substring(0, all.length() - 2) : all;
         String low = split ? all.substring(all.length() - 2) : "";
         float large = TableCenterGlyphs.width(high, mainSize), small = TableCenterGlyphs.width(low, smallSize);
         float width = large + small;
-        text(high, -width / 2 + large / 2, radius, mainSize, color, pose, buffers);
-        if (split) text(low, width / 2 - small / 2, radius + (mainSize - smallSize) * .4375f,
-                smallSize, color, pose, buffers);
+        var leading = new TableCenterGlyphs.Label(high, -width / 2 + large / 2, radius, mainSize);
+        if (!split) return List.of(leading);
+        return List.of(leading, new TableCenterGlyphs.Label(low, width / 2 - small / 2,
+                radius + (mainSize - smallSize) * .4375f, smallSize));
     }
 
-    private void holeCaption(String value, float x, float z, int color, PoseStack pose, RenderBuffers buffers) {
-        float width = x == 0 ? 190 : 94;
-        float size = Math.min(21, width / TableCenterGlyphs.width(value, 1));
-        text(value, x, z, size, color, pose, buffers);
+    static TableCenterGlyphs.Label holeCaption(String value, int column) {
+        // An inner caption lane and an outer score lane leave a third lane for the riichi stick.
+        float width = column == 0 ? 180 : 90;
+        float size = Math.min(14, width / TableCenterGlyphs.quadWidth(value, 1));
+        return new TableCenterGlyphs.Label(value, column * 49, column == 0 ? 108 : -108, size);
+    }
+
+    private void labels(List<TableCenterGlyphs.Label> labels, int color, PoseStack pose, RenderBuffers buffers) {
+        for (var label : labels) label(label, color, pose, buffers);
+    }
+
+    private void label(TableCenterGlyphs.Label label, int color, PoseStack pose, RenderBuffers buffers) {
+        text(label.value(), label.x(), label.z(), label.size(), color, pose, buffers);
     }
 
     private void text(
