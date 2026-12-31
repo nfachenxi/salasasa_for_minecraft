@@ -216,7 +216,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         var tiles = board.presentation.peek(board.scene().sampleForRender(now),
                 board.canPeekMeld(board.viewer) ? board.viewer : -1);
         tiles = board.renderHandDrags(tiles.stream().map(board::liftDiscardSelection).toList());
-        return board.showsGlassDesk() ? tiles : visibleGlassMappings(tiles, false, -1, null);
+        return board.showsGlassDesk() ? TableLayout.alignGlassMaps(tiles) : visibleGlassMappings(tiles, false, -1, null);
     }
 
     private static List<TableScene.Tile> visibleGlassMappings(

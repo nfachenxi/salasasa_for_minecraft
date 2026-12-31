@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TableScene;
+import cn.satori.mahjong.protocol.TileGeometry;
 import cn.satori.mahjong.protocol.WashizuTiles;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -105,6 +106,24 @@ class WashizuClientTileTest {
     *///?}
 
     //? if <1.21.9 {
+    @Test
+    void coreGl32WithoutSamplerExtensionUsesTextureObjectSampling() {
+        var legacy = TableTileInstances.SamplerBindings.capture(TableTileInstances.supportsSamplers(false, false),
+                unit -> fail("OpenGL 3.2 without the extension must not query a sampler"));
+        legacy.restore((unit, sampler) -> fail("OpenGL 3.2 without the extension must not bind a sampler"));
+        for (boolean core : List.of(false, true)) {
+            var queried = new ArrayList<Integer>();
+            var rebound = new ArrayList<Integer>();
+            var supported = TableTileInstances.SamplerBindings.capture(TableTileInstances.supportsSamplers(core, !core), unit -> {
+                queried.add(unit);
+                return 7 + unit;
+            });
+            supported.restore((unit, sampler) -> rebound.addAll(List.of(unit, sampler)));
+            assertEquals(List.of(0, 1), queried);
+            assertEquals(List.of(0, 7, 1, 8), rebound);
+        }
+    }
+
     private static final class LegacyVertex {
         final RenderType type;
         final float x, y, z;
@@ -641,6 +660,76 @@ class WashizuClientTileTest {
                 if (count == 14) assertEquals(cn.satori.mahjong.protocol.TileGeometry.HAND_PITCH
                                 + cn.satori.mahjong.protocol.TileGeometry.WIDTH * .4f,
                         Math.abs(projected.get(13).z() - projected.get(12).z()), .0001f);
+            }
+        }
+    }
+
+    @Test
+    void tiltedRackHandsAndBaseStayInsideFeltAndClearProjectionAndFourthRiver() {
+        for (int seat = 0; seat < 4; seat++) {
+            var row = TableLayout.seatRow(14, true, List.of());
+            var standing = row.handTile("hand-" + seat + "-drawn", seat, 5, 13, true, false);
+            var fourthRiver = TableLayout.tile("river-" + seat + "-18", seat, 5, 0,
+                    TileGeometry.CENTER_HALF + .11f + 3 * .13f, false, false);
+            for (int viewer : List.of(-1, (seat + 1) % 4, (seat + 2) % 4)) {
+                var projection = TableLayout.glassMapTile(standing, viewer, 15 | FLAG, 13);
+                float projectedFar = depthBounds(projection)[1];
+                assertTrue(depthBounds(projection)[0] > depthBounds(fourthRiver)[1]);
+                for (var mode : HandViewMode.values()) {
+                    float[] hand = depthBounds(mode.apply(standing));
+                    assertTrue(hand[1] <= TableLayout.FELT_EDGE, mode.name());
+                    assertTrue(hand[0] > projectedFar, mode.name());
+                }
+                assertTrue(HandViewMode.RACK_AWAY + TableRackModel.BASE_HALF_DEPTH <= TableLayout.FELT_EDGE);
+                assertTrue(HandViewMode.RACK_AWAY - TableRackModel.BASE_HALF_DEPTH > projectedFar);
+            }
+        }
+    }
+
+    private static float[] depthBounds(TableScene.Tile tile) {
+        var model = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-tile.seat() * 90))
+                .mul(TileGeometry.localTransform(tile));
+        float min = Float.POSITIVE_INFINITY;
+        float max = Float.NEGATIVE_INFINITY;
+        for (int corner = 0; corner < 8; corner++) {
+            float away = model.transformPosition(cn.satori.mahjong.protocol.TileOutline.corner(corner)).z;
+            min = Math.min(min, away);
+            max = Math.max(max, away);
+        }
+        return new float[]{min, max};
+    }
+
+    @Test
+    void liveAndWorldGuobiaoRowsCenterHandsWithMeldsAndFlowers() {
+        for (boolean hasMeld : List.of(false, true)) {
+            int handCount = hasMeld ? 10 : 13;
+            var packet = washizuPacket(java.util.Collections.nCopies(handCount, 0), false);
+            var info = packet.getAsJsonObject("game_info");
+            info.addProperty("room_rule", "guobiao");
+            info.addProperty("sub_rule", "guobiao/standard");
+            info.addProperty("washizu_layouts", false);
+            var p = info.getAsJsonArray("players_info").get(1).getAsJsonObject();
+            p.addProperty("hand_tiles_count", handCount);
+            p.add("huapai_list", JsonParser.parseString("[51,52,53,54,55,56,57,58]"));
+            if (hasMeld) p.add("combination_mask", JsonParser.parseString("[[1,11,0,11,0,11]]"));
+            var board = new PlayBoard(null);
+            board.accept(packet);
+            for (var tiles : List.of(board.tiles(), WorldLocalBoards.build(info, null, 1).tiles())) {
+                var hand = tiles.stream().filter(t -> t.standing() && t.seat() == 1).toList();
+                var exposed = tiles.stream().filter(t -> t.seat() == 1 &&
+                        (t.key().startsWith("flower-") || t.key().startsWith("meld-"))).toList();
+                assertEquals(handCount, hand.size());
+                assertEquals(hasMeld ? 11 : 8, exposed.size());
+                float left = TableLayout.along(hand.getFirst()) - TileGeometry.WIDTH / 2;
+                float handEnd = TableLayout.along(hand.getLast()) + TileGeometry.WIDTH / 2;
+                float right = Float.NEGATIVE_INFINITY;
+                for (var tile : exposed) {
+                    float half = TileGeometry.flatWidth(tile.sideways()) * tile.scale() / 2;
+                    assertTrue(TableLayout.along(tile) - half > handEnd + .025f);
+                    right = Math.max(right, TableLayout.along(tile) + half);
+                }
+                assertEquals(-left, right, .00001f);
+                assertTrue(right <= TableLayout.FELT_EDGE);
             }
         }
     }

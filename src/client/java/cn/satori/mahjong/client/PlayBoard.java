@@ -1910,10 +1910,11 @@ final class PlayBoard {
             Seat s = seats[seat];
             List<Integer> order = displayOrder(s);
             boolean spacedDraw = !order.isEmpty() && separateDraw(s) && order.getLast() == s.hand.size() - 1;
-            List<Tile> melds = new ArrayList<>();
-            SalasasaTableLayout.melds(melds, seat, s.melds, PlayBoard::face,
+            List<Tile> exposed = new ArrayList<>();
+            SalasasaTableLayout.melds(exposed, seat, s.melds, PlayBoard::face,
                     canPeekMeld(seat), channel.equals("hongque"), washizuHoleWall);
-            var row = TableLayout.seatRow(order.size(), spacedDraw, melds);
+            SalasasaTableLayout.flowers(exposed, seat, s.flowers, PlayBoard::face);
+            var row = TableLayout.seatRow(order.size(), spacedDraw, exposed);
             int position = 0;
             boolean project = washizuDeskProjection && !ended && seat != viewer;
             for (int index : order) {
@@ -1963,9 +1964,7 @@ final class PlayBoard {
                                         s.sideways.get(i))
                                 .withTransparent(WashizuTiles.isTransparent(rawRiver)));
             }
-            row.appendMelds(list, melds);
-            for (int i = 0; i < s.flowers.size(); i++)
-                list.add(SalasasaTableLayout.flower(seat, i, face(s.flowers.get(i))));
+            row.appendExposed(list, exposed);
             if (s.bloodWinTile >= 0)
                 list.add(SalasasaTableLayout.sichuanWinTile(seat, s.flowers.size(), face(s.bloodWinTile), s.bloodWinSelfDraw));
             if (s.stick && (channel.equals("riichi") || channel.equals("shanxi")))

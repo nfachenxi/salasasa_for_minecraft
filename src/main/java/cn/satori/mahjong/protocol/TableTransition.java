@@ -135,7 +135,7 @@ final class TableTransition {
         float end = Math.max(.15f, time);
         for (Tile next : after) {
             if (next.key().startsWith("glassmap-")) {
-                // The projection is a floor display. A slot changes content without flipping or flying.
+                // Keep the floor pose stable. Sampling follows the corresponding hand's lateral motion.
                 paths.add(new Path(next, next, 0, end, 0, false, false, false));
                 continue;
             }
@@ -450,12 +450,12 @@ final class TableTransition {
         float time = elapsed(now);
         if (time >= duration) return target.stream().map(viewTransform).toList();
         if (opening) return opening(time, viewTransform);
-        if (exchange != null) return exchange.sample(time, viewTransform);
+        if (exchange != null) return TableLayout.alignGlassMaps(exchange.sample(time, viewTransform));
         List<Tile> frame = new ArrayList<>();
         for (Path path : paths) frame.add(pose(path, time, viewTransform));
         if (time < Math.min(.16f / speed, duration / 2))
             frame.addAll(removed.stream().map(viewTransform).toList());
-        return List.copyOf(frame);
+        return TableLayout.alignGlassMaps(List.copyOf(frame));
     }
 
     private static Tile pose(Path path, float time, UnaryOperator<Tile> viewTransform) {

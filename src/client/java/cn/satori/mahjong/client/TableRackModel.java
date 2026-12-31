@@ -19,9 +19,7 @@ import java.util.Map;
  * with modular undistorted end-ornaments and smooth dynamic width shrinking on Chi / Peng / Gang.
  */
 final class TableRackModel {
-    private static final float HAND_AWAY =
-            1.342f - Math.max(.015f + TileGeometry.HEIGHT / 2, .055f + TileGeometry.THICKNESS / 2)
-                    + HandViewMode.EDGE_PUSH;
+    static final float BASE_HALF_DEPTH = .82f / 16;
 
     /**
      * Modular parts:
@@ -51,7 +49,7 @@ final class TableRackModel {
 
     TableRackModel() {
         ModelPart unitBase = ElectricTableModel.bake(
-                CubeListBuilder.create().addBox(-8.0f, 0.0f, -0.82f, 16.0f, 0.16f, 1.64f));
+                CubeListBuilder.create().addBox(-8.0f, 0.0f, -16 * BASE_HALF_DEPTH, 16.0f, 0.16f, 32 * BASE_HALF_DEPTH));
 
         // 1. CLASSIC (原版 — 羽翼流光)
         meshes.put(HandViewMode.RackShape.CLASSIC, new Mesh(
@@ -165,8 +163,8 @@ final class TableRackModel {
         float angle = -seat * (float) Math.PI / 2;
         float cos = (float) Math.cos(angle);
         float sin = (float) Math.sin(angle);
-        float rx = centerAlong * cos - HAND_AWAY * sin;
-        float rz = centerAlong * sin + HAND_AWAY * cos;
+        float rx = centerAlong * cos - HandViewMode.RACK_AWAY * sin;
+        float rz = centerAlong * sin + HandViewMode.RACK_AWAY * cos;
 
         float rad = (float) Math.toRadians(mode.pitch);
         float halfHeight =

@@ -1,12 +1,13 @@
 package cn.satori.mahjong.protocol;
 
+import static cn.satori.mahjong.protocol.TableLayout.FELT_EDGE;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntUnaryOperator;
 
 /** World-space placement of Salasasa's recorded and live combination masks, relative to each seat. */
 public final class SalasasaTableLayout {
-    private static final float FELT_EDGE = 1.342f;
     private static final float GROUP_GAP = .014f;
 
     private SalasasaTableLayout() {}
@@ -117,19 +118,32 @@ public final class SalasasaTableLayout {
         }
     }
 
-    public static TableScene.Tile flower(int seat, int index, int face) {
-        // Match river tile scale (0.82f) so placed flowers never look oversized next to discards.
+    /** Pack flowers against the right end of the seat row, in the lanes inside the wall. */
+    public static void flowers(List<TableScene.Tile> output, int seat, List<Integer> flowers, IntUnaryOperator face) {
+        if (flowers.isEmpty()) return;
+        // Guobiao has eight flowers. Shanghai can expose honor tiles in the same two lanes.
+        int columns = flowers.size() <= 8 ? Math.min(flowers.size(), 4) : (flowers.size() + 1) / 2;
+        float scale = TileGeometry.RIVER_SCALE * Math.min(1, 4f / columns);
+        float y = 1.002f + TileGeometry.THICKNESS * scale / 2;
+        for (int i = 0; i < flowers.size(); i++) {
+            float along = -(columns - 1 - i % columns) * TileGeometry.PITCH * scale - TileGeometry.WIDTH * scale / 2;
+            var tile = TableLayout.tile("flower-" + seat + "-" + i, seat, face.applyAsInt(flowers.get(i)),
+                    along, flowerAway(i / columns), false, false);
+            output.add(tile.pose(tile.x(), y, tile.z(), tile.yaw(), tile.pitch(), tile.face()).scaled(scale));
+        }
+    }
+
+    private static float flowerAway(int row) {
         float s = TileGeometry.RIVER_SCALE;
-        float along = .445f + (index % 4) * TileGeometry.PITCH * s;
         float outerWallClearance = TileGeometry.WALL_AWAY - TileGeometry.HEIGHT * TileGeometry.WALL_SCALE / 2
                 - TileGeometry.WIDTH * s - TileGeometry.GAP * s;
-        float away = outerWallClearance - TileGeometry.HEIGHT * s / 2
-                + (index / 4 - 1) * (TileGeometry.HEIGHT + TileGeometry.GAP) * s;
-        return TableLayout.tile("flower-" + seat + "-" + index, seat, face, along, away, false, false);
+        return outerWallClearance - TileGeometry.HEIGHT * s / 2
+                + (row - 1) * (TileGeometry.HEIGHT + TileGeometry.GAP) * s;
     }
 
     public static TableScene.Tile sichuanWinTile(int seat, int index, int face, boolean selfDraw) {
-        var slot = flower(seat, index, face);
+        float along = .445f + (index % 4) * TileGeometry.PITCH * TileGeometry.RIVER_SCALE;
+        var slot = TableLayout.tile("flower-" + seat + "-" + index, seat, face, along, flowerAway(index / 4), false, false);
         return new TableScene.Tile("sichuan-win-" + seat, seat, face, slot.x(), slot.y(), slot.z(),
                 slot.yaw(), false, false, selfDraw ? 90 : -90, slot.scale());
     }

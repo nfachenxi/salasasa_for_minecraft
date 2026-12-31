@@ -32,7 +32,6 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
-import org.lwjgl.opengl.GL33;
 //?}
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -272,8 +271,7 @@ public final class TableTilePass {
         int savedUniformBuffer = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
         var savedInstances = UniformBinding.capture(0);
         var savedVisibility = UniformBinding.capture(1);
-        int savedColorSampler = GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, 0);
-        int savedSurfaceSampler = GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, 1);
+        var savedSamplers = TableTileInstances.SamplerBindings.capture();
         var savedTextures = TextureState.capture();
         boolean savedDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean savedBlend = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -361,8 +359,7 @@ public final class TableTilePass {
             savedInstances.restore();
             savedVisibility.restore();
             GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, savedUniformBuffer);
-            GL33.glBindSampler(0, savedColorSampler);
-            GL33.glBindSampler(1, savedSurfaceSampler);
+            savedSamplers.restore();
             savedTextures.restore();
             RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
             RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);

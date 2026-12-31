@@ -84,7 +84,7 @@ final class WorldLocalBoards {
                 var drag = drags[seat];
                 if (drag.active(now)) frame = drag.apply(frame, seat, handKey(seat, drag.index), true, now);
             }
-            return frame;
+            return TableLayout.alignGlassMaps(frame);
         }
 
         private static float smooth(float value) {
@@ -308,10 +308,12 @@ final class WorldLocalBoards {
                     masks.add(mask);
                 }
             }
-            List<TableScene.Tile> melds = new ArrayList<>();
-            SalasasaTableLayout.melds(melds, seat, masks, PlayBoard::face, casual, rule.equals("hongque"), holeWall);
+            List<TableScene.Tile> exposed = new ArrayList<>();
+            SalasasaTableLayout.melds(exposed, seat, masks, PlayBoard::face, casual, rule.equals("hongque"), holeWall);
+            List<Integer> flowers = PlayBoard.ints(p, "huapai_list");
+            SalasasaTableLayout.flowers(exposed, seat, flowers, PlayBoard::face);
             boolean spacedDraw = draw && !order.isEmpty() && order.getLast() == hand.size() - 1;
-            var row = TableLayout.seatRow(order.size(), spacedDraw, melds);
+            var row = TableLayout.seatRow(order.size(), spacedDraw, exposed);
             int position = 0;
             boolean project = deskProjection && seat != viewer;
             for (int i : order) {
@@ -351,11 +353,7 @@ final class WorldLocalBoards {
                                 sideways.get(i))
                         .withTransparent(WashizuTiles.isTransparent(rawRiver)));
             }
-            row.appendMelds(list, melds);
-            List<Integer> flowers = PlayBoard.ints(p, "huapai_list");
-            for (int i = 0; i < flowers.size(); i++) {
-                list.add(SalasasaTableLayout.flower(seat, i, PlayBoard.face(flowers.get(i))));
-            }
+            row.appendExposed(list, exposed);
             if (rule.equals("sichuan") && p.has("blood_hu_tile"))
                 list.add(SalasasaTableLayout.sichuanWinTile(seat, flowers.size(),
                         PlayBoard.face(PlayBoard.number(p, "blood_hu_tile", 0)), PlayBoard.bool(p, "blood_hu_zimo")));

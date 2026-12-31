@@ -291,6 +291,43 @@ class TransparentTileRenderTest {
     }
 
     @Test
+    void eachProjectionFollowsItsStandingSlotThroughoutTheFourteenthDraw() {
+        for (int seat = 0; seat < 4; seat++) {
+            int viewer = (seat + 1) % 4;
+            var before = ProtocolTest.projection(viewer);
+            before.getAsJsonObject("public").addProperty("washizu_layouts", true);
+            before.getAsJsonObject("public").getAsJsonArray("hand_counts").set(seat, new com.google.gson.JsonPrimitive(13));
+            var after = before.deepCopy();
+            after.getAsJsonObject("public").getAsJsonArray("hand_counts").set(seat, new com.google.gson.JsonPrimitive(14));
+            after.getAsJsonObject("display").getAsJsonArray("drawn_seats").set(seat, new com.google.gson.JsonPrimitive(true));
+            var game = UUID.fromString(before.get("game_id").getAsString());
+            int drawingSeat = seat;
+            var previous = TableLayout.layout(new BoardFixture(before, game, viewer));
+            var target = TableLayout.layout(new BoardFixture(after, game, viewer));
+            var events = com.google.gson.JsonParser.parseString("[{\"type\":\"tsumo\",\"actor\":" + seat + "}]").getAsJsonArray();
+            var motion = new TableTransition(previous, target, events, 0, TableWall.counted(1).withHole(true));
+            String slotKey = "glassmap-" + seat + "-0";
+            float start = TableLayout.along(single(previous, t -> t.key().equals(slotKey)));
+            float end = TableLayout.along(single(target, t -> t.key().equals(slotKey)));
+            assertEquals(TileGeometry.WIDTH * .7f, start - end, .00001f);
+            assertEquals((start + end) / 2,
+                    TableLayout.along(single(motion.sample(60_000_000), t -> t.key().equals(slotKey))), .00001f);
+            for (int ms = 0; ms <= 160; ms += 4) {
+                var frame = motion.sample(ms * 1_000_000L);
+                var copies = frame.stream().filter(t -> TileGeometry.isProjection(t) && t.seat() == drawingSeat).toList();
+                assertEquals(14, copies.size());
+                for (var copy : copies) {
+                    var hand = single(frame, t -> t.key().equals(copy.projectionHandKey()));
+                    assertEquals(TableLayout.along(hand), TableLayout.along(copy), 0f);
+                    assertEquals(-1, copy.face());
+                    assertEquals(90, copy.pitch());
+                    assertEquals(1.062f, copy.y(), .00001f);
+                }
+            }
+        }
+    }
+
+    @Test
     void fourRealMeldsAndRiversClearAllPublicProjectionSlotsAndTheDoraRack() {
         var openKan = List.of(1, 11, 0, 11, 0, 11, 0, 11);
         var secondOpenKan = List.of(0, 22, 1, 22, 0, 22, 0, 22);
@@ -315,7 +352,7 @@ class TransparentTileRenderTest {
                     SalasasaTableLayout.melds(packed, seat, combination.subList(0, groups),
                             TableWall::face, false, false, true);
                     var row = TableLayout.seatRow(count, true, packed);
-                    row.appendMelds(melds, packed);
+                    row.appendExposed(melds, packed);
                     for (int slot = 0; slot < count; slot++) {
                         var hand = row.handTile("hand-" + seat + "-" + slot, seat, 37, slot, slot == count - 1, false);
                         standing.add(hand);

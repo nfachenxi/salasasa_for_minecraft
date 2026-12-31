@@ -75,8 +75,8 @@ class SalasasaTableLayoutTest {
             int handCount = 14 - 3 * masks.size();
             var row = TableLayout.seatRow(handCount, true, tiles);
             var placed = new ArrayList<TableScene.Tile>();
-            row.appendMelds(placed, tiles);
-            float previousLeft = row.meldRight();
+            row.appendExposed(placed, tiles);
+            float previousLeft = row.exposedRight();
             for (var piece : placed) {
                 float halfWidth = TileGeometry.flatWidth(piece.sideways()) / 2;
                 float halfDepth = TileGeometry.flatWidth(!piece.sideways()) / 2;
@@ -213,10 +213,12 @@ class SalasasaTableLayoutTest {
     @Test
     void flowerRowsFaceTheirSeatAndStayBetweenTheRiverAndTheWall() {
         for (int seat=0;seat<4;seat++) {
-            var first=SalasasaTableLayout.flower(seat,0,38);
-            var fifth=SalasasaTableLayout.flower(seat,4,42);
+            var flowers = new ArrayList<TableScene.Tile>();
+            SalasasaTableLayout.flowers(flowers, seat, List.of(38,39,40,41,42), face -> face);
+            var first=flowers.getFirst();
+            var fifth=flowers.get(4);
             for(int i=1;i<4;i++) {
-                var next=SalasasaTableLayout.flower(seat,i,38+i);
+                var next=flowers.get(i);
                 assertEquals(along(first)+TileGeometry.PITCH*TileGeometry.RIVER_SCALE*i,along(next),EPSILON);
                 assertEquals(away(first),away(next),EPSILON);
                 assertEquals(first.yaw(),next.yaw(),EPSILON);

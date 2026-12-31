@@ -19,10 +19,12 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.*;
+import java.util.function.BiConsumer;
+import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
 /**
- * True OpenGL 3.3 GPU-instanced rounded tile renderer for MC 1.21.1.
+ * OpenGL 3.2 GPU-instanced rounded tile renderer for MC 1.21.1.
  * Uploads the 6 static IndexedTileMesh VAOs once and renders all tiles in instanced batches
  * with the exact satoriTileResin studio shader, optical hand lens, TileOcclusion AO, and tileHint highlights.
  */
@@ -30,11 +32,11 @@ final class TableTileInstances implements AutoCloseable {
     private static final int CAPACITY = 128;
 
     private static final String VERTEX_SRC = """
-            #version 330 core
-            layout(location = 0) in vec3 Position;
-            layout(location = 1) in vec2 UV0;
-            layout(location = 2) in vec3 Normal;
-            layout(location = 3) in float PrintedRole;
+            #version 150
+            in vec3 Position;
+            in vec2 UV0;
+            in vec3 Normal;
+            in float PrintedRole;
 
             uniform mat4 ModelViewMat;
             uniform mat4 ProjMat;
@@ -100,7 +102,7 @@ final class TableTileInstances implements AutoCloseable {
             """;
 
     private static final String FRAGMENT_SRC = """
-            #version 330 core
+            #version 150
             uniform sampler2D Sampler0;
             uniform sampler2D Sampler1;
             uniform float DoraElapsed;
@@ -289,15 +291,52 @@ final class TableTileInstances implements AutoCloseable {
         GL15.glBufferData(GL31.GL_UNIFORM_BUFFER, CAPACITY * 48L, GL15.GL_STREAM_DRAW);
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
 
-        sampler = GL33.glGenSamplers();
-        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        sampler = supportsSamplers() ? createSampler() : 0;
 
         meshes = IntStream.range(0, 6)
                 .mapToObj(side -> upload(IndexedTileMesh.faces().get(side), side == 4))
                 .toList();
+    }
+
+    private static int createSampler() {
+        int sampler = GL33.glGenSamplers();
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        return sampler;
+    }
+
+    private static boolean supportsSamplers() {
+        var caps = GL.getCapabilities();
+        return supportsSamplers(caps.OpenGL33, caps.GL_ARB_sampler_objects);
+    }
+
+    static boolean supportsSamplers(boolean core33, boolean arbSamplerObjects) {
+        return core33 || arbSamplerObjects;
+    }
+
+    record SamplerBindings(int color, int surface) {
+        static SamplerBindings capture() {
+            return capture(supportsSamplers(), TableTileInstances::currentSampler);
+        }
+
+        static SamplerBindings capture(boolean supported, IntUnaryOperator read) {
+            return supported ? new SamplerBindings(read.applyAsInt(0), read.applyAsInt(1))
+                    : new SamplerBindings(-1, -1);
+        }
+
+        void restore() { restore(GL33::glBindSampler); }
+
+        void restore(BiConsumer<Integer, Integer> bind) {
+            if (color < 0) return;
+            bind.accept(0, color);
+            bind.accept(1, surface);
+        }
+    }
+
+    private static int currentSampler(int unit) {
+        return GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, unit);
     }
 
     private static int compileProgram() {
@@ -306,6 +345,10 @@ final class TableTileInstances implements AutoCloseable {
         int prog = GL20.glCreateProgram();
         GL20.glAttachShader(prog, vs);
         GL20.glAttachShader(prog, fs);
+        GL20.glBindAttribLocation(prog, 0, "Position");
+        GL20.glBindAttribLocation(prog, 1, "UV0");
+        GL20.glBindAttribLocation(prog, 2, "Normal");
+        GL20.glBindAttribLocation(prog, 3, "PrintedRole");
         GL20.glLinkProgram(prog);
         if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
             String log = GL20.glGetProgramInfoLog(prog);
@@ -476,10 +519,11 @@ final class TableTileInstances implements AutoCloseable {
 
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 0, uboInstances);
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 1, uboVisibility);
-        int colorSampler = GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, 0);
-        int surfaceSampler = GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, 1);
-        GL33.glBindSampler(0, sampler);
-        GL33.glBindSampler(1, sampler);
+        var samplerBindings = SamplerBindings.capture(sampler != 0, TableTileInstances::currentSampler);
+        if (sampler != 0) {
+            GL33.glBindSampler(0, sampler);
+            GL33.glBindSampler(1, sampler);
+        }
 
         int boundSide = -1;
         for (var entry : groups.entrySet()) {
@@ -527,8 +571,7 @@ final class TableTileInstances implements AutoCloseable {
         }
 
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
-        GL33.glBindSampler(0, colorSampler);
-        GL33.glBindSampler(1, surfaceSampler);
+        samplerBindings.restore();
         GL30.glBindVertexArray(prevVao);
         GL20.glUseProgram(prevProg);
         for (int unit = 0; unit < prevBindings.length; unit++) {
@@ -552,7 +595,7 @@ final class TableTileInstances implements AutoCloseable {
         for (var m : meshes) m.close();
         GL15.glDeleteBuffers(uboInstances);
         GL15.glDeleteBuffers(uboVisibility);
-        GL33.glDeleteSamplers(sampler);
+        if (sampler != 0) GL33.glDeleteSamplers(sampler);
         GL20.glDeleteProgram(program);
         MemoryUtil.memFree(instancesBuf);
         MemoryUtil.memFree(visibilityBuf);

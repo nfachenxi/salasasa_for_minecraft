@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.protocol.TableScene;
+import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TileGeometry;
 
 /** Client-side seated hand tile orientation modes, curated palettes, and 3 finalized 3D rack shapes. */
@@ -58,8 +59,7 @@ public enum HandViewMode {
     }
 
     public static final float RACK_LIFT = 0.012f;
-    /** Shifts tilted hand & rack closer to the outer table rim so it stays clear of the tile wall. */
-    public static final float EDGE_PUSH = 0.056f;
+    static final float RACK_AWAY = TableLayout.HAND_AWAY - .018f;
 
     private static HandViewMode current = RACK_FACING;
     private static RackStyle rackStyle = RackStyle.STARLIGHT;
@@ -130,8 +130,9 @@ public enum HandViewMode {
                         / 2;
         float lift = hasRack ? RACK_LIFT : 0f;
         float angle = -tile.seat() * (float) Math.PI / 2;
-        float dx = hasRack ? -EDGE_PUSH * (float) Math.sin(angle) : 0f;
-        float dz = hasRack ? EDGE_PUSH * (float) Math.cos(angle) : 0f;
+        float depthOffset = hasRack ? RACK_AWAY - TableLayout.HAND_AWAY : 0f;
+        float dx = -depthOffset * (float) Math.sin(angle);
+        float dz = depthOffset * (float) Math.cos(angle);
         return tile.pose(
                 tile.x() + dx,
                 1.003f + lift + halfHeight,
