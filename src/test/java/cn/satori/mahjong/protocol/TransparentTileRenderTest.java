@@ -214,6 +214,7 @@ class TransparentTileRenderTest {
 
     @Test
     void projectionKeepsEverySlotAndUsesTheActualTileBackForOpaqueCodes() {
+        assertEquals(0f, TileGeometry.GLASSMAP_TILT, 0f);
         List<Integer> raw = List.of(15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG, 999 | FLAG);
         var row = TableLayout.seatRow(raw.size(), false, List.of());
         var mapped = java.util.stream.IntStream.range(0, raw.size())
@@ -233,9 +234,32 @@ class TransparentTileRenderTest {
             var backNormal = transform.transformDirection(back.nx(), back.ny(), back.nz(), new Vector3f());
             float thicknessScale = glass ? 1 : TileGeometry.DARK_PROJECTION_THICKNESS;
             assertEquals(thicknessScale, printNormal.length() / tile.scale(), .0001f);
-            float up = (float) Math.cos(Math.toRadians(TileGeometry.GLASSMAP_TILT));
-            assertEquals(glass ? up : -up, printNormal.normalize().y, .0001f);
-            assertEquals(glass ? -up : up, backNormal.normalize().y, .0001f);
+            printNormal.normalize();
+            backNormal.normalize();
+            assertEquals(glass ? 1f : -1f, printNormal.y, .0001f);
+            assertEquals(glass ? -1f : 1f, backNormal.y, .0001f);
+            assertEquals(0f, printNormal.x, .0001f);
+            assertEquals(0f, printNormal.z, .0001f);
+            assertEquals(0f, backNormal.x, .0001f);
+            assertEquals(0f, backNormal.z, .0001f);
+            assertFlatProjection(tile);
+            // Tilt metadata is inert for compatibility only; it must no longer lean a projection.
+            var stale = tile.tiltedToward(3);
+            assertEquals(3, stale.tiltTowardSeat());
+            assertFlatProjection(stale, false);
+        }
+    }
+
+    @Test
+    void outOfRangeViewersStillReceiveFlatSpectatorProjections() {
+        var row = TableLayout.seatRow(1, false, List.of());
+        for (int seat = 0; seat < 4; seat++) {
+            var hand = row.handTile("hand-" + seat + "-0", seat, 37, 0, false, false);
+            for (int viewer : new int[] {-1, 4, 99, Integer.MIN_VALUE}) {
+                var projected = TableLayout.glassMapTile(hand, viewer, 15 | FLAG, 0);
+                assertFlatProjection(projected);
+                assertEquals(seat * 90f, projected.yaw(), 0f);
+            }
         }
     }
 
@@ -249,7 +273,6 @@ class TransparentTileRenderTest {
                 var reading = new org.joml.Matrix4f().rotateY((float) Math.toRadians(-(opposite ? viewer : seat) * 90f));
                 int toward = viewer < 0 ? (seat + 2) % 4 : viewer;
                 var eyeDirection = new Vector3f(0, 0, 1).rotateY((float) Math.toRadians(toward * 90));
-                float angle = (float) Math.toRadians(TileGeometry.GLASSMAP_TILT);
                 for (int count : List.of(13, 14)) {
                     Tile previous = null;
                     var row = TableLayout.seatRow(count, count == 14, List.of());
@@ -258,24 +281,33 @@ class TransparentTileRenderTest {
                         int raw = count == 14 ? 37 | FLAG : 0;
                         var hand = row.handTile("hand", seat, 37, slot, drawn, false);
                         var projected = TableLayout.glassMapTile(hand, viewer, raw, slot);
+                        assertFlatProjection(projected);
                         var p = toSeat.transformPosition(projected.x(), projected.y(), projected.z(), new Vector3f());
                         var h = toSeat.transformPosition(hand.x(), hand.y(), hand.z(), new Vector3f());
                         assertEquals(h.x, p.x, .0001f);
                         var b = tileBounds(projected);
-                        assertTrue(b[4] > 1.003f && b[5] < 1.155f);
+                        assertEquals(1.003f, b[4], .0001f);
+                        float top = 1.003f + TileGeometry.THICKNESS * projected.scale()
+                                * (count == 14 ? 1 : TileGeometry.DARK_PROJECTION_THICKNESS);
+                        assertEquals(top, b[5], .0001f);
+                        assertTrue(b[5] < 1.155f);
                         assertFootprintsClear(List.of(projected), List.of(hand));
                         assertEquals((opposite ? viewer : seat) * 90f, projected.yaw());
                         assertEquals(count == 14 ? 24 : -1, projected.face());
+                        assertEquals(count == 14 ? -90f : 90f, projected.pitch());
+                        assertEquals(count == 14, projected.transparent());
                         var transform = TileGeometry.localTransform(projected);
                         var normal = transform.transformDirection(new Vector3f(0, 0, count == 14 ? 1 : -1)).normalize();
-                        assertEquals(Math.sin(angle), normal.dot(eyeDirection), .0001f);
-                        assertEquals(Math.cos(angle), normal.y, .0001f);
+                        assertEquals(0f, normal.dot(eyeDirection), .0001f);
+                        assertEquals(1f, normal.y, .0001f);
                         var across = transform.transformDirection(new Vector3f(1, 0, 0)).normalize();
+                        assertEquals(0f, across.y, .0001f);
                         if (count == 14) {
                             var right = reading.transformDirection(new Vector3f(across));
-                            var top = reading.transformDirection(transform.transformDirection(new Vector3f(0, 1, 0)).normalize());
-                            assertTrue(right.x >= Math.cos(angle) - .0001f, "printed face is not mirrored");
-                            assertTrue(top.z <= -Math.cos(angle) + .0001f, "printed face is upright");
+                            var topNormal = reading.transformDirection(
+                                    transform.transformDirection(new Vector3f(0, 1, 0)).normalize());
+                            assertEquals(1f, right.x, .0001f, "printed face is not mirrored");
+                            assertEquals(-1f, topNormal.z, .0001f, "printed face is upright");
                         }
                         if (previous != null) {
                             var delta = new Vector3f(projected.x() - previous.x(), 0, projected.z() - previous.z());
@@ -321,7 +353,75 @@ class TransparentTileRenderTest {
                     assertEquals(TableLayout.along(hand), TableLayout.along(copy), 0f);
                     assertEquals(-1, copy.face());
                     assertEquals(90, copy.pitch());
-                    assertEquals(1.062f, copy.y(), .00001f);
+                    assertEquals(1.003f + TileGeometry.THICKNESS * TileGeometry.GLASSMAP_SCALE
+                            * TileGeometry.DARK_PROJECTION_THICKNESS / 2, copy.y(), .00001f);
+                    assertFlatProjection(copy);
+                }
+            }
+        }
+    }
+
+    @Test
+    void flatLayoutKeepsSeatedAndSpectatorProjectionsLevelOnTheFelt() {
+        int[] rawCodes = {15 | FLAG, 0, 37, 37 | FLAG, 0 | FLAG, 16 | FLAG, 105 | FLAG, 999 | FLAG,
+                12, 34 | FLAG, 5, 21 | FLAG, 36 | FLAG, 4 | FLAG};
+        for (int viewer : new int[] {0, 1, 2, 3, -1, 4}) {
+            boolean seated = viewer >= 0 && viewer < 4;
+            for (int count : new int[] {13, 14}) {
+                var hands = new ArrayList<List<Integer>>();
+                for (int seat = 0; seat < 4; seat++) {
+                    var hand = new ArrayList<Integer>();
+                    for (int slot = 0; slot < count; slot++)
+                        hand.add(rawCodes[(seat * 3 + slot) % rawCodes.length]);
+                    hands.add(List.copyOf(hand));
+                }
+                JsonObject publicData = new JsonObject();
+                publicData.addProperty("washizu_layouts", true);
+                JsonArray discards = new JsonArray();
+                for (int seat = 0; seat < 4; seat++) discards.add(new JsonArray());
+                publicData.add("discards", discards);
+                JsonArray melds = new JsonArray();
+                for (int seat = 0; seat < 4; seat++) melds.add(new JsonArray());
+                publicData.add("melds", melds);
+                var tiles = TableLayout.layout(new View(hands, publicData, viewer));
+                var standing = tiles.stream()
+                        .filter(t -> t.standing() && t.key().startsWith("hand-")).toList();
+                var projected = tiles.stream().filter(TileGeometry::isProjection).toList();
+                assertEquals((seated ? 3 : 4) * count, projected.size());
+                assertEquals(4 * count, standing.size());
+                for (int seat = 0; seat < 4; seat++) {
+                    int currentSeat = seat;
+                    var seatProjections = projected.stream().filter(t -> t.seat() == currentSeat).toList();
+                    if (seated && seat == viewer) {
+                        assertTrue(seatProjections.isEmpty(), "own hand is never projected");
+                        continue;
+                    }
+                    assertEquals(count, seatProjections.size());
+                    int relative = seated ? Math.floorMod(seat - viewer, 4) : 0;
+                    float expectedYaw = (seated && relative == 2 ? viewer : seat) * 90f;
+                    assertTrue(seatProjections.stream().allMatch(t -> Math.abs(t.yaw() - expectedYaw) < .0001f));
+                    int transparent = (int) seatProjections.stream().filter(Tile::transparent).count();
+                    int dark = (int) seatProjections.stream().filter(TileGeometry::isDarkProjection).count();
+                    assertEquals(seatProjections.size(), transparent + dark);
+                    assertTrue(transparent > 0, "transparent projections cover seat " + seat);
+                    assertTrue(dark > 0, "dark projections cover seat " + seat);
+                    for (var tile : seatProjections) {
+                        assertFlatProjection(tile);
+                        int slot = Integer.parseInt(tile.key().substring(tile.key().lastIndexOf('-') + 1));
+                        int expectedFace = projectionFace(hands.get(seat).get(slot));
+                        assertEquals(expectedFace, tile.face());
+                        assertEquals(expectedFace >= 0, tile.transparent());
+                        assertEquals(expectedFace >= 0 ? -90f : 90f, tile.pitch(), 0f);
+                        var hand = single(tiles, t -> t.key().equals(tile.projectionHandKey()));
+                        assertEquals(TableLayout.along(hand), TableLayout.along(tile), .0001f);
+                    }
+                }
+                assertFootprintsClear(projected, standing);
+                for (var tile : projected) {
+                    var bounds = tileBounds(tile);
+                    assertTrue(bounds[4] >= 1.003f - .0001f, "projection bottom must stay on the table");
+                    assertTrue(bounds[1] <= TableLayout.FELT_EDGE && bounds[0] >= -TableLayout.FELT_EDGE);
+                    assertTrue(bounds[3] <= TableLayout.FELT_EDGE && bounds[2] >= -TableLayout.FELT_EDGE);
                 }
             }
         }
@@ -381,6 +481,74 @@ class TransparentTileRenderTest {
                 assertFootprintsClear(rack, melds);
             }
         }
+    }
+
+    private static void assertFlatProjection(Tile tile) {
+        assertFlatProjection(tile, true);
+    }
+
+    private static void assertFlatProjection(Tile tile, boolean expectNoTiltMetadata) {
+        boolean glass = tile.face() >= 0;
+        assertEquals(glass, tile.transparent());
+        assertEquals(glass, TileGlass.isGlass(tile));
+        assertEquals(TileGeometry.GLASSMAP_SCALE, tile.scale(), .00001f);
+        assertEquals(0f, TileGeometry.GLASSMAP_TILT, 0f);
+        if (expectNoTiltMetadata)
+            assertEquals(-1, tile.tiltTowardSeat(), "flat projections carry no tilt metadata");
+        float thicknessScale = glass ? 1f : TileGeometry.DARK_PROJECTION_THICKNESS;
+        float expectedHeight = TileGeometry.THICKNESS * tile.scale() * thicknessScale;
+        var transform = TileGeometry.localTransform(tile);
+        var localX = transform.transformDirection(new Vector3f(1, 0, 0)).normalize();
+        var localY = transform.transformDirection(new Vector3f(0, 1, 0)).normalize();
+        assertEquals(0f, localX.y, .0001f, "no lateral roll across the projection width");
+        assertEquals(0f, localY.y, .0001f, "no pitch tilt across the projection height");
+        var localZ = transform.transformDirection(new Vector3f(0, 0, 1));
+        assertEquals(thicknessScale, localZ.length() / tile.scale(), .0001f);
+        var zNormal = new Vector3f(localZ).normalize();
+        assertEquals(glass ? 1f : -1f, zNormal.y, .0001f);
+        assertEquals(0f, zNormal.x, .0001f);
+        assertEquals(0f, zNormal.z, .0001f);
+        var topNormal = glass ? new Vector3f(zNormal) : new Vector3f(zNormal).negate();
+        assertEquals(1f, topNormal.y, .0001f, "the visible top face must look straight up");
+        assertEquals(0f, topNormal.x, .0001f);
+        assertEquals(0f, topNormal.z, .0001f);
+
+        float bottomY = glass ? facePlaneY(tile, -1f) : facePlaneY(tile, 1f);
+        float topY = glass ? facePlaneY(tile, 1f) : facePlaneY(tile, -1f);
+        assertEquals(1.003f, bottomY, .0001f, "projection bottom sits on the 1.003 table baseline");
+        assertEquals(1.003f + expectedHeight, topY, .0001f, "projection top matches its scaled thickness");
+
+        var bounds = tileBounds(tile);
+        assertEquals(1.003f, bounds[4], .0001f);
+        assertEquals(1.003f + expectedHeight, bounds[5], .0001f);
+        int quarter = Math.round(tile.yaw() / 90f);
+        boolean alongX = Math.floorMod(quarter, 2) == 0;
+        float xExtent = (alongX ? TileGeometry.WIDTH : TileGeometry.HEIGHT) * tile.scale();
+        float zExtent = (alongX ? TileGeometry.HEIGHT : TileGeometry.WIDTH) * tile.scale();
+        assertEquals(xExtent, bounds[1] - bounds[0], .0001f, "flat footprint width");
+        assertEquals(zExtent, bounds[3] - bounds[2], .0001f, "flat footprint depth");
+        assertTrue(TileContactShadow.footprint(tile).isPresent(), "flat projection casts a contact shadow");
+    }
+
+    /** World height of the four corners on one local-Z face, verified to be coplanar and horizontal. */
+    private static float facePlaneY(Tile tile, float localZSign) {
+        var transform = TileGeometry.localTransform(tile);
+        float y = Float.NaN;
+        int count = 0;
+        for (int corner = 0; corner < 8; corner++) {
+            if (((corner & 1) == 0 ? -1f : 1f) != localZSign) continue;
+            float cornerY = transform.transformPosition(TileOutline.corner(corner)).y;
+            if (count++ == 0) y = cornerY;
+            else assertEquals(y, cornerY, .0001f,
+                    "four corners of a flat projection face must share one world height");
+        }
+        assertEquals(4, count);
+        return y;
+    }
+
+    private static int projectionFace(int raw) {
+        int face = WashizuTiles.isTransparent(raw) ? TableWall.face(raw) : -1;
+        return face >= 0 && face <= TileGlass.LAST_GLASS_FACE ? face : -1;
     }
 
     private static void assertFootprintsClear(List<Tile> left, List<Tile> right) {
@@ -557,16 +725,20 @@ class TransparentTileRenderTest {
         return matches.getFirst();
     }
 
-    private record View(List<List<Integer>> hands, JsonObject publicData) implements TableLayout.View {
+    private record View(List<List<Integer>> hands, JsonObject publicData, int viewerSeat)
+            implements TableLayout.View {
+        View(List<List<Integer>> hands, JsonObject publicData) {
+            this(hands, publicData, 0);
+        }
+
         @Override public UUID gameId() { return new UUID(1, 1); }
         @Override public long version() { return 1; }
-        @Override public int viewerSeat() { return 0; }
         @Override public String ruleMode() { return "riichi"; }
         @Override public String status() { return "playing"; }
         @Override public JsonObject publicData() { return publicData; }
         @Override public List<Integer> hand(int seat) { return hands.get(seat); }
         @Override public OptionalInt winningTile(int seat) { return OptionalInt.empty(); }
-        @Override public boolean tableObserver() { return false; }
+        @Override public boolean tableObserver() { return viewerSeat < 0 || viewerSeat >= 4; }
         @Override public boolean revealed(int seat) { return false; }
         @Override public boolean hasDrawn(int seat) { return false; }
         @Override public int drawnFace(int seat) { return -1; }

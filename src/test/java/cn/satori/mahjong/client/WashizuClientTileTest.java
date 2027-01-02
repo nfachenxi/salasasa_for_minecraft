@@ -508,6 +508,9 @@ class WashizuClientTileTest {
         for (int seat : List.of(2, 3))
             assertEquals(java.util.Collections.nCopies(13, -1),
                     projected.stream().filter(t -> t.seat() == seat).map(TableScene.Tile::face).toList());
+        assertTrue(projected.stream().anyMatch(TableScene.Tile::transparent));
+        assertTrue(projected.stream().anyMatch(TileGeometry::isDarkProjection));
+        for (var tile : projected) assertFlatProjection(tile);
         assertTrue(projected.stream().noneMatch(PlayBoard::selectableTile));
         assertTrue(board.showsGlassDesk());
         board.accept(JsonParser.parseString("""
@@ -552,6 +555,7 @@ class WashizuClientTileTest {
         var original = seatedProjection(board);
         assertFalse(original.isEmpty());
         assertTrue(original.stream().anyMatch(t -> t.face() == -1));
+        for (var tile : original) assertFlatProjection(tile);
 
         var state = new JsonObject();
         state.addProperty("type", TableLayout.GLASS_PROJECTION_UPDATE);
@@ -616,6 +620,11 @@ class WashizuClientTileTest {
         packet.addProperty(TableLayout.GLASS_PROJECTION_STATE, "playing");
         var running = WorldLocalBoards.build(packet, null, 1);
         assertEquals(List.of(-1, -1, -1, 24, -1, 34, -1), renderedGlass(running));
+        var spectatorProjections = running.renderTiles().stream()
+                .filter(t -> t.key().startsWith("glassmap-")).toList();
+        assertTrue(spectatorProjections.stream().anyMatch(TableScene.Tile::transparent));
+        assertTrue(spectatorProjections.stream().anyMatch(TileGeometry::isDarkProjection));
+        for (var tile : spectatorProjections) assertFlatProjection(tile);
         packet.addProperty("view_player_index", 0);
         assertEquals(List.of(24, -1, 34, -1), renderedGlass(WorldLocalBoards.build(packet, null, 1)));
         packet.remove("view_player_index");
@@ -651,11 +660,14 @@ class WashizuClientTileTest {
                 var projected = frame.stream().filter(t -> t.key().startsWith("glassmap-") && t.seat() == 1).toList();
                 assertEquals(count, standing.size());
                 assertEquals(count, projected.size());
+                assertTrue(projected.stream().allMatch(t -> t.transparent() == (count == 14)));
                 for (int slot = 0; slot < count; slot++) {
                     var tile = projected.get(slot);
                     assertEquals(standing.get(slot).z(), tile.z(), .0001f);
                     assertEquals(count == 13 ? -1 : 24, tile.face());
                     assertEquals(count == 13 ? 90f : -90f, tile.pitch());
+                    assertEquals(-1, tile.tiltTowardSeat());
+                    assertFlatProjection(tile);
                 }
                 if (count == 14) assertEquals(cn.satori.mahjong.protocol.TileGeometry.HAND_PITCH
                                 + cn.satori.mahjong.protocol.TileGeometry.WIDTH * .4f,
@@ -671,17 +683,21 @@ class WashizuClientTileTest {
             var standing = row.handTile("hand-" + seat + "-drawn", seat, 5, 13, true, false);
             var fourthRiver = TableLayout.tile("river-" + seat + "-18", seat, 5, 0,
                     TileGeometry.CENTER_HALF + .11f + 3 * .13f, false, false);
-            for (int viewer : List.of(-1, (seat + 1) % 4, (seat + 2) % 4)) {
-                var projection = TableLayout.glassMapTile(standing, viewer, 15 | FLAG, 13);
-                float projectedFar = depthBounds(projection)[1];
-                assertTrue(depthBounds(projection)[0] > depthBounds(fourthRiver)[1]);
-                for (var mode : HandViewMode.values()) {
-                    float[] hand = depthBounds(mode.apply(standing));
-                    assertTrue(hand[1] <= TableLayout.FELT_EDGE, mode.name());
-                    assertTrue(hand[0] > projectedFar, mode.name());
+            for (int viewer : List.of(-1, (seat + 1) % 4, (seat + 2) % 4, (seat + 3) % 4)) {
+                for (int raw : List.of(15 | FLAG, 0)) {
+                    var projection = TableLayout.glassMapTile(standing, viewer, raw, 13);
+                    assertFlatProjection(projection);
+                    assertEquals(raw == 0, TileGeometry.isDarkProjection(projection));
+                    float projectedFar = depthBounds(projection)[1];
+                    assertTrue(depthBounds(projection)[0] > depthBounds(fourthRiver)[1]);
+                    for (var mode : HandViewMode.values()) {
+                        float[] hand = depthBounds(mode.apply(standing));
+                        assertTrue(hand[1] <= TableLayout.FELT_EDGE, mode.name());
+                        assertTrue(hand[0] > projectedFar, mode.name());
+                    }
+                    assertTrue(HandViewMode.RACK_AWAY + TableRackModel.BASE_HALF_DEPTH <= TableLayout.FELT_EDGE);
+                    assertTrue(HandViewMode.RACK_AWAY - TableRackModel.BASE_HALF_DEPTH > projectedFar);
                 }
-                assertTrue(HandViewMode.RACK_AWAY + TableRackModel.BASE_HALF_DEPTH <= TableLayout.FELT_EDGE);
-                assertTrue(HandViewMode.RACK_AWAY - TableRackModel.BASE_HALF_DEPTH > projectedFar);
             }
         }
     }
@@ -697,6 +713,44 @@ class WashizuClientTileTest {
             max = Math.max(max, away);
         }
         return new float[]{min, max};
+    }
+
+    private static void assertFlatProjection(TableScene.Tile tile) {
+        boolean glass = tile.face() >= 0;
+        assertEquals(glass, tile.transparent());
+        assertEquals(glass, cn.satori.mahjong.protocol.TileGlass.isGlass(tile));
+        assertEquals(TileGeometry.GLASSMAP_SCALE, tile.scale(), .0001f);
+        assertEquals(-1, tile.tiltTowardSeat());
+        float thicknessScale = glass ? 1f : TileGeometry.DARK_PROJECTION_THICKNESS;
+        float height = TileGeometry.THICKNESS * tile.scale() * thicknessScale;
+        float bottomY = glass ? flatFaceY(tile, -1) : flatFaceY(tile, 1);
+        float topY = glass ? flatFaceY(tile, 1) : flatFaceY(tile, -1);
+        assertEquals(1.003f, bottomY, .0001f);
+        assertEquals(1.003f + height, topY, .0001f);
+        var transform = TileGeometry.localTransform(tile);
+        var localX = transform.transformDirection(new org.joml.Vector3f(1, 0, 0)).normalize();
+        var localY = transform.transformDirection(new org.joml.Vector3f(0, 1, 0)).normalize();
+        assertEquals(0f, localX.y, .0001f);
+        assertEquals(0f, localY.y, .0001f);
+        var topNormal = transform.transformDirection(new org.joml.Vector3f(0, 0, glass ? 1 : -1)).normalize();
+        assertEquals(1f, topNormal.y, .0001f);
+        assertEquals(0f, topNormal.x, .0001f);
+        assertEquals(0f, topNormal.z, .0001f);
+    }
+
+    private static float flatFaceY(TableScene.Tile tile, int localZSign) {
+        var transform = TileGeometry.localTransform(tile);
+        float y = Float.NaN;
+        int found = 0;
+        for (int corner = 0; corner < 8; corner++) {
+            if (((corner & 1) == 0 ? -1 : 1) != localZSign) continue;
+            float cornerY = transform.transformPosition(
+                    cn.satori.mahjong.protocol.TileOutline.corner(corner)).y;
+            if (found++ == 0) y = cornerY;
+            else assertEquals(y, cornerY, .0001f);
+        }
+        assertEquals(4, found);
+        return y;
     }
 
     @Test

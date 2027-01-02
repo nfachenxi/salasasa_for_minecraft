@@ -24,10 +24,15 @@ public final class TableLayout {
     public static final float HOLE_LIP_Y = 1.014f;
     public static final float HOLE_SURFACE_Y = 1.012f;
     public static final float HOLE_TILE_SCALE = .82f;
-    // Leave room for the deepest tilted rack hand, including the projection's rotated corners.
+    // Leave room for the deepest tilted rack hand while keeping the flat projection lane flush.
     private static final float GLASSMAP_AWAY = HAND_AWAY - TileGeometry.THICKNESS / 2
             - .077f - TileGeometry.HEIGHT * TileGeometry.GLASSMAP_SCALE / 2;
-    private static final float GLASSMAP_Y = 1.062f;
+    private static final float GLASSMAP_BASE_Y = 1.003f;
+    private static final float GLASSMAP_Y = GLASSMAP_BASE_Y
+            + TileGeometry.THICKNESS * TileGeometry.GLASSMAP_SCALE / 2;
+    private static final float GLASSMAP_DARK_Y = GLASSMAP_BASE_Y
+            + TileGeometry.THICKNESS * TileGeometry.GLASSMAP_SCALE
+                    * TileGeometry.DARK_PROJECTION_THICKNESS / 2;
     /** The dora rack sits on the felt between the compact score ring and the first river row. */
     public static final float DORA_RACK_AWAY = .272f;
     public static final float DORA_RACK_SCALE = .62f;
@@ -308,7 +313,8 @@ public final class TableLayout {
         Tile tile = tile("glassmap-" + seat + "-" + slot, seat, face,
                 along(hand), GLASSMAP_AWAY, false, false);
         // The local +Z printed face points up at -90; the local -Z tile back points up at +90.
-        Tile projection = viewGlassMap(tile.pose(tile.x(), GLASSMAP_Y, tile.z(), tile.yaw(), transparent ? -90 : 90, face)
+        float y = transparent ? GLASSMAP_Y : GLASSMAP_DARK_Y;
+        Tile projection = viewGlassMap(tile.pose(tile.x(), y, tile.z(), tile.yaw(), transparent ? -90 : 90, face)
                 .withTransparent(transparent), seat, viewer).linkedToHand(hand.key());
         return followGlassMap(projection, hand);
     }
@@ -345,8 +351,7 @@ public final class TableLayout {
         boolean seated = viewer >= 0 && viewer < 4;
         int opposite = (seat + 2) % 4;
         int heading = seated && viewer == opposite ? viewer : seat;
-        return tile.pose(tile.x(), tile.y(), tile.z(), heading * 90f, tile.pitch(), tile.face())
-                .tiltedToward(seated ? viewer : opposite);
+        return tile.pose(tile.x(), tile.y(), tile.z(), heading * 90f, tile.pitch(), tile.face());
     }
 
     /** Revealed dora indicator resting face-up on the table dora rack (hole wall mode). */
@@ -523,13 +528,11 @@ public final class TableLayout {
 
     public static Tile rotateSeat(Tile tile, int displayedSeat) {
         int shift = Math.floorMod(displayedSeat - tile.seat(), 4);
-        Tile rotated = switch (shift) {
+        return switch (shift) {
             case 1 -> tile.pose(tile.z(), tile.y(), -tile.x(), tile.yaw() + 90, tile.pitch(), tile.face());
             case 2 -> tile.pose(-tile.x(), tile.y(), -tile.z(), tile.yaw() + 180, tile.pitch(), tile.face());
             case 3 -> tile.pose(-tile.z(), tile.y(), tile.x(), tile.yaw() + 270, tile.pitch(), tile.face());
             default -> tile;
         };
-        return shift != 0 && tile.tiltTowardSeat() >= 0
-                ? rotated.tiltedToward((tile.tiltTowardSeat() + shift) % 4) : rotated;
     }
 }

@@ -238,6 +238,91 @@ class SalasasaTableLayoutTest {
         }
     }
 
+    @Test
+    void rotatedSeatProjectionsStayFlatAndClearWithinTheFelt() {
+        for (int seat = 0; seat < 4; seat++) {
+            var row = TableLayout.seatRow(13, false, List.of());
+            var original = new ArrayList<TableScene.Tile>();
+            for (int slot = 0; slot < 13; slot++) {
+                var hand = row.handTile("hand-" + seat + "-" + slot, seat, 37, slot, false, false);
+                int raw = slot % 3 == 0 ? 15 | WashizuTiles.TRANSPARENT_BIT
+                        : slot % 3 == 1 ? 37 | WashizuTiles.TRANSPARENT_BIT : 0;
+                original.add(TableLayout.glassMapTile(hand, (seat + 2) % 4, raw, slot));
+            }
+            assertTrue(original.stream().anyMatch(TileGeometry::isDarkProjection));
+            assertTrue(original.stream().anyMatch(TableScene.Tile::transparent));
+            for (int displayed = 0; displayed < 4; displayed++) {
+                int targetSeat = displayed;
+                var rotated = original.stream().map(t -> TableLayout.rotateSeat(t, targetSeat)).toList();
+                float[] previous = null;
+                for (var tile : rotated) {
+                    boolean glass = tile.face() >= 0;
+                    assertEquals(TileGeometry.GLASSMAP_SCALE, tile.scale(), EPSILON);
+                    assertEquals(-1, tile.tiltTowardSeat());
+                    float thicknessScale = glass ? 1f : TileGeometry.DARK_PROJECTION_THICKNESS;
+                    float height = TileGeometry.THICKNESS * tile.scale() * thicknessScale;
+                    float bottomY = glass ? flatFaceY(tile, -1) : flatFaceY(tile, 1);
+                    float topY = glass ? flatFaceY(tile, 1) : flatFaceY(tile, -1);
+                    assertEquals(1.003f, bottomY, EPSILON);
+                    assertEquals(1.003f + height, topY, EPSILON);
+                    var transform = TileGeometry.localTransform(tile);
+                    var localX = transform.transformDirection(new org.joml.Vector3f(1, 0, 0)).normalize();
+                    var localY = transform.transformDirection(new org.joml.Vector3f(0, 1, 0)).normalize();
+                    assertEquals(0f, localX.y, EPSILON);
+                    assertEquals(0f, localY.y, EPSILON);
+                    var topNormal = transform.transformDirection(
+                            new org.joml.Vector3f(0, 0, glass ? 1 : -1)).normalize();
+                    assertEquals(1f, topNormal.y, EPSILON);
+                    assertEquals(0f, topNormal.x, EPSILON);
+                    assertEquals(0f, topNormal.z, EPSILON);
+                    float[] bounds = flatBounds(tile);
+                    assertEquals(1.003f, bounds[4], EPSILON);
+                    assertEquals(1.003f + height, bounds[5], EPSILON);
+                    assertTrue(bounds[0] >= -TableLayout.FELT_EDGE && bounds[1] <= TableLayout.FELT_EDGE);
+                    assertTrue(bounds[2] >= -TableLayout.FELT_EDGE && bounds[3] <= TableLayout.FELT_EDGE);
+                    if (previous != null) {
+                        float gap = Math.max(Math.max(previous[0] - bounds[1], bounds[0] - previous[1]),
+                                Math.max(previous[2] - bounds[3], bounds[2] - previous[3]));
+                        assertTrue(gap > .0005f, "rotated projection slots must stay separate");
+                    }
+                    previous = bounds;
+                }
+            }
+        }
+    }
+
+    private static float flatFaceY(TableScene.Tile tile, int localZSign) {
+        var transform = TileGeometry.localTransform(tile);
+        float y = Float.NaN;
+        int found = 0;
+        for (int corner = 0; corner < 8; corner++) {
+            if (((corner & 1) == 0 ? -1 : 1) != localZSign) continue;
+            float cornerY = transform.transformPosition(TileOutline.corner(corner)).y;
+            if (found++ == 0) y = cornerY;
+            else assertEquals(y, cornerY, EPSILON,
+                    "four corners of a flat projection face must share one world height");
+        }
+        assertEquals(4, found);
+        return y;
+    }
+
+    private static float[] flatBounds(TableScene.Tile tile) {
+        var transform = TileGeometry.localTransform(tile);
+        float[] bounds = {Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        for (int corner = 0; corner < 8; corner++) {
+            var pos = transform.transformPosition(TileOutline.corner(corner));
+            bounds[0] = Math.min(bounds[0], pos.x);
+            bounds[1] = Math.max(bounds[1], pos.x);
+            bounds[2] = Math.min(bounds[2], pos.z);
+            bounds[3] = Math.max(bounds[3], pos.z);
+            bounds[4] = Math.min(bounds[4], pos.y);
+            bounds[5] = Math.max(bounds[5], pos.y);
+        }
+        return bounds;
+    }
+
     private static List<TableScene.Tile> layout(int seat,List<Integer> mask) {
         var tiles=new ArrayList<TableScene.Tile>();
         SalasasaTableLayout.melds(tiles,seat,List.of(mask),v->v);
