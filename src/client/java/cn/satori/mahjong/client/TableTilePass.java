@@ -21,6 +21,7 @@ import org.joml.Vector3f;
 //? if <1.21.9 {
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -82,7 +83,7 @@ public final class TableTilePass {
 
     static void submitTiles(
             BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer,
-            PoseStack pose, RenderBuffers buffers, int packedLight) {
+            PoseStack pose, SubmitBufferSource buffers, int packedLight) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || tiles.isEmpty()) {
             OCCLUSION.remove(pos);
@@ -160,7 +161,7 @@ public final class TableTilePass {
             }
             pose.popPose();
         }
-        recordGlassTiles(buffers, glass);
+        buffers.collectGlass(glass);
     }
 
     static void recordGlassTiles(RenderBuffers buffers, List<GlassTile> glass) {
@@ -210,38 +211,80 @@ public final class TableTilePass {
                 return SOURCE.getBuffer(type);
             };
 
-    private record TextureState(int activeUnit, int[] bindings, int[] shaderSlots) {
+    private record TextureState(int activeUnit, int cachedUnit, int[] bindings, int[] shaderSlots) {
         private static final int SHADER_SLOTS = 12;
 
         static TextureState capture() {
             int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            int cached = GlStateManager._getActiveTexture();
             int[] slots = new int[SHADER_SLOTS];
             int[] bindings = new int[SHADER_SLOTS + 1];
-            for (int i = 0; i < slots.length; i++) {
-                slots[i] = RenderSystem.getShaderTexture(i);
-                GL13.glActiveTexture(GL13.GL_TEXTURE0 + i);
-                bindings[i] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-            }
-            GL13.glActiveTexture(active);
             bindings[SHADER_SLOTS] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-            return new TextureState(active, bindings, slots);
+            try {
+                for (int i = 0; i < slots.length; i++) {
+                    slots[i] = RenderSystem.getShaderTexture(i);
+                    GL13.glActiveTexture(GL13.GL_TEXTURE0 + i);
+                    bindings[i] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                }
+            } finally {
+                GL13.glActiveTexture(active);
+            }
+            return new TextureState(active, cached, bindings, slots);
         }
 
         void restore() {
-            for (int i = 0; i < shaderSlots.length; i++) {
-                RenderSystem.setShaderTexture(i, shaderSlots[i]);
-                restoreBinding(GL13.GL_TEXTURE0 + i, bindings[i]);
+            try {
+                for (int i = 0; i < shaderSlots.length; i++) {
+                    RenderSystem.setShaderTexture(i, shaderSlots[i]);
+                    restoreBinding(GL13.GL_TEXTURE0 + i, bindings[i]);
+                }
+            } finally {
+                try {
+                    restoreBinding(activeUnit, bindings[SHADER_SLOTS]);
+                } finally {
+                    restoreActiveTexture(activeUnit, cachedUnit);
+                }
             }
-            restoreBinding(activeUnit, bindings[SHADER_SLOTS]);
         }
+    }
 
-        private static void restoreBinding(int unit, int texture) {
-            // Synchronize Minecraft's cache even if an earlier pass wrote the real GL state directly.
-            GlStateManager._activeTexture(unit);
-            GL13.glActiveTexture(unit);
-            GlStateManager._bindTexture(texture);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-        }
+    private static boolean cachedTextureUnit(int unit) {
+        return unit >= GL13.GL_TEXTURE0 && unit < GL13.GL_TEXTURE0 + TextureState.SHADER_SLOTS;
+    }
+
+    static void restoreBinding(int unit, int texture) {
+        restoreBinding(unit, texture, GlStateManager::_activeTexture, GlStateManager::_bindTexture,
+                GL13::glActiveTexture, id -> GL11.glBindTexture(GL11.GL_TEXTURE_2D, id));
+    }
+
+    static void restoreBinding(int unit, int texture, java.util.function.IntConsumer activateCached,
+            java.util.function.IntConsumer bindCached, java.util.function.IntConsumer activateRaw,
+            java.util.function.IntConsumer bindRaw) {
+        if (cachedTextureUnit(unit)) activateCached.accept(unit);
+        activateRaw.accept(unit);
+        if (cachedTextureUnit(unit)) bindCached.accept(texture);
+        bindRaw.accept(texture);
+    }
+
+    static void restoreActiveTexture(int active, int cached) {
+        restoreActiveTexture(active, cached, GlStateManager::_activeTexture, GL13::glActiveTexture);
+    }
+
+    static void restoreActiveTexture(int active, int cached, java.util.function.IntConsumer activateCached,
+            java.util.function.IntConsumer activateRaw) {
+        if (cachedTextureUnit(active)) activateCached.accept(active);
+        // High units are selected directly. Keep Minecraft's tracked slot in its own range.
+        else if (cachedTextureUnit(cached)) activateCached.accept(cached);
+        activateRaw.accept(active);
+    }
+
+    static void restoreVertexArray(int vao) {
+        restoreVertexArray(vao, BufferUploader::invalidate, GL30::glBindVertexArray);
+    }
+
+    static void restoreVertexArray(int vao, Runnable invalidateUploader, java.util.function.IntConsumer bind) {
+        invalidateUploader.run();
+        bind.accept(vao);
     }
 
     private record UniformBinding(int index, int buffer, long start, long size) {
@@ -309,6 +352,7 @@ public final class TableTilePass {
         int blendRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB);
         int blendAlpha = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA);
         try {
+            restoreActiveTexture(GL13.GL_TEXTURE0, savedTextures.cachedUnit());
             for (var table : TABLES.values()) {
                 pose.pushPose();
                 pose.translate(
@@ -373,25 +417,34 @@ public final class TableTilePass {
             renderGlass(renderBuffers, glass);
         } finally {
             TABLES.clear();
-            RenderSystem.setShader(() -> savedShader);
-            GL20.glUseProgram(savedProgram);
-            GL30.glBindVertexArray(savedVao);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedArrayBuffer);
-            savedInstances.restore();
-            savedVisibility.restore();
-            GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, savedUniformBuffer);
-            savedSamplers.restore();
-            savedTextures.restore();
-            RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
-            RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
-            GL20.glBlendEquationSeparate(blendRgb, blendAlpha);
-            RenderSystem.depthMask(savedDepthMask);
-            RenderSystem.colorMask((savedColorMask & 1) != 0, (savedColorMask & 2) != 0,
-                    (savedColorMask & 4) != 0, (savedColorMask & 8) != 0);
-            RenderSystem.depthFunc(savedDepthFunc);
-            if (savedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
-            if (savedBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
-            if (savedCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+            try {
+                restoreVertexArray(savedVao);
+                RenderSystem.setShader(() -> savedShader);
+                GL20.glUseProgram(savedProgram);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedArrayBuffer);
+                savedInstances.restore();
+                savedVisibility.restore();
+                GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, savedUniformBuffer);
+            } finally {
+                try {
+                    RenderSystem.setShaderColor(savedColor[0], savedColor[1], savedColor[2], savedColor[3]);
+                    RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+                    GL20.glBlendEquationSeparate(blendRgb, blendAlpha);
+                    RenderSystem.depthMask(savedDepthMask);
+                    RenderSystem.colorMask((savedColorMask & 1) != 0, (savedColorMask & 2) != 0,
+                            (savedColorMask & 4) != 0, (savedColorMask & 8) != 0);
+                    RenderSystem.depthFunc(savedDepthFunc);
+                    if (savedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
+                    if (savedBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+                    if (savedCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+                } finally {
+                    try {
+                        savedSamplers.restore();
+                    } finally {
+                        savedTextures.restore();
+                    }
+                }
+            }
         }
     }
 
@@ -414,7 +467,7 @@ public final class TableTilePass {
         RenderSystem.disableBlend();
         RenderSystem.depthMask(true);
         recordGlassTiles(buffers, glass, SOURCE::endBatch, sorted -> {
-            if (glassInstances == null) glassInstances = new TableGlassInstances();
+            if (glassInstances == null) glassInstances = TableGlassInstances.create();
             glassInstances.draw(sorted);
         });
     }

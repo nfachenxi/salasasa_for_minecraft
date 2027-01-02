@@ -367,7 +367,13 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         return 40;
     }
 
-    private void renderCommon(State state, PoseStack pose, RenderBuffers buffers, Quaternionf camOrientation) {
+    private void renderCommon(State state, PoseStack pose,
+            //? if >=1.21.9 {
+            /*SubmitBufferSource buffers,
+            *///?} else {
+            RenderBuffers buffers,
+            //?}
+            Quaternionf camOrientation) {
         var mc = Minecraft.getInstance();
         pose.pushPose();
         pose.translate(.5, 0, .5);

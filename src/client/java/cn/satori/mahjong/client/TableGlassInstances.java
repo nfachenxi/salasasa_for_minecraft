@@ -16,8 +16,11 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** GL 3.2 shell pass. Each instance emits its rear and side geometry before its near face. */
 final class TableGlassInstances implements AutoCloseable {
@@ -122,9 +125,16 @@ final class TableGlassInstances implements AutoCloseable {
     private final ByteBuffer visibilityData;
     private final FloatBuffer matrixData;
     private final Matrix4f packedNormal = new Matrix4f();
+    private final Resources resources;
 
-    TableGlassInstances() {
-        program = TableTileInstances.compileProgram(VERTEX, FRAGMENT, "Position", "Normal", "UV", "Material", "Face");
+    static TableGlassInstances create() {
+        return Resources.initialize(TableGlassInstances::new);
+    }
+
+    private TableGlassInstances(Resources resources) {
+        this.resources = resources;
+        program = resources.own(TableTileInstances.compileProgram(
+                VERTEX, FRAGMENT, "Position", "Normal", "UV", "Material", "Face"), GL20::glDeleteProgram);
         modelView = GL20.glGetUniformLocation(program, "ModelViewMat");
         projection = GL20.glGetUniformLocation(program, "ProjMat");
         light0 = GL20.glGetUniformLocation(program, "EntityLight0");
@@ -134,9 +144,9 @@ final class TableGlassInstances implements AutoCloseable {
         poses = uniformBuffer("Poses", 0, CAPACITY * POSE_BYTES);
         visibility = uniformBuffer("Visibility", 1, CAPACITY * VISIBILITY_BYTES);
 
-        vao = GL30.glGenVertexArrays();
-        vbo = GL15.glGenBuffers();
-        ebo = GL15.glGenBuffers();
+        vao = resources.own(GL30.glGenVertexArrays(), GL30::glDeleteVertexArrays);
+        vbo = resources.own(GL15.glGenBuffers(), GL15::glDeleteBuffers);
+        ebo = resources.own(GL15.glGenBuffers(), GL15::glDeleteBuffers);
         GL30.glBindVertexArray(vao);
         indexCount = uploadMesh();
         int offset = 0;
@@ -147,14 +157,14 @@ final class TableGlassInstances implements AutoCloseable {
                     VERTEX_FLOATS * Float.BYTES, offset * (long) Float.BYTES);
             offset += attributes[i];
         }
-        poseData = MemoryUtil.memAlloc(CAPACITY * POSE_BYTES);
-        visibilityData = MemoryUtil.memAlloc(CAPACITY * VISIBILITY_BYTES);
-        matrixData = MemoryUtil.memAllocFloat(16);
+        poseData = resources.own(MemoryUtil.memAlloc(CAPACITY * POSE_BYTES), MemoryUtil::memFree);
+        visibilityData = resources.own(MemoryUtil.memAlloc(CAPACITY * VISIBILITY_BYTES), MemoryUtil::memFree);
+        matrixData = resources.own(MemoryUtil.memAllocFloat(16), MemoryUtil::memFree);
     }
 
     private int uniformBuffer(String block, int binding, int bytes) {
         GL31.glUniformBlockBinding(program, GL31.glGetUniformBlockIndex(program, block), binding);
-        int buffer = GL15.glGenBuffers();
+        int buffer = resources.own(GL15.glGenBuffers(), GL15::glDeleteBuffers);
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, buffer);
         GL15.glBufferData(GL31.GL_UNIFORM_BUFFER, bytes, GL15.GL_STREAM_DRAW);
         return buffer;
@@ -169,9 +179,9 @@ final class TableGlassInstances implements AutoCloseable {
         var order = TileGlass.shellOrder();
         var faces = TableTilePass.GlassSurfaces.FACES;
         int vertexCount = order.stream().mapToInt(side -> faces.get(side).size()).sum();
-        var vertices = MemoryUtil.memAllocFloat(vertexCount * VERTEX_FLOATS);
-        var indices = MemoryUtil.memAllocShort(vertexCount / 4 * 6);
-        try {
+        try (var meshData = new Resources()) {
+            var vertices = meshData.own(MemoryUtil.memAllocFloat(vertexCount * VERTEX_FLOATS), MemoryUtil::memFree);
+            var indices = meshData.own(MemoryUtil.memAllocShort(vertexCount / 4 * 6), MemoryUtil::memFree);
             var meshIndices = new HashMap<TableTilePass.ShellVertex, Short>();
             var quad = new short[4];
             for (int slot = 0; slot < order.size(); slot++) {
@@ -198,9 +208,6 @@ final class TableGlassInstances implements AutoCloseable {
             GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
             GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices.flip(), GL15.GL_STATIC_DRAW);
             return indices.remaining();
-        } finally {
-            MemoryUtil.memFree(vertices);
-            MemoryUtil.memFree(indices);
         }
     }
 
@@ -265,15 +272,56 @@ final class TableGlassInstances implements AutoCloseable {
 
     @Override
     public void close() {
-        GL30.glDeleteVertexArrays(vao);
-        GL15.glDeleteBuffers(vbo);
-        GL15.glDeleteBuffers(ebo);
-        GL15.glDeleteBuffers(poses);
-        GL15.glDeleteBuffers(visibility);
-        GL20.glDeleteProgram(program);
-        MemoryUtil.memFree(poseData);
-        MemoryUtil.memFree(visibilityData);
-        MemoryUtil.memFree(matrixData);
+        resources.close();
+    }
+
+    /** Keeps ownership of every successful allocation, including an unfinished constructor. */
+    static final class Resources implements AutoCloseable {
+        private final ArrayDeque<Runnable> releases = new ArrayDeque<>();
+
+        static <T> T initialize(Function<Resources, T> create) {
+            var resources = new Resources();
+            try {
+                return create.apply(resources);
+            } catch (RuntimeException | Error failure) {
+                resources.releaseAll(failure);
+                throw failure;
+            }
+        }
+
+        <T> T own(T resource, Consumer<T> release) {
+            try {
+                releases.push(() -> release.accept(resource));
+            } catch (RuntimeException | Error failure) {
+                try {
+                    release.accept(resource);
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+            return resource;
+        }
+
+        private Throwable releaseAll(Throwable failure) {
+            Runnable release;
+            while ((release = releases.poll()) != null) {
+                try {
+                    release.run();
+                } catch (RuntimeException | Error cleanup) {
+                    if (failure == null) failure = cleanup;
+                    else if (failure != cleanup) failure.addSuppressed(cleanup);
+                }
+            }
+            return failure;
+        }
+
+        @Override
+        public void close() {
+            var failure = releaseAll(null);
+            if (failure instanceof RuntimeException error) throw error;
+            if (failure instanceof Error error) throw error;
+        }
     }
 }
 //?}

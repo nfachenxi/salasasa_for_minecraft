@@ -50,10 +50,10 @@ class WashizuClientTileTest {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         var face = net.minecraft.resources.ResourceLocation.parse("satori_mahjong:textures/tiles/4.png");
-        var near = new TableTilePass.GlassTile(new org.joml.Matrix4f().translation(0, 0, 2), face, -1);
-        var far = new TableTilePass.GlassTile(new org.joml.Matrix4f().translation(0, 0, 5), face, -1);
-        var buffers = new SubmitBufferSource();
-        TableTilePass.recordGlassTiles(buffers, new ArrayList<>(List.of(near, far)));
+        var nearTable = new SubmitBufferSource();
+        var farTable = new SubmitBufferSource();
+        nearTable.collectGlass(List.of(glassAt(face, 2), glassAt(face, 4)));
+        farTable.collectGlass(List.of(glassAt(face, 3), glassAt(face, 5)));
         var geometry = new ArrayList<Geometry>();
         var collector = (net.minecraft.client.renderer.SubmitNodeCollector) java.lang.reflect.Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[]{net.minecraft.client.renderer.SubmitNodeCollector.class},
@@ -71,19 +71,23 @@ class WashizuClientTileTest {
                                 return null;
                             });
                 });
-        buffers.flush(collector);
+        SubmitBufferSource.collectWorldGlass(collector, () -> {
+            nearTable.flush(collector);
+            farTable.flush(collector);
+            assertTrue(geometry.isEmpty(), "Glass must wait until both tables have submitted");
+        });
         assertEquals(2, geometry.size());
         var ink = new ArrayList<Integer>();
         var print = geometry.getFirst();
         assertSame(RenderCompat.tileGlassInner(face), print.type());
         var printPositions = print.depths(ink);
-        assertEquals(8, printPositions.size());
-        for (int i = 0; i < 2; i++) {
-            int depth = i == 0 ? 5 : 2;
+        assertEquals(16, printPositions.size());
+        for (int i = 0; i < 4; i++) {
+            int depth = 5 - i;
             assertTrue(printPositions.subList(i * 4, i * 4 + 4).stream()
                     .allMatch(z -> Math.abs(z - depth + cn.satori.mahjong.protocol.TileGlass.INNER_Z) < 1e-5f));
         }
-        assertEquals(java.util.Collections.nCopies(8, 255), ink);
+        assertEquals(java.util.Collections.nCopies(16, 255), ink);
         var shell = geometry.getLast();
         assertTrue(shell.order() > print.order());
         assertSame(RenderCompat.tileGlassShell(TableTilePass.WHITE_TEX), shell.type());
@@ -91,19 +95,91 @@ class WashizuClientTileTest {
         var alpha = new ArrayList<Integer>();
         var positions = shell.depths(alpha);
         int faceSize = TableTilePass.GlassSurfaces.FACES.getFirst().size();
-        assertEquals(12 * faceSize, positions.size());
-        for (int tile = 0; tile < 2; tile++) {
-            int depth = tile == 0 ? 5 : 2;
+        assertEquals(24 * faceSize, positions.size());
+        for (int tile = 0; tile < 4; tile++) {
+            int depth = 5 - tile;
             int start = tile * 6 * faceSize;
             int nearStart = start + 5 * faceSize;
             assertTrue(positions.subList(start, start + faceSize).stream().allMatch(z -> z > depth));
             assertTrue(positions.subList(nearStart, nearStart + faceSize).stream().allMatch(z -> z < depth));
             assertTrue(alpha.subList(nearStart, nearStart + faceSize).stream().allMatch(a -> a >= 40 && a <= 46));
         }
+
+        geometry.clear();
+        assertThrows(IllegalStateException.class, () -> SubmitBufferSource.collectWorldGlass(collector, () -> {
+            nearTable.flush(collector);
+            throw new IllegalStateException("aborted world submission");
+        }));
+        assertTrue(geometry.isEmpty());
+        farTable.flush(collector);
+        assertEquals(2, geometry.size());
+        assertEquals(12 * faceSize, geometry.getLast().depths(new ArrayList<>()).size());
+    }
+
+    private static TableTilePass.GlassTile glassAt(net.minecraft.resources.ResourceLocation face, float z) {
+        return new TableTilePass.GlassTile(new org.joml.Matrix4f().translation(0, 0, z), face, -1);
     }
     *///?}
 
     //? if <1.21.9 {
+    @Test
+    void unmanagedTextureUnitsSkipVanillaBindingCache() {
+        int first = org.lwjgl.opengl.GL13.GL_TEXTURE0;
+        for (int index : List.of(0, 11, 12, 23)) {
+            int unit = first + index;
+            var calls = new ArrayList<String>();
+            TableTilePass.restoreBinding(unit, 31, value -> calls.add("cached unit " + value),
+                    value -> calls.add("cached binding " + value), value -> calls.add("raw unit " + value),
+                    value -> calls.add("raw binding " + value));
+            assertEquals(index < 12
+                    ? List.of("cached unit " + unit, "raw unit " + unit, "cached binding 31", "raw binding 31")
+                    : List.of("raw unit " + unit, "raw binding 31"), calls);
+            calls.clear();
+            TableTilePass.restoreActiveTexture(unit, first + 2,
+                    value -> calls.add("cached unit " + value), value -> calls.add("raw unit " + value));
+            assertEquals(List.of("cached unit " + (index < 12 ? unit : first + 2), "raw unit " + unit), calls);
+        }
+    }
+
+    @Test
+    void restoringTheVaoInvalidatesTheVanillaImmediateBufferFirst() {
+        var operations = new ArrayList<String>();
+        TableTilePass.restoreVertexArray(42, () -> operations.add("invalidate"), vao -> operations.add("bind " + vao));
+        assertEquals(List.of("invalidate", "bind 42"), operations);
+    }
+
+    @Test
+    void failedGlassInitializationReleasesEveryAcquiredResourceInReverseOrder() {
+        var released = new ArrayList<String>();
+        var failure = new IllegalStateException("allocation failed");
+        var cleanup = new IllegalStateException("cleanup failed");
+        var actual = assertThrows(IllegalStateException.class, () ->
+                TableGlassInstances.Resources.initialize(resources -> {
+                    resources.own("program", released::add);
+                    resources.own("UBO", released::add);
+                    resources.own("VAO", released::add);
+                    resources.own("VBO", id -> {
+                        released.add(id);
+                        throw cleanup;
+                    });
+                    resources.own("native staging memory", released::add);
+                    throw failure;
+                }));
+        assertSame(failure, actual);
+        assertArrayEquals(new Throwable[]{cleanup}, actual.getSuppressed());
+        assertEquals(List.of("native staging memory", "VBO", "VAO", "UBO", "program"), released);
+
+        var resources = TableGlassInstances.Resources.initialize(scope -> {
+            scope.own("successful program", released::add);
+            return scope;
+        });
+        assertEquals(5, released.size());
+        resources.close();
+        resources.close();
+        assertEquals(6, released.size());
+        assertEquals("successful program", released.getLast());
+    }
+
     @Test
     void coreGl32WithoutSamplerExtensionUsesTextureObjectSampling() {
         var legacy = TableTileInstances.SamplerBindings.capture(TableTileInstances.supportsSamplers(false, false),

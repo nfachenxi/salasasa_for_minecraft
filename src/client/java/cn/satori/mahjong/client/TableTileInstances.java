@@ -341,41 +341,40 @@ final class TableTileInstances implements AutoCloseable {
 
     static int compileProgram(String vertex, String fragment, String... attributes) {
         int vs = compileShader(GL20.GL_VERTEX_SHADER, vertex);
-        int fs;
+        int fs = 0;
+        int prog = 0;
+        boolean linked = false;
         try {
             fs = compileShader(GL20.GL_FRAGMENT_SHADER, fragment);
-        } catch (RuntimeException error) {
+            prog = GL20.glCreateProgram();
+            GL20.glAttachShader(prog, vs);
+            GL20.glAttachShader(prog, fs);
+            for (int i = 0; i < attributes.length; i++) GL20.glBindAttribLocation(prog, i, attributes[i]);
+            GL20.glLinkProgram(prog);
+            if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE)
+                throw new IllegalStateException("Table tile shader link failed: " + GL20.glGetProgramInfoLog(prog));
+            linked = true;
+            return prog;
+        } finally {
+            if (!linked && prog != 0) GL20.glDeleteProgram(prog);
+            if (fs != 0) GL20.glDeleteShader(fs);
             GL20.glDeleteShader(vs);
-            throw error;
         }
-        int prog = GL20.glCreateProgram();
-        GL20.glAttachShader(prog, vs);
-        GL20.glAttachShader(prog, fs);
-        for (int i = 0; i < attributes.length; i++)
-            GL20.glBindAttribLocation(prog, i, attributes[i]);
-        GL20.glLinkProgram(prog);
-        if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            String log = GL20.glGetProgramInfoLog(prog);
-            GL20.glDeleteShader(vs);
-            GL20.glDeleteShader(fs);
-            GL20.glDeleteProgram(prog);
-            throw new IllegalStateException("TableTileInstances shader link failed: " + log);
-        }
-        GL20.glDeleteShader(vs);
-        GL20.glDeleteShader(fs);
-        return prog;
     }
 
     private static int compileShader(int type, String src) {
         int id = GL20.glCreateShader(type);
-        GL20.glShaderSource(id, src);
-        GL20.glCompileShader(id);
-        if (GL20.glGetShaderi(id, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            String log = GL20.glGetShaderInfoLog(id);
-            GL20.glDeleteShader(id);
-            throw new IllegalStateException("TableTileInstances shader compile failed: " + log);
+        boolean compiled = false;
+        try {
+            GL20.glShaderSource(id, src);
+            GL20.glCompileShader(id);
+            if (GL20.glGetShaderi(id, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE)
+                throw new IllegalStateException("Table tile shader compile failed: " + GL20.glGetShaderInfoLog(id));
+            compiled = true;
+            return id;
+        } finally {
+            if (!compiled && id != 0) GL20.glDeleteShader(id);
         }
-        return id;
     }
 
     private static Mesh upload(IndexedTileMesh.Face face, boolean printedFace) {
@@ -421,7 +420,7 @@ final class TableTileInstances implements AutoCloseable {
         GL20.glEnableVertexAttribArray(3);
         GL20.glVertexAttribPointer(3, 1, GL11.GL_FLOAT, false, stride, 8L * Float.BYTES);
 
-        GL30.glBindVertexArray(prevVao);
+        TableTilePass.restoreVertexArray(prevVao);
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
         return new Mesh(vao, vbo, ebo, face.indices().size());
     }
@@ -497,6 +496,7 @@ final class TableTileInstances implements AutoCloseable {
         int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        int prevCachedTex = GlStateManager._getActiveTexture();
         int[] prevBindings = new int[2];
         for (int unit = 0; unit < prevBindings.length; unit++) {
             GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
@@ -509,6 +509,7 @@ final class TableTileInstances implements AutoCloseable {
         boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         float[] prevShaderColor = RenderSystem.getShaderColor().clone();
 
+        TableTilePass.restoreActiveTexture(GL13.GL_TEXTURE0, prevCachedTex);
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(true);
         RenderSystem.disableBlend();
@@ -578,17 +579,12 @@ final class TableTileInstances implements AutoCloseable {
 
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
         samplerBindings.restore();
-        GL30.glBindVertexArray(prevVao);
+        TableTilePass.restoreVertexArray(prevVao);
         GL20.glUseProgram(prevProg);
         for (int unit = 0; unit < prevBindings.length; unit++) {
-            // Sync both the real GL binding and Minecraft's texture cache for the two sampler units.
-            GlStateManager._activeTexture(GL13.GL_TEXTURE0 + unit);
-            GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
-            GlStateManager._bindTexture(prevBindings[unit]);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevBindings[unit]);
+            TableTilePass.restoreBinding(GL13.GL_TEXTURE0 + unit, prevBindings[unit]);
         }
-        GlStateManager._activeTexture(prevActiveTex);
-        GL13.glActiveTexture(prevActiveTex);
+        TableTilePass.restoreActiveTexture(prevActiveTex, prevCachedTex);
         RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
         RenderSystem.depthMask(prevDepthMask);
         if (prevDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();

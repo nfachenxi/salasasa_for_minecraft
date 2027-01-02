@@ -21,6 +21,9 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 public final class SubmitBufferSource implements RenderBuffers {
+    private record GlassFrame(SubmitNodeCollector collector, List<TableTilePass.GlassTile> tiles) {}
+    private static final ThreadLocal<GlassFrame> WORLD_GLASS = new ThreadLocal<>();
+
     private record TextDraw(Matrix4f pose, Component text, float x, float y, int color,
                             boolean dropShadow, Font.DisplayMode mode, int bgColor, int light) {}
 
@@ -29,6 +32,27 @@ public final class SubmitBufferSource implements RenderBuffers {
     private final List<GlassDraw> glassInners = new ArrayList<>();
     private final List<GlassDraw> glassShells = new ArrayList<>();
     private final List<TextDraw> texts = new ArrayList<>();
+    private List<TableTilePass.GlassTile> glassTiles = List.of();
+
+    public static void collectWorldGlass(SubmitNodeCollector collector, Runnable submitBlockEntities) {
+        var previous = WORLD_GLASS.get();
+        var frame = new GlassFrame(collector, new ArrayList<>());
+        WORLD_GLASS.set(frame);
+        try {
+            submitBlockEntities.run();
+        } finally {
+            if (previous == null) WORLD_GLASS.remove();
+            else WORLD_GLASS.set(previous);
+        }
+        if (frame.tiles().isEmpty()) return;
+        var glass = new SubmitBufferSource();
+        TableTilePass.recordGlassTiles(glass, frame.tiles());
+        glass.flushGlass(collector);
+    }
+
+    void collectGlass(List<TableTilePass.GlassTile> tiles) {
+        glassTiles = tiles;
+    }
 
     @Override
     public VertexConsumer getBuffer(RenderType renderType) {
@@ -48,14 +72,23 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     public void flush(SubmitNodeCollector collector) {
         flushGeometry(collector, consumers);
-        if (!glassInners.isEmpty()) flushGlass(collector.order(1), glassInners);
-        if (!glassShells.isEmpty()) flushGlass(collector.order(2), glassShells);
+        if (!glassTiles.isEmpty()) {
+            var frame = WORLD_GLASS.get();
+            if (frame != null && frame.collector() == collector) frame.tiles().addAll(glassTiles);
+            else TableTilePass.recordGlassTiles(this, new ArrayList<>(glassTiles));
+        }
+        flushGlass(collector);
         for (TextDraw td : texts) {
             PoseStack ps = new PoseStack();
             ps.last().pose().set(td.pose);
             collector.submitText(ps, td.x, td.y, td.text.getVisualOrderText(),
                     td.dropShadow, td.mode, td.light, td.color, td.bgColor, 0);
         }
+    }
+
+    private void flushGlass(SubmitNodeCollector collector) {
+        if (!glassInners.isEmpty()) flushGlass(collector.order(1), glassInners);
+        if (!glassShells.isEmpty()) flushGlass(collector.order(2), glassShells);
     }
 
     private static void flushGeometry(
