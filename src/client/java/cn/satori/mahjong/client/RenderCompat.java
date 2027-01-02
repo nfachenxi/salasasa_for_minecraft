@@ -17,6 +17,18 @@ import org.joml.Vector3f;
 public final class RenderCompat {
     public static final int FULL_BRIGHT = 0x00F000F0;
     static final int TILE_STUDIO_LIGHT = 0x00D000D0;
+    //? if >=1.21.11 {
+    /*private static final java.util.function.Function<ResourceLocation, RenderType> ORDERED_GLASS =
+            net.minecraft.Util.memoize(tex -> {
+                var setup = net.minecraft.client.renderer.rendertype.RenderSetup.builder(
+                        net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE)
+                        .withTexture("Sampler0", tex).useOverlay().affectsCrumbling();
+                //? if >=26.3 {
+                /^setup.setOitPipelines(net.minecraft.client.renderer.RenderPipelines.OIT_ENTITY_EMISSIVE);
+                ^///?}
+                return RenderType.create("satori_ordered_glass", setup.createRenderSetup());
+            });
+    *///?}
 
     private RenderCompat() {}
 
@@ -67,11 +79,9 @@ public final class RenderCompat {
 
     /** Blended glass over the depth-tested inner face. The emissive pipeline writes color only. */
     public static RenderType tileGlassShell(ResourceLocation tex) {
-        //? if >=26.3 {
-        /*// The no-outline form of the emissive entity pipeline.
-        return RenderTypes.breezeEyes(tex);
-        *///?} else if >=1.21.11 {
-        /*return RenderTypes.entityTranslucentEmissive(tex, false);
+        //? if >=1.21.11 {
+        /*// Preserve submission order when the buffer is uploaded.
+        return ORDERED_GLASS.apply(tex);
         *///?} else {
         return RenderType.entityTranslucentEmissive(tex, false);
         //?}

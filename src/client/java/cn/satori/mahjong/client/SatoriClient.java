@@ -67,6 +67,7 @@ public final class SatoriClient {
 
     public static void onDisconnect() {
         SalasasaClient.INSTANCE.reset();
+        TableTilePass.clearWorld();
     }
 
     public static void onClientStopping() {

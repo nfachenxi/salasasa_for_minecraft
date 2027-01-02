@@ -9,6 +9,59 @@ import org.junit.jupiter.api.Test;
 
 class TileLightingTest {
     @Test
+    void resinLookupMatchesReferenceToWithinOneColorByte() {
+        for (int channel = 0; channel < 256; channel++) {
+            int color = 0x71_000000 | channel * 0x010101;
+            for (float printed : new float[]{0, .8f, 1})
+                for (int a = 0; a <= 20; a++)
+                    for (float direct : new float[]{0, .25f, .75f, 1})
+                        for (float facing : new float[]{-.6f, 0, .15f, .43f, .85f, 1}) {
+                            float ambient = a / 20f;
+                            int expected = referenceShade(channel, printed, facing, ambient, direct);
+                            int actual = TileLighting.resinTint(color, printed, facing, ambient, direct);
+                            assertEquals(0x71, actual >>> 24);
+                            assertEquals(actual & 255, actual >>> 8 & 255);
+                            assertEquals(actual & 255, actual >>> 16 & 255);
+                            assertEquals(expected, actual & 255, 1);
+                        }
+        }
+    }
+
+    @Test
+    void reflectionLookupMatchesTheContinuousLobeAcrossSurfaceRoughness() {
+        for (int material = 0; material <= 255; material++) {
+            float roughness = material / 255f;
+            float variance = .060f + roughness * roughness * .30f;
+            for (int angle = -200; angle <= 200; angle++) {
+                float reflectedUp = angle / 100f;
+                float expected = (.192f / variance) * (float) Math.exp((reflectedUp - 1) / variance);
+                assertEquals(expected, TileLighting.studioReflection(reflectedUp, roughness),
+                        Math.max(1e-12f, expected * 5e-6f));
+            }
+        }
+    }
+
+    private static int referenceShade(int channel, float printed, float facing, float ambient, float direct) {
+        float face = smooth((printed - .65f) / .33f);
+        float bounce = .610f + .210f * face;
+        float lit = .740f + .160f * face;
+        float key = (lit - bounce) * smooth(facing / .85f) * direct;
+        float a2 = ambient * ambient;
+        float a = 2.0404f * a2 - 4.7951f * ambient + 2.7552f;
+        float b = -.3324f * a2 + .6417f * ambient + .6903f;
+        double srgb = channel / 255.0;
+        double albedo = srgb <= .04045 ? srgb / 12.92 : Math.pow((srgb + .055) / 1.055, 2.4);
+        double shaded = albedo * (bounce * Math.clamp((albedo * a + b) * ambient, ambient, 1) + key);
+        return (int) Math.round(255 * (shaded <= .0031308 ? shaded * 12.92
+                : 1.055 * Math.pow(shaded, 1 / 2.4) - .055));
+    }
+
+    private static float smooth(float value) {
+        float t = Math.clamp(value, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    @Test
     void tableLampUsesTheSharedTileWidthAndMovesWithItsOwnTable() {
         assertEquals(18 * TileGeometry.WIDTH, TileLighting.height(), 1e-6);
         var lamp = new Vector3f(0, 1.003f + TileLighting.height(), 0);

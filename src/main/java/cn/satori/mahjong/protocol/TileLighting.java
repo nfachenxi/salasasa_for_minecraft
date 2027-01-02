@@ -12,6 +12,26 @@ import java.nio.charset.StandardCharsets;
 /** A table-local ceiling source; presentation cameras never move the lamp. */
 public final class TileLighting {
     private static final float HEIGHT = readHeight();
+    private static final int COLOR_STEPS = 16384;
+    private static final double[] FROM_SRGB = new double[256];
+    private static final double[] TO_SRGB = new double[COLOR_STEPS + 1];
+    private static final int EXP_STEPS = 256;
+    private static final int EXP_MIN = -40;
+    private static final int EXP_MAX = 18;
+    private static final float[] REFLECTION_EXP = new float[(EXP_MAX - EXP_MIN) * EXP_STEPS + 1];
+
+    static {
+        for (int i = 0; i < FROM_SRGB.length; i++) {
+            double srgb = i / 255.0;
+            FROM_SRGB[i] = srgb <= .04045 ? srgb / 12.92 : Math.pow((srgb + .055) / 1.055, 2.4);
+        }
+        for (int i = 0; i <= COLOR_STEPS; i++) {
+            double linear = i / (double) COLOR_STEPS;
+            TO_SRGB[i] = 255 * (linear <= .0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - .055);
+        }
+        for (int i = 0; i < REFLECTION_EXP.length; i++)
+            REFLECTION_EXP[i] = (float) Math.exp(EXP_MIN + i / (double) EXP_STEPS);
+    }
 
     private TileLighting() {}
 
@@ -50,12 +70,12 @@ public final class TileLighting {
     }
 
     private static int shade(int channel, float ambient, float bounce, float key, float a, float b) {
-        double srgb = channel / 255.0;
-        double albedo = srgb <= .04045 ? srgb / 12.92 : Math.pow((srgb + .055) / 1.055, 2.4);
+        double albedo = FROM_SRGB[channel];
         double indirect = Math.clamp((albedo * a + b) * ambient, ambient, 1);
         double shaded = albedo * (bounce * indirect + key);
-        return (int) Math.round(255 * (shaded <= .0031308 ? shaded * 12.92
-                : 1.055 * Math.pow(shaded, 1 / 2.4) - .055));
+        double index = Math.clamp(shaded, 0, 1) * COLOR_STEPS;
+        int lower = Math.min((int) index, COLOR_STEPS - 1);
+        return (int) Math.round(TO_SRGB[lower] + (index - lower) * (TO_SRGB[lower + 1] - TO_SRGB[lower]));
     }
 
     private static float smoothstep(float value) {
@@ -65,7 +85,14 @@ public final class TileLighting {
 
     public static float studioReflection(float reflectedUp, float roughness) {
         float variance = .060f + roughness * roughness * .30f;
-        return (.192f / variance) * (float) Math.exp((reflectedUp - 1) / variance);
+        // Unit view/up/normal vectors bound the lobe. The near-zero view fallback
+        // can reach reflectedUp=2; the upper end includes that case.
+        float power = (reflectedUp - 1) / variance;
+        if (power <= EXP_MIN) return 0;
+        double index = (Math.min(power, EXP_MAX) - (double) EXP_MIN) * EXP_STEPS;
+        int lower = Math.min((int) index, REFLECTION_EXP.length - 2);
+        float exp = REFLECTION_EXP[lower] + (float) (index - lower) * (REFLECTION_EXP[lower + 1] - REFLECTION_EXP[lower]);
+        return (.192f / variance) * exp;
     }
 
     public static Vector2f encodeDirection(Vector3f direction) {

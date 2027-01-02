@@ -321,25 +321,56 @@ public final class TableLayout {
 
     /** Follow the rendered hand's lateral coordinate while retaining the projection lane and material. */
     public static List<Tile> alignGlassMaps(List<Tile> frame) {
-        if (frame.stream().noneMatch(tile -> tile.projectionHandKey() != null)) return frame;
-        Map<String, Tile> hands = new HashMap<>();
-        for (Tile tile : frame)
-            if (tile.key().startsWith("hand-") || tile.key().startsWith("world-hand-")) hands.putIfAbsent(tile.key(), tile);
+        Map<String, Tile> hands = null;
         List<Tile> aligned = null;
-        for (int index = 0; index < frame.size(); index++) {
-            Tile tile = frame.get(index);
-            if (tile.projectionHandKey() == null) continue;
-            Tile hand = hands.get(tile.projectionHandKey());
+        for (int i = 0; i < frame.size(); i++) {
+            Tile tile = frame.get(i);
+            String handKey = tile.projectionHandKey();
+            if (handKey == null) continue;
+            if (hands == null) {
+                hands = new HashMap<>();
+                for (Tile candidate : frame) {
+                    if (isHandKey(candidate.key())) hands.putIfAbsent(candidate.key(), candidate);
+                }
+            }
+            Tile hand = hands.get(handKey);
             if (hand == null) continue;
             Tile followed = followGlassMap(tile, hand);
             if (followed == tile) continue;
             if (aligned == null) aligned = new ArrayList<>(frame);
-            aligned.set(index, followed);
+            aligned.set(i, followed);
         }
         return aligned == null ? frame : List.copyOf(aligned);
     }
 
-    private static Tile followGlassMap(Tile tile, Tile hand) {
+    record GlassMapLink(int projection, int hand) {}
+
+    static List<GlassMapLink> glassMapLinks(List<Tile> frame) {
+        Map<String, Integer> hands = null;
+        List<GlassMapLink> links = null;
+        for (int i = 0; i < frame.size(); i++) {
+            String handKey = frame.get(i).projectionHandKey();
+            if (handKey == null) continue;
+            if (hands == null) {
+                hands = new HashMap<>();
+                for (int j = 0; j < frame.size(); j++) {
+                    String key = frame.get(j).key();
+                    if (isHandKey(key)) hands.putIfAbsent(key, j);
+                }
+            }
+            Integer hand = hands.get(handKey);
+            if (hand == null) continue;
+            if (links == null) links = new ArrayList<>();
+            links.add(new GlassMapLink(i, hand));
+        }
+        return links == null ? List.of() : links;
+    }
+
+    private static boolean isHandKey(String key) {
+        return key.startsWith("hand-") || key.startsWith("world-hand-");
+    }
+
+    static Tile followGlassMap(Tile tile, Tile hand) {
         // Opposite-facing prints differ by 180°, so yaw parity still identifies the row axis after remapping.
         boolean alongX = (Math.round(tile.yaw() / 90) & 1) == 0;
         float x = alongX ? hand.x() : tile.x();

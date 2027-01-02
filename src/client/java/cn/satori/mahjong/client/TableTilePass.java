@@ -10,6 +10,7 @@ import cn.satori.mahjong.protocol.TileLighting;
 import cn.satori.mahjong.protocol.TileOcclusion;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -32,6 +33,7 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.system.MemoryStack;
 //?}
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -47,6 +49,8 @@ public final class TableTilePass {
     private static final TableRackModel RACK = new TableRackModel();
     static final ResourceLocation WHITE_TEX = SatoriMahjong.id("textures/misc/white.png");
     private static final int DARK_SIDE_TINT = 0xFF3A4E61;
+    private static final Comparator<GlassTile> FAR_TO_NEAR =
+            Comparator.comparingDouble((GlassTile tile) -> tile.distanceSquared).reversed();
 
     //? if >=1.21.9 {
     /*private static final ResourceLocation[] SIDE_TEX = {
@@ -73,13 +77,17 @@ public final class TableTilePass {
 
     public static void beginFrame() {}
     public static void render() {}
-    public static void close() { OCCLUSION.clear(); }
+    public static void close() { clearWorld(); }
+    static void clearWorld() { OCCLUSION.clear(); }
 
     static void submitTiles(
             BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer,
             PoseStack pose, RenderBuffers buffers, int packedLight) {
         var mc = Minecraft.getInstance();
-        if (mc.level == null || tiles.isEmpty()) return;
+        if (mc.level == null || tiles.isEmpty()) {
+            OCCLUSION.remove(pos);
+            return;
+        }
 
         for (var tile : tiles) TableTileShadows.render(tile, pose, buffers);
 
@@ -95,7 +103,9 @@ public final class TableTilePass {
         int tileLight = RenderCompat.tableTileLight(packedLight);
         var visibility = tiles.stream().anyMatch(tile -> TileGlass.isGlass(tile) || TileGeometry.isDarkProjection(tile))
                 ? updateOcclusion(pos, tiles) : null;
+        if (visibility == null) OCCLUSION.remove(pos);
         List<GlassTile> glass = new ArrayList<>();
+        var scratch = new GlassLightingScratch();
         for (var tile : tiles) {
             if (!TileGeometry.isTileBody(tile)) {
                 STICKS.render(tile, pose, buffers, lamp, up);
@@ -112,12 +122,9 @@ public final class TableTilePass {
                     ? salasasa.board.presentation.style(tile)
                     : WorldLocalBoards.hint(mc.level.dimension(), pos, tile);
             if (TileGlass.isGlass(tile)) {
-                pose.pushPose();
-                pose.mulPose(TileGeometry.localTransform(tile));
-                Matrix4f matrix = new Matrix4f(pose.last().pose());
-                pose.popPose();
+                Matrix4f matrix = new Matrix4f(pose.last().pose()).mul(TileGeometry.localTransform(tile));
                 glass.add(new GlassTile(matrix, resolveFaceTex(tile, voidTile), tintForStyle(style), tileLight,
-                        new SurfaceLighting(lamp, up, visibility, tile.key())));
+                        lamp, up, visibility.tileValues(tile.key())));
                 continue;
             }
             ResourceLocation faceTex = resolveFaceTex(tile, voidTile);
@@ -127,23 +134,27 @@ public final class TableTilePass {
             pose.mulPose(TileGeometry.localTransform(tile));
             var mat = pose.last();
             boolean dark = TileGeometry.isDarkProjection(tile);
-            var studio = dark ? new SurfaceLighting(lamp, up, visibility, tile.key()) : null;
+            var faceValues = dark ? visibility.tileValues(tile.key()) : null;
             var normalMatrix = dark ? new Matrix3f(mat.pose()).invert().transpose() : null;
             for (int side = 0; side < 6; side++) {
                 var verts = meshFaces.get(side);
                 var texture = dark && side < 4 ? WHITE_TEX : side == 4 ? faceTex : SIDE_TEX[side];
                 var vc = buffers.getBuffer(RenderCompat.entitySolid(texture));
+                var values = dark ? faceValues[side] : null;
                 for (int i = 0, n = verts.size(); i < n; i++) {
                     var v = verts.get(i);
-                    var normal = dark ? normalMatrix.transform(new Vector3f(v.nx(), v.ny(), v.nz())).normalize() : null;
-                    int color = dark ? studio.tint(side, side < 4 ? DARK_SIDE_TINT : tint, 0, normal,
-                            mat.pose().transformPosition(new Vector3f(v.x(), v.y(), v.z())), v.u(), v.v()) : tint;
+                    if (dark) {
+                        normalMatrix.transform(scratch.normal.set(v.nx(), v.ny(), v.nz())).normalize();
+                        mat.pose().transformPosition(scratch.point.set(v.x(), v.y(), v.z()));
+                    }
+                    int color = dark ? scratch.tint(side < 4 ? DARK_SIDE_TINT : tint, 0, lamp,
+                            values, v.u(), v.v()) : tint;
                     var vertex = vc.addVertex(mat, v.x(), v.y(), v.z())
                             .setColor(color)
                             .setUv(v.u(), v.v())
                             .setOverlay(OverlayTexture.NO_OVERLAY)
                             .setLight(tileLight);
-                    if (dark) vertex.setNormal(normal.x, normal.y, normal.z);
+                    if (dark) vertex.setNormal(scratch.normal.x, scratch.normal.y, scratch.normal.z);
                     else vertex.setNormal(mat, v.nx(), v.ny(), v.nz());
                 }
             }
@@ -153,14 +164,20 @@ public final class TableTilePass {
     }
 
     static void recordGlassTiles(RenderBuffers buffers, List<GlassTile> glass) {
-        glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
+        if (glass.isEmpty()) return;
+        glass.sort(FAR_TO_NEAR);
+        var prints = new LinkedHashMap<ResourceLocation, List<GlassTile>>();
         for (var item : glass) {
-            buffers.beginGlassTile();
-            boolean viewedFromBack = viewedFromBack(item);
-            submitGlassInner(buffers, item, viewedFromBack);
-            submitGlassShell(buffers, item, viewedFromBack, false);
-            submitGlassShell(buffers, item, viewedFromBack, true);
+            prints.computeIfAbsent(item.faceTex, ignored -> new ArrayList<>()).add(item);
         }
+        prints.forEach((texture, tiles) -> buffers.submitGlass(RenderCompat.tileGlassInner(texture), false, out -> {
+            var scratch = new GlassLightingScratch();
+            for (var item : tiles) submitGlassInner(out, item, scratch);
+        }));
+        buffers.submitGlass(RenderCompat.tileGlassShell(WHITE_TEX), true, out -> {
+            var scratch = new GlassLightingScratch();
+            for (var item : glass) submitGlassShell(out, item, scratch);
+        });
     }
 
     private static ResourceLocation resolveFaceTex(TableScene.Tile tile, boolean voidTile) {
@@ -185,6 +202,7 @@ public final class TableTilePass {
     private static final MultiBufferSource.BufferSource SOURCE =
             MultiBufferSource.immediateWithBuffers(BUFFERS, SHARED);
     private static TableTileInstances instances;
+    private static TableGlassInstances glassInstances;
     private static final Map<BlockPos, TileOcclusion> OCCLUSION = new HashMap<>();
     private static final MultiBufferSource BATCHED =
             type -> {
@@ -244,6 +262,11 @@ public final class TableTilePass {
         if (instances != null) instances.beginFrame();
     }
 
+    static void clearWorld() {
+        beginFrame();
+        OCCLUSION.clear();
+    }
+
     static void collect(
             BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer) {
         TABLES.put(pos.immutable(), new Table(pos.immutable(), tiles, rotation, center, rackViewer));
@@ -277,6 +300,7 @@ public final class TableTilePass {
         boolean savedBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean savedDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int savedColorMask = colorMask();
         int savedDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
         int srcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
         int dstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
@@ -333,17 +357,14 @@ public final class TableTilePass {
                     int style = salasasa.board.active && table.pos.equals(salasasa.pos)
                             ? salasasa.board.presentation.style(tile)
                             : WorldLocalBoards.hint(mc.level.dimension(), table.pos, tile);
-                    pose.pushPose();
-                    pose.mulPose(TileGeometry.localTransform(tile));
-                    Matrix4f matrix = new Matrix4f(pose.last().pose());
+                    Matrix4f matrix = new Matrix4f(pose.last().pose()).mul(TileGeometry.localTransform(tile));
                     if (TileGlass.isGlass(tile)) {
                         glass.add(new GlassTile(matrix, TableTileInstances.faceTexture(tile, voidTile),
-                                tintForStyle(style), light, new SurfaceLighting(lamp, up, visibility, tile.key())));
+                                tintForStyle(style), light, lamp, up, visibility.tileValues(tile.key())));
                     } else {
                         if (instances == null) instances = new TableTileInstances();
                         instances.add(tile, matrix, lamp, up, voidTile, visibility, style);
                     }
-                    pose.popPose();
                 }
                 pose.popPose();
             }
@@ -365,10 +386,22 @@ public final class TableTilePass {
             RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
             GL20.glBlendEquationSeparate(blendRgb, blendAlpha);
             RenderSystem.depthMask(savedDepthMask);
+            RenderSystem.colorMask((savedColorMask & 1) != 0, (savedColorMask & 2) != 0,
+                    (savedColorMask & 4) != 0, (savedColorMask & 8) != 0);
             RenderSystem.depthFunc(savedDepthFunc);
             if (savedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (savedBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (savedCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+        }
+    }
+
+    private static int colorMask() {
+        try (var stack = MemoryStack.stackPush()) {
+            var mask = stack.malloc(4);
+            GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, mask);
+            int result = 0;
+            for (int i = 0; i < 4; i++) if (mask.get(i) != 0) result |= 1 << i;
+            return result;
         }
     }
 
@@ -380,32 +413,27 @@ public final class TableTilePass {
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         RenderSystem.disableBlend();
         RenderSystem.depthMask(true);
-        recordGlassTiles(buffers, glass,
-                () -> {
-                    SOURCE.endBatch();
-                    GL20.glBlendEquationSeparate(GL14.GL_FUNC_ADD, GL14.GL_FUNC_ADD);
-                },
-                SOURCE::endBatch);
+        recordGlassTiles(buffers, glass, SOURCE::endBatch, sorted -> {
+            if (glassInstances == null) glassInstances = new TableGlassInstances();
+            glassInstances.draw(sorted);
+        });
     }
 
     static void recordGlassTiles(RenderBuffers buffers, List<GlassTile> glass,
-            Runnable afterInners, Runnable afterShell) {
-        glass.sort(Comparator.comparingDouble(GlassTile::distance).reversed());
-        for (var item : glass)
-            submitGlassInner(buffers, item, viewedFromBack(item));
-        afterInners.run();
+            Runnable afterInners, java.util.function.Consumer<List<GlassTile>> shells) {
+        if (glass.isEmpty()) return;
+        glass.sort(FAR_TO_NEAR);
+        var scratch = new GlassLightingScratch();
         for (var item : glass) {
-            boolean viewedFromBack = viewedFromBack(item);
-            submitGlassShell(buffers, item, viewedFromBack, false);
-            afterShell.run();
-            submitGlassShell(buffers, item, viewedFromBack, true);
-            afterShell.run();
+            var out = buffers.getBuffer(RenderCompat.tileGlassInner(item.faceTex));
+            submitGlassInner(out, item, scratch);
         }
+        afterInners.run();
+        shells.accept(glass);
     }
 
     public static void close() {
-        TABLES.clear();
-        OCCLUSION.clear();
+        clearWorld();
         BUFFERS.values().forEach(ByteBufferBuilder::close);
         BUFFERS.clear();
         SHARED.close();
@@ -413,23 +441,24 @@ public final class TableTilePass {
             instances.close();
             instances = null;
         }
+        if (glassInstances != null) {
+            glassInstances.close();
+            glassInstances = null;
+        }
     }
     //?}
 
     private static TileOcclusion updateOcclusion(BlockPos pos, List<TableScene.Tile> tiles) {
         var visibility = OCCLUSION.computeIfAbsent(pos, key -> new TileOcclusion());
-        float width = TileGeometry.WIDTH;
-        visibility.update(tiles.stream().filter(TileGeometry::isTileBody)
-                        .map(TileOcclusion::tablePose).toList(),
-                new Vector3f(0, (1.003f + TileLighting.height()) / width, 0));
+        visibility.updateTable(tiles);
         return visibility;
     }
 
-    private record ShellVertex(RoundedTileMesh.Vertex geometry, float roughness, float coating) {}
+    record ShellVertex(RoundedTileMesh.Vertex geometry, float roughness, float coating) {}
 
     /** Sample the linear surface-map channels once at the rounded mesh vertices. */
-    private static final class GlassSurfaces {
-        private static final List<List<ShellVertex>> FACES = load();
+    static final class GlassSurfaces {
+        static final List<List<ShellVertex>> FACES = load();
 
         private static List<List<ShellVertex>> load() {
             String[] sides = {"px", "nx", "py", "ny", "blank", "back"};
@@ -454,22 +483,51 @@ public final class TableTilePass {
         }
     }
 
-    record GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint, int light,
-                     SurfaceLighting studio, float distance) {
-        GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint, int light, SurfaceLighting studio) {
-            this(matrix, faceTex, tint, light, studio, matrix.getTranslation(new Vector3f()).length());
+    static final class GlassTile {
+        final Matrix4f matrix;
+        final Matrix3f normalMatrix;
+        final ResourceLocation faceTex;
+        final int tint, light;
+        final Vector3f lamp, up;
+        final TileOcclusion.Visibility[] visibility;
+        final float distanceSquared;
+        final boolean viewedFromBack;
+
+        GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint, int light,
+                  Vector3f lamp, Vector3f up, TileOcclusion.Visibility[] visibility) {
+            this.matrix = matrix;
+            this.faceTex = faceTex;
+            this.tint = tint;
+            this.light = light;
+            this.lamp = lamp;
+            this.up = up;
+            this.visibility = visibility;
+            float x = matrix.m30(), y = matrix.m31(), z = matrix.m32();
+            distanceSquared = x * x + y * y + z * z;
+            normalMatrix = new Matrix3f(matrix).invert();
+            // The origin in tile space is the inverse linear transform of the negated translation.
+            viewedFromBack = x * normalMatrix.m02() + y * normalMatrix.m12() + z * normalMatrix.m22() > 0;
+            normalMatrix.transpose();
         }
 
         GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint) {
             this(matrix, faceTex, tint, RenderCompat.TILE_STUDIO_LIGHT,
-                    new SurfaceLighting(new Vector3f(0, 3, 0), new Vector3f(0, 1, 0), null, ""));
+                    new Vector3f(0, 3, 0), new Vector3f(0, 1, 0), null);
+        }
+
+        TileOcclusion.Visibility faceValues(int side) {
+            return visibility == null ? null : visibility[side];
         }
     }
 
-    record SurfaceLighting(Vector3f lamp, Vector3f up, TileOcclusion visibility, String key) {
-        int tint(int side, int color, float printed, Vector3f normal, Vector3f point, float u, float v) {
-            var value = visibility == null ? null : visibility.faceValues(key, side);
-            float facing = normal.dot(lamp.sub(point, new Vector3f()).normalize());
+    private static final class GlassLightingScratch {
+        final Vector3f normal = new Vector3f();
+        final Vector3f point = new Vector3f();
+        final Vector3f view = new Vector3f();
+        final Vector3f toLamp = new Vector3f();
+
+        int tint(int color, float printed, Vector3f lamp, TileOcclusion.Visibility value, float u, float v) {
+            float facing = normal.dot(lamp.sub(point, toLamp).normalize());
             return TileLighting.resinTint(color, printed, facing,
                     value == null ? 1 : value.ambient(u, v), value == null ? 1 : value.direct(u, v));
         }
@@ -486,70 +544,62 @@ public final class TableTilePass {
         return 0xFFFFFFFF;
     }
 
-    private static boolean viewedFromBack(GlassTile glass) {
-        return new Matrix4f(glass.matrix()).invert().transformPosition(new Vector3f()).z < 0f;
-    }
-
     /** Select the correctly oriented print for the camera-facing side. */
-    private static void submitGlassInner(RenderBuffers buffers, GlassTile glass, boolean viewedFromBack) {
-        var vc = buffers.getGlassInnerBuffer(RenderCompat.tileGlassInner(glass.faceTex()));
-        Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
-        int tint = TileGlass.innerColor(glass.tint());
-        int side = TileGlass.shellSide(viewedFromBack, true);
-        for (var v : TileGlass.innerFaceQuads(viewedFromBack)) {
-            Vector3f normal = normalMatrix.transform(new Vector3f(v.nx(), v.ny(), v.nz())).normalize();
-            var point = glass.matrix().transformPosition(new Vector3f(v.x(), v.y(), v.z()));
-            int color = glass.studio().tint(side, tint, 1, normal, point, v.u(), v.v());
-            vc.addVertex(glass.matrix(), v.x(), v.y(), v.z())
+    private static void submitGlassInner(VertexConsumer vc, GlassTile glass, GlassLightingScratch scratch) {
+        int tint = TileGlass.innerColor(glass.tint);
+        var values = glass.faceValues(TileGlass.shellSide(glass.viewedFromBack, true));
+        var vertices = TileGlass.innerFaceQuads(glass.viewedFromBack);
+        var normal = glass.normalMatrix.transform(scratch.normal.set(0, 0, glass.viewedFromBack ? -1 : 1)).normalize();
+        for (int i = 0; i < vertices.size(); i++) {
+            var v = vertices.get(i);
+            var point = glass.matrix.transformPosition(scratch.point.set(v.x(), v.y(), v.z()));
+            int color = scratch.tint(tint, 1, glass.lamp, values, v.u(), v.v());
+            vc.addVertex(point.x, point.y, point.z)
                     .setColor(color)
                     .setUv(v.u(), v.v())
                     .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(glass.light())
+                    .setLight(glass.light)
                     .setNormal(normal.x, normal.y, normal.z);
         }
     }
 
-    private static void submitGlassShell(
-            RenderBuffers buffers, GlassTile glass, boolean viewedFromBack, boolean near) {
-        var vc = near
-                ? buffers.getGlassFrontBuffer(RenderCompat.tileGlassShell(WHITE_TEX))
-                : buffers.getGlassBackBuffer(RenderCompat.tileGlassShell(WHITE_TEX));
-        Matrix3f normalMatrix = new Matrix3f(glass.matrix()).invert().transpose();
-        if (near || viewedFromBack)
-            submitGlassFace(vc, TileGlass.shellSide(viewedFromBack, near), glass, normalMatrix);
-        if (!near) {
-            for (int side = 0; side < 4; side++) submitGlassFace(vc, side, glass, normalMatrix);
+    //? if >=1.21.9 {
+    /*private static void submitGlassShell(VertexConsumer vc, GlassTile glass, GlassLightingScratch scratch) {
+        var order = TileGlass.shellOrder();
+        for (int slot = 0; slot < order.size(); slot++) {
+            if (TileGlass.shellSlotVisible(slot, glass.viewedFromBack))
+                submitGlassFace(vc, order.get(slot), glass, scratch);
         }
     }
 
-    private static void submitGlassFace(
-            com.mojang.blaze3d.vertex.VertexConsumer vc,
-            int side,
-            GlassTile glass,
-            Matrix3f normalMatrix) {
-        var normal = new Vector3f();
-        var view = new Vector3f();
-        var point = new Vector3f();
-        for (var sample : GlassSurfaces.FACES.get(side)) {
+    private static void submitGlassFace(VertexConsumer vc, int side, GlassTile glass, GlassLightingScratch scratch) {
+        var normal = scratch.normal;
+        var view = scratch.view;
+        var point = scratch.point;
+        var values = glass.faceValues(side);
+        var vertices = GlassSurfaces.FACES.get(side);
+        var up = glass.up;
+        for (int i = 0; i < vertices.size(); i++) {
+            var sample = vertices.get(i);
             var v = sample.geometry();
-            normalMatrix.transform(normal.set(v.nx(), v.ny(), v.nz())).normalize();
-            glass.matrix().transformPosition(point.set(v.x(), v.y(), v.z())).negate(view);
+            glass.normalMatrix.transform(normal.set(v.nx(), v.ny(), v.nz())).normalize();
+            glass.matrix.transformPosition(point.set(v.x(), v.y(), v.z())).negate(view);
             float nDotV = view.lengthSquared() > 1e-8f ? normal.dot(view.normalize()) : 1f;
-            var up = glass.studio().up();
             float reflectedUp = 2 * nDotV * normal.dot(up) - view.dot(up);
             float highlight = TileLighting.studioReflection(reflectedUp, sample.roughness());
             int tint = TileGlass.shellColor(side, nDotV, sample.roughness(), sample.coating(), highlight);
-            int color = glass.studio().tint(side, tint, 0, normal, point, v.u(), v.v());
+            int color = scratch.tint(tint, 0, glass.lamp, values, v.u(), v.v());
             // The shell pass is two-sided; fade the edge surfaces facing away from the eye.
             if (side < 4 && nDotV < 0f) color &= 0x00FFFFFF;
-            vc.addVertex(glass.matrix(), v.x(), v.y(), v.z())
+            vc.addVertex(point.x, point.y, point.z)
                     .setColor(color)
                     .setUv(.5f, .5f)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(glass.light())
+                    .setLight(glass.light)
                     .setNormal(normal.x, normal.y, normal.z);
         }
     }
+    *///?}
 
     private static void renderRack(
             int viewer, HandViewMode mode, List<TableScene.Tile> tiles,

@@ -264,7 +264,7 @@ final class TableTileInstances implements AutoCloseable {
     private final FloatBuffer matBuf = MemoryUtil.memAllocFloat(16);
 
     TableTileInstances() {
-        program = compileProgram();
+        program = compileProgram(VERTEX_SRC, FRAGMENT_SRC, "Position", "UV0", "Normal", "PrintedRole");
         uModelView = GL20.glGetUniformLocation(program, "ModelViewMat");
         uProj = GL20.glGetUniformLocation(program, "ProjMat");
         uColorMod = GL20.glGetUniformLocation(program, "ColorModulator");
@@ -339,16 +339,20 @@ final class TableTileInstances implements AutoCloseable {
         return GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, unit);
     }
 
-    private static int compileProgram() {
-        int vs = compileShader(GL20.GL_VERTEX_SHADER, VERTEX_SRC);
-        int fs = compileShader(GL20.GL_FRAGMENT_SHADER, FRAGMENT_SRC);
+    static int compileProgram(String vertex, String fragment, String... attributes) {
+        int vs = compileShader(GL20.GL_VERTEX_SHADER, vertex);
+        int fs;
+        try {
+            fs = compileShader(GL20.GL_FRAGMENT_SHADER, fragment);
+        } catch (RuntimeException error) {
+            GL20.glDeleteShader(vs);
+            throw error;
+        }
         int prog = GL20.glCreateProgram();
         GL20.glAttachShader(prog, vs);
         GL20.glAttachShader(prog, fs);
-        GL20.glBindAttribLocation(prog, 0, "Position");
-        GL20.glBindAttribLocation(prog, 1, "UV0");
-        GL20.glBindAttribLocation(prog, 2, "Normal");
-        GL20.glBindAttribLocation(prog, 3, "PrintedRole");
+        for (int i = 0; i < attributes.length; i++)
+            GL20.glBindAttribLocation(prog, i, attributes[i]);
         GL20.glLinkProgram(prog);
         if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
             String log = GL20.glGetProgramInfoLog(prog);
@@ -457,11 +461,13 @@ final class TableTileInstances implements AutoCloseable {
         if (hongque >= 0 && hongque < HONGQUE.length && HONGQUE[hongque] != null) faceKey = HONGQUE[hongque];
         var lens = TileLens.of(tile);
         var normal = TileLighting.instanceNormal(matrix, lens, lamp, up);
+        var faceValues = visibility.tileValues(tile.key());
+        boolean dark = TileGeometry.isDarkProjection(tile);
         for (int side = 0; side < 6; side++) {
-            boolean darkSide = TileGeometry.isDarkProjection(tile) && side < DARK_SIDES.length;
+            boolean darkSide = dark && side < DARK_SIDES.length;
             Key material = darkSide ? DARK_SIDES[side] : side == 4 ? faceKey : SIDES[side];
             groups.computeIfAbsent(material, k -> new ArrayList<>())
-                    .add(new TilePose(matrix, normal, visibility.faceValues(tile.key(), side),
+                    .add(new TilePose(matrix, normal, faceValues[side],
                             darkSide ? style | 128 : style));
         }
     }

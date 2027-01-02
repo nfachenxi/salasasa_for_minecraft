@@ -84,7 +84,7 @@ final class WorldLocalBoards {
                 var drag = drags[seat];
                 if (drag.active(now)) frame = drag.apply(frame, seat, handKey(seat, drag.index), true, now);
             }
-            return TableLayout.alignGlassMaps(frame);
+            return frame == tiles ? frame : TableLayout.alignGlassMaps(frame);
         }
 
         private static float smooth(float value) {

@@ -36,7 +36,8 @@ class WashizuClientTileTest {
                     getClass().getClassLoader(), new Class<?>[]{com.mojang.blaze3d.vertex.VertexConsumer.class},
                     (self, method, args) -> {
                         if (method.getName().equals("addVertex")) positions.add((Float) args[2]);
-                        if (method.getName().equals("setColor")) alpha.add((Integer) args[3]);
+                        if (method.getName().equals("setColor"))
+                            alpha.add(args.length == 1 ? (Integer) args[0] >>> 24 : (Integer) args[3]);
                         return self;
                     });
             render.render(pose.last(), consumer);
@@ -45,7 +46,7 @@ class WashizuClientTileTest {
     }
 
     @Test
-    void glassSubmitsCarryOpaquePrintsAndSeparateFarToNearShellGeometry() {
+    void glassSubmitsCarryOpaquePrintsAndOneOrderedShellBatch() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         var face = net.minecraft.resources.ResourceLocation.parse("satori_mahjong:textures/tiles/4.png");
@@ -71,36 +72,33 @@ class WashizuClientTileTest {
                             });
                 });
         buffers.flush(collector);
-        assertEquals(6, geometry.size());
+        assertEquals(2, geometry.size());
         var ink = new ArrayList<Integer>();
+        var print = geometry.getFirst();
+        assertSame(RenderCompat.tileGlassInner(face), print.type());
+        var printPositions = print.depths(ink);
+        assertEquals(8, printPositions.size());
         for (int i = 0; i < 2; i++) {
-            var print = geometry.get(i);
-            assertSame(RenderCompat.tileGlassInner(face), print.type());
             int depth = i == 0 ? 5 : 2;
-            var positions = print.depths(ink);
-            assertEquals(4, positions.size());
-            assertTrue(positions.stream().allMatch(z -> Math.abs(z - depth + cn.satori.mahjong.protocol.TileGlass.INNER_Z) < 1e-5f));
+            assertTrue(printPositions.subList(i * 4, i * 4 + 4).stream()
+                    .allMatch(z -> Math.abs(z - depth + cn.satori.mahjong.protocol.TileGlass.INNER_Z) < 1e-5f));
         }
         assertEquals(java.util.Collections.nCopies(8, 255), ink);
-        for (int i = 2; i < geometry.size(); i += 2) {
-            var rear = geometry.get(i);
-            var front = geometry.get(i + 1);
-            assertSame(rear.type(), front.type());
-            assertTrue(rear.order() > geometry.get(i - 1).order());
-            assertTrue(front.order() > rear.order());
-            int depth = i == 2 ? 5 : 2;
-            var rearAlpha = new ArrayList<Integer>();
-            var frontAlpha = new ArrayList<Integer>();
-            assertTrue(rear.depths(rearAlpha).stream().anyMatch(z -> z > depth + .02f));
-            var frontDepths = front.depths(frontAlpha);
-            assertFalse(frontDepths.isEmpty());
-            assertTrue(frontDepths.stream().allMatch(z -> z < depth));
-            assertTrue(rearAlpha.stream().allMatch(alpha -> alpha <= 148));
-            assertTrue(frontAlpha.stream().allMatch(alpha -> alpha >= 40 && alpha <= 46));
-            //? if <26.3 {
-            assertInstanceOf(SubmitBufferSource.GlassShellGeometry.class, rear.render());
-            assertInstanceOf(SubmitBufferSource.GlassShellGeometry.class, front.render());
-            //?}
+        var shell = geometry.getLast();
+        assertTrue(shell.order() > print.order());
+        assertSame(RenderCompat.tileGlassShell(TableTilePass.WHITE_TEX), shell.type());
+        assertFalse(shell.type().sortOnUpload());
+        var alpha = new ArrayList<Integer>();
+        var positions = shell.depths(alpha);
+        int faceSize = TableTilePass.GlassSurfaces.FACES.getFirst().size();
+        assertEquals(12 * faceSize, positions.size());
+        for (int tile = 0; tile < 2; tile++) {
+            int depth = tile == 0 ? 5 : 2;
+            int start = tile * 6 * faceSize;
+            int nearStart = start + 5 * faceSize;
+            assertTrue(positions.subList(start, start + faceSize).stream().allMatch(z -> z > depth));
+            assertTrue(positions.subList(nearStart, nearStart + faceSize).stream().allMatch(z -> z < depth));
+            assertTrue(alpha.subList(nearStart, nearStart + faceSize).stream().allMatch(a -> a >= 40 && a <= 46));
         }
     }
     *///?}
@@ -203,49 +201,48 @@ class WashizuClientTileTest {
     }
 
     @Test
-    void legacyGlassPathWritesOpaquePrintsBeforePerTileShells() {
+    void legacyGlassPathFlushesPrintsOnceBeforeSortedInstances() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
         var face = net.minecraft.resources.ResourceLocation.parse("satori_mahjong:textures/tiles/4.png");
-        var near = new TableTilePass.GlassTile(new Matrix4f().translation(0, 0, 2), face, -1);
+        var near = new TableTilePass.GlassTile(new Matrix4f().translation(0, 0, -2), face, -1);
         var far = new TableTilePass.GlassTile(new Matrix4f().translation(0, 0, 5), face, -1);
         var recorder = new LegacyRecorder();
         TableTilePass.recordGlassTiles(recorder, new ArrayList<>(List.of(near, far)),
                 () -> recorder.events.add(new LegacyFlush("inner")),
-                () -> recorder.events.add(new LegacyFlush("shell")));
-        var groups = new ArrayList<List<LegacyVertex>>();
-        var flushes = new ArrayList<String>();
-        var group = new ArrayList<LegacyVertex>();
-        for (var event : recorder.events) {
-            if (event instanceof LegacyFlush flush) {
-                groups.add(group);
-                group = new ArrayList<>();
-                flushes.add(flush.phase());
-            } else {
-                group.add((LegacyVertex) event);
-            }
-        }
-        assertTrue(group.isEmpty());
-        assertEquals(List.of("inner", "shell", "shell", "shell", "shell"), flushes);
-        assertEquals(8, groups.get(0).size());
-        assertTrue(groups.subList(1, groups.size()).stream().allMatch(vertices -> !vertices.isEmpty()));
+                sorted -> recorder.events.add(List.copyOf(sorted)));
+        assertEquals(10, recorder.events.size());
+        assertEquals(new LegacyFlush("inner"), recorder.events.get(8));
+        assertEquals(List.of(far, near), recorder.events.get(9));
+        assertTrue(far.viewedFromBack);
+        assertFalse(near.viewedFromBack);
 
         var innerType = RenderCompat.tileGlassInner(face);
-        var shellType = RenderCompat.tileGlassShell(cn.satori.mahjong.SatoriMahjong.id("textures/misc/white.png"));
-        float[] depths = {5f, 2f};
+        float[] depths = {5f, -2f};
         for (int tile = 0; tile < depths.length; tile++) {
-            float depth = depths[tile];
             for (int i = 0; i < 4; i++) {
-                var vertex = groups.get(0).get(tile * 4 + i);
+                var vertex = (LegacyVertex) recorder.events.get(tile * 4 + i);
                 assertSame(innerType, vertex.type);
                 assertEquals(1f, vertex.alpha, 1e-6f);
-                assertEquals(depth - cn.satori.mahjong.protocol.TileGlass.INNER_Z, vertex.z, 1e-5f);
+                float inset = cn.satori.mahjong.protocol.TileGlass.INNER_Z;
+                assertEquals(depths[tile] + (tile == 0 ? -inset : inset), vertex.z, 1e-5f);
             }
-            var back = groups.get(1 + tile * 2);
-            var front = groups.get(2 + tile * 2);
-            assertTrue(back.stream().allMatch(vertex -> vertex.type == shellType && vertex.alpha <= 148f / 255f + 1e-6f));
-            assertTrue(back.stream().anyMatch(vertex -> vertex.z > depth + .02f));
-            assertTrue(front.stream().allMatch(vertex -> vertex.type == shellType
-                    && vertex.alpha >= 40f / 255f - 1e-6f && vertex.alpha <= 46f / 255f + 1e-6f));
-            assertTrue(front.stream().allMatch(vertex -> vertex.z < depth));
+        }
+        var empty = new LegacyRecorder();
+        TableTilePass.recordGlassTiles(empty, List.of(), () -> fail("empty inner flush"), sorted -> fail("empty draw"));
+        assertTrue(empty.events.isEmpty());
+    }
+
+    @Test
+    void legacyStaticMeshKeepsBackAndSidesBeforeTheSelectedPrintFace() {
+        for (boolean back : List.of(false, true)) {
+            var sides = new ArrayList<Integer>();
+            for (int slot = 0; slot < cn.satori.mahjong.protocol.TileGlass.shellOrder().size(); slot++) {
+                int code = TableGlassInstances.faceCode(slot);
+                int orientation = code % 3 - 1;
+                if (orientation * (back ? 1 : -1) >= 0) sides.add(code / 3);
+            }
+            assertEquals(back ? List.of(4, 0, 1, 2, 3, 5) : List.of(0, 1, 2, 3, 4), sides);
         }
     }
     //?}
@@ -581,6 +578,10 @@ class WashizuClientTileTest {
 
         // The renderer observes the dismount before the client's next tick clears the board.
         assertTrue(TableRenderer.renderSeatedTiles(board, false, board.scene().now()).isEmpty());
+        int viewer = board.viewer;
+        board.viewer = 4;
+        assertTrue(TableRenderer.renderSeatedTiles(board, true, board.scene().now()).isEmpty());
+        board.viewer = viewer;
         client.detachTable();
         assertNull(client.pos);
         assertTrue(board.tiles().isEmpty());

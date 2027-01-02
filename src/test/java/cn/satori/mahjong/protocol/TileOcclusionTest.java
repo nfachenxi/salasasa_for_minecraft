@@ -89,6 +89,19 @@ class TileOcclusionTest {
         assertEquals(0, cache.computed());
         cache.update(poses, new Vector3f(2, 18, 0));
         assertEquals(1, cache.computed());
+
+        var tile = TableLayout.handTile("hand-0-0", 0, 1, 0, 1, false, false);
+        var frame = List.of(tile);
+        cache.updateTable(frame);
+        var values = cache.tileValues(tile.key());
+        cache.updateTable(frame);
+        assertEquals(0, cache.computed());
+        assertSame(values, cache.tileValues(tile.key()));
+        cache.updateTable(List.of(tile.pose(tile.x() + .3f, tile.y(), tile.z(), tile.yaw(), tile.pitch(), tile.face())));
+        assertEquals(1, cache.computed());
+        assertNotSame(values, cache.tileValues(tile.key()));
+        cache.updateTable(List.of());
+        assertThrows(IllegalStateException.class, () -> cache.tileValues(tile.key()));
     }
 
     @Test

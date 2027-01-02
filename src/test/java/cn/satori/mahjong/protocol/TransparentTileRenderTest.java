@@ -64,11 +64,11 @@ class TransparentTileRenderTest {
         //? if >=1.21.9 {
         /*var buffers = new SubmitBufferSource();
         // A late buffer remains after the opaque phase even when visited first.
-        buffers.getGlassShellBuffer(shell).addVertex(0, 0, 0);
+        buffers.submitGlass(shell, true, out -> out.addVertex(0, 0, 0));
         buffers.getBuffer(inner).addVertex(0, 0, 0);
         var collector = new SubmitNodeStorage();
         buffers.flush(collector);
-        assertEquals(List.of(0, 1), List.copyOf(collector.getSubmitsPerOrder().keySet()));
+        assertEquals(List.of(0, 2), List.copyOf(collector.getSubmitsPerOrder().keySet()));
         *///?}
     }
 
@@ -320,6 +320,26 @@ class TransparentTileRenderTest {
                 }
             }
         }
+    }
+
+    @Test
+    void settledProjectionAndStaticTransitionReuseTheAlignedFrame() {
+        var hand = TableLayout.handTile("hand-1-0", 1, 5, 0, 1, false, false);
+        var projection = TableLayout.glassMapTile(hand, 0, 0, 0);
+        var aligned = List.of(hand, projection);
+        assertSame(aligned, TableLayout.alignGlassMaps(aligned));
+        var staticMotion = new TableTransition(aligned, aligned, new JsonArray(), 0, null);
+        assertSame(aligned, staticMotion.sample(0));
+        assertSame(aligned, staticMotion.sample(80_000_000L));
+        assertSame(aligned, staticMotion.sample(200_000_000L));
+        var shifted = List.of(hand.pose(hand.x(), hand.y(), hand.z() + .05f,
+                hand.yaw(), hand.pitch(), hand.face()), projection);
+        var moved = TableLayout.alignGlassMaps(shifted);
+        assertNotSame(shifted, moved);
+        assertEquals(TableLayout.along(moved.getFirst()), TableLayout.along(moved.getLast()));
+        assertEquals(-1, moved.getLast().face());
+        assertFlatProjection(moved.getLast());
+        assertSame(moved, TableLayout.alignGlassMaps(moved));
     }
 
     @Test

@@ -10,6 +10,7 @@ import java.util.function.UnaryOperator;
 
 /** Paths consume ordered, privacy-filtered cloud events. Final geometry is always the snapshot. */
 final class TableTransition {
+    private static final UnaryOperator<Tile> IDENTITY = UnaryOperator.identity();
     private record Cue(String type, int actor, int target, float start, float duration, boolean silent, String voice) {
         Cue(String type, int actor, int target, float start, float duration) {
             this(type, actor, target, start, duration, false, "");
@@ -45,6 +46,8 @@ final class TableTransition {
     private final boolean openingHasExtraDeal;
     private final TableWall wall;
     private final ExchangeTileMotion exchange;
+    private final List<TableLayout.GlassMapLink> projectionLinks;
+    private final List<Tile> staticFrame;
 
     TableTransition(
             List<Tile> before, List<Tile> after, JsonArray events, long start, TableWall wall) {
@@ -65,7 +68,7 @@ final class TableTransition {
                 ? start - (fullOpeningNs - remainingNs) : start;
         this.wall = wall;
         this.speed = speed;
-        target = after;
+        target = List.copyOf(after);
         var exchangeEvent =
                 events.asList().stream()
                         .map(JsonElement::getAsJsonObject)
@@ -125,6 +128,8 @@ final class TableTransition {
         }
         openingHasExtraDeal = openingHasDrawn || Arrays.stream(openingHandSizes).anyMatch(size -> size > 13);
         if (opening || exchange != null) {
+            projectionLinks = List.of();
+            staticFrame = null;
             duration = Math.max(.15f, time);
             return;
         }
@@ -211,6 +216,15 @@ final class TableTransition {
         for (Tile tile : before)
             if (!tile.key().startsWith("glassmap-") && !used.contains(tile.key()) && !oldKey(after, tile.key()))
                 removed.add(tile);
+        if (removed.isEmpty()) {
+            projectionLinks = TableLayout.glassMapLinks(after);
+        } else {
+            var withRemoved = new ArrayList<>(after);
+            withRemoved.addAll(removed);
+            projectionLinks = TableLayout.glassMapLinks(withRemoved);
+        }
+        staticFrame = removed.isEmpty() && paths.stream().allMatch(TableTransition::stablePath)
+                ? TableLayout.alignGlassMaps(target) : null;
         duration = end;
     }
 
@@ -395,7 +409,7 @@ final class TableTransition {
     }
 
     List<Tile> sample(long now) {
-        return sample(now, UnaryOperator.identity());
+        return sample(now, IDENTITY);
     }
 
     long startsAt() {
@@ -448,17 +462,30 @@ final class TableTransition {
 
     List<Tile> sample(long now, UnaryOperator<Tile> viewTransform) {
         float time = elapsed(now);
-        if (time >= duration) return target.stream().map(viewTransform).toList();
+        boolean identity = viewTransform == IDENTITY;
+        if (time >= duration) return identity ? target : target.stream().map(viewTransform).toList();
+        if (identity && staticFrame != null) return staticFrame;
         if (opening) return opening(time, viewTransform);
         if (exchange != null) return TableLayout.alignGlassMaps(exchange.sample(time, viewTransform));
-        List<Tile> frame = new ArrayList<>();
+        List<Tile> frame = new ArrayList<>(paths.size() + removed.size());
         for (Path path : paths) frame.add(pose(path, time, viewTransform));
         if (time < Math.min(.16f / speed, duration / 2))
-            frame.addAll(removed.stream().map(viewTransform).toList());
-        return TableLayout.alignGlassMaps(List.copyOf(frame));
+            for (Tile tile : removed) frame.add(viewTransform.apply(tile));
+        if (!identity) return TableLayout.alignGlassMaps(List.copyOf(frame));
+        for (var link : projectionLinks) {
+            if (link.hand() < frame.size())
+                frame.set(link.projection(), TableLayout.followGlassMap(frame.get(link.projection()), frame.get(link.hand())));
+        }
+        return List.copyOf(frame);
+    }
+
+    private static boolean stablePath(Path path) {
+        return path.arc == 0 && !path.insertion && !path.overHand && path.from.equals(path.to)
+                && (!path.to.faceDownMeld() || path.to.face() == 37);
     }
 
     private static Tile pose(Path path, float time, UnaryOperator<Tile> viewTransform) {
+        if (viewTransform == IDENTITY && stablePath(path)) return path.to;
         float raw = Math.clamp((time - path.start) / path.duration, 0, 1);
         float progress = path.direct ? raw : ease(raw);
         Tile a = viewTransform.apply(path.from), b = viewTransform.apply(path.to);

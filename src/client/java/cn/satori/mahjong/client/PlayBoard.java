@@ -2572,10 +2572,15 @@ final class PlayBoard {
     }
 
     Tile liftDiscardSelection(Tile tile) {
-        if (discardSelection < 0 || discardSelection >= seats[viewer].hand.size()
+        if (!hasDiscardSelection()
                 || tile.seat() != viewer || !tile.key().equals(handKey(viewer, discardSelection))
                 || tile.face() != face(seats[viewer].hand.get(discardSelection))) return tile;
         return tile.pose(tile.x(), tile.y() + .085f, tile.z(), tile.yaw(), tile.pitch(), tile.face());
+    }
+
+    boolean hasDiscardSelection() {
+        return viewer >= 0 && viewer < seats.length
+                && discardSelection >= 0 && discardSelection < seats[viewer].hand.size();
     }
 
     private void chooseHand(int index) {
@@ -2784,7 +2789,8 @@ final class PlayBoard {
     }
 
     List<Tile> renderHandDrags(List<Tile> tiles) {
-        if (handDrag.index < 0 || handDrag.index >= seats[viewer].hand.size()) return tiles;
+        if (viewer < 0 || viewer >= seats.length
+                || handDrag.index < 0 || handDrag.index >= seats[viewer].hand.size()) return tiles;
         return handDrag.apply(tiles, viewer, handKey(viewer, handDrag.index), false, System.nanoTime());
     }
 

@@ -12,26 +12,13 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.MultiBufferSource;
 //?}
 import net.minecraft.network.chat.Component;
+import java.util.function.Consumer;
 
 public interface RenderBuffers {
     VertexConsumer getBuffer(RenderType renderType);
 
-    default VertexConsumer getGlassShellBuffer(RenderType renderType) {
-        return getBuffer(renderType);
-    }
-
-    default void beginGlassTile() {}
-
-    default VertexConsumer getGlassBackBuffer(RenderType renderType) {
-        return getGlassShellBuffer(renderType);
-    }
-
-    default VertexConsumer getGlassInnerBuffer(RenderType renderType) {
-        return getBuffer(renderType);
-    }
-
-    default VertexConsumer getGlassFrontBuffer(RenderType renderType) {
-        return getGlassShellBuffer(renderType);
+    default void submitGlass(RenderType type, boolean shell, Consumer<VertexConsumer> emit) {
+        emit.accept(getBuffer(type));
     }
 
     void drawText(PoseStack pose, Component text, float x, float y, int color, boolean dropShadow,

@@ -18,20 +18,16 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public final class SubmitBufferSource implements RenderBuffers {
     private record TextDraw(Matrix4f pose, Component text, float x, float y, int color,
                             boolean dropShadow, Font.DisplayMode mode, int bgColor, int light) {}
 
     private final Map<RenderType, RecordingConsumer> consumers = new LinkedHashMap<>();
-    private final Map<RenderType, RecordingConsumer> glassShells = new LinkedHashMap<>();
-    private record GlassPasses(Map<RenderType, RecordingConsumer> back,
-                               Map<RenderType, RecordingConsumer> inner,
-                               Map<RenderType, RecordingConsumer> front) {
-        GlassPasses() { this(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>()); }
-    }
-
-    private final List<GlassPasses> glassTiles = new ArrayList<>();
+    private record GlassDraw(RenderType type, Consumer<VertexConsumer> emit) {}
+    private final List<GlassDraw> glassInners = new ArrayList<>();
+    private final List<GlassDraw> glassShells = new ArrayList<>();
     private final List<TextDraw> texts = new ArrayList<>();
 
     @Override
@@ -40,33 +36,8 @@ public final class SubmitBufferSource implements RenderBuffers {
     }
 
     @Override
-    public VertexConsumer getGlassShellBuffer(RenderType renderType) {
-        return glassShells.computeIfAbsent(renderType, k -> new RecordingConsumer());
-    }
-
-    @Override
-    public void beginGlassTile() {
-        glassTiles.add(new GlassPasses());
-    }
-
-    private GlassPasses glassPasses() {
-        if (glassTiles.isEmpty()) beginGlassTile();
-        return glassTiles.getLast();
-    }
-
-    @Override
-    public VertexConsumer getGlassBackBuffer(RenderType renderType) {
-        return glassPasses().back().computeIfAbsent(renderType, k -> new RecordingConsumer());
-    }
-
-    @Override
-    public VertexConsumer getGlassInnerBuffer(RenderType renderType) {
-        return glassPasses().inner().computeIfAbsent(renderType, k -> new RecordingConsumer());
-    }
-
-    @Override
-    public VertexConsumer getGlassFrontBuffer(RenderType renderType) {
-        return glassPasses().front().computeIfAbsent(renderType, k -> new RecordingConsumer());
+    public void submitGlass(RenderType type, boolean shell, Consumer<VertexConsumer> emit) {
+        (shell ? glassShells : glassInners).add(new GlassDraw(type, emit));
     }
 
     @Override
@@ -77,17 +48,8 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     public void flush(SubmitNodeCollector collector) {
         flushGeometry(collector, consumers);
-        int order = 1;
-        if (!glassShells.isEmpty()) flushGeometry(collector.order(order++), glassShells);
-        // Every print writes depth before translucent geometry. The 1.21.11 renderer also
-        // closes each shell's shared buffer. 26.3 uses separate solid and OIT phases.
-        for (var glass : glassTiles)
-            flushGeometry(collector.order(order), glass.inner());
-        order++;
-        for (var glass : glassTiles) {
-            flushGeometry(collector.order(order++), glass.back(), true);
-            flushGeometry(collector.order(order++), glass.front(), true);
-        }
+        if (!glassInners.isEmpty()) flushGlass(collector.order(1), glassInners);
+        if (!glassShells.isEmpty()) flushGlass(collector.order(2), glassShells);
         for (TextDraw td : texts) {
             PoseStack ps = new PoseStack();
             ps.last().pose().set(td.pose);
@@ -98,11 +60,6 @@ public final class SubmitBufferSource implements RenderBuffers {
 
     private static void flushGeometry(
             OrderedSubmitNodeCollector collector, Map<RenderType, RecordingConsumer> buffers) {
-        flushGeometry(collector, buffers, false);
-    }
-
-    private static void flushGeometry(
-            OrderedSubmitNodeCollector collector, Map<RenderType, RecordingConsumer> buffers, boolean shell) {
         PoseStack identity = new PoseStack();
         for (var entry : buffers.entrySet()) {
             List<Vertex> verts = entry.getValue().vertices;
@@ -110,22 +67,16 @@ public final class SubmitBufferSource implements RenderBuffers {
             SubmitNodeCollector.CustomGeometryRenderer geometry = (pose, out) -> {
                 for (Vertex vertex : verts) vertex.emit(out);
             };
-            //? if <26.3 {
-            if (shell) geometry = new GlassShellGeometry(entry.getKey(), geometry);
-            //?}
             collector.submitCustomGeometry(identity, entry.getKey(), geometry);
         }
     }
 
-    //? if <26.3 {
-    public record GlassShellGeometry(RenderType type, SubmitNodeCollector.CustomGeometryRenderer geometry)
-            implements SubmitNodeCollector.CustomGeometryRenderer {
-        @Override
-        public void render(PoseStack.Pose pose, VertexConsumer out) {
-            geometry.render(pose, out);
+    private static void flushGlass(OrderedSubmitNodeCollector collector, List<GlassDraw> draws) {
+        var identity = new PoseStack();
+        for (var draw : draws) {
+            collector.submitCustomGeometry(identity, draw.type(), (pose, out) -> draw.emit().accept(out));
         }
     }
-    //?}
 
     private static final class Vertex {
         final float x, y, z;

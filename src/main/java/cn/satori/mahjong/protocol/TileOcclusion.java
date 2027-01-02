@@ -54,6 +54,19 @@ public final class TileOcclusion {
     private final Map<String, List<List<Sample>>> samples = new HashMap<>();
     private int computed;
     private Vector3f lastLamp;
+    private List<TableScene.Tile> lastFrame;
+
+    /** Presentation snapshots are immutable and may be shared by many render frames. */
+    public void updateTable(List<TableScene.Tile> tiles) {
+        if (lastFrame == tiles || lastFrame != null && lastFrame.equals(tiles)) {
+            lastFrame = tiles;
+            computed = 0;
+            return;
+        }
+        update(tiles.stream().filter(TileGeometry::isTileBody).map(TileOcclusion::tablePose).toList(),
+                new Vector3f(0, (1.003f + TileLighting.height()) / TileGeometry.WIDTH, 0));
+        lastFrame = tiles;
+    }
 
     public static Pose tablePose(TableScene.Tile tile) {
         float width = TileGeometry.WIDTH;
@@ -72,6 +85,7 @@ public final class TileOcclusion {
     }
 
     public void update(List<Pose> poses, Vector3f lamp) {
+        lastFrame = null;
         var next = new LinkedHashMap<String, Collider>();
         var changed = new ArrayList<Collider>();
         for (var p : poses) {
@@ -118,8 +132,9 @@ public final class TileOcclusion {
                 samples.remove(c.id);
             }
         boolean lightChanged = lastLamp == null || !lastLamp.equals(lamp);
-        lastLamp = new Vector3f(lamp);
         computed = 0;
+        if (!lightChanged && changed.isEmpty()) return;
+        if (lightChanged) lastLamp = new Vector3f(lamp);
         var changedIds = new HashSet<String>();
         for (var changedCollider : changed) changedIds.add(changedCollider.id);
         for (var c : next.values()) {
@@ -196,9 +211,13 @@ public final class TileOcclusion {
     }
 
     public Visibility faceValues(String id, int side) {
+        return tileValues(id)[side];
+    }
+
+    public Visibility[] tileValues(String id) {
         var faces = values.get(id);
         if (faces == null) throw new IllegalStateException("tile_visibility_missing");
-        return faces[side];
+        return faces;
     }
 
     private static boolean rayBox(Vector3f origin, Vector3f direction, float limit, Collider c) {

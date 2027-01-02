@@ -28,6 +28,9 @@ public final class TileGlass {
                          float nx, float ny, float nz) {}
 
     private static final List<Vertex> INNER_QUADS = buildInnerQuads();
+    private static final List<Vertex> FRONT_INNER = INNER_QUADS.subList(0, 4);
+    private static final List<Vertex> BACK_INNER = INNER_QUADS.subList(4, 8);
+    private static final List<Integer> SHELL_ORDER = List.of(4, 0, 1, 2, 3, 5, 4);
 
     private TileGlass() {}
 
@@ -54,6 +57,19 @@ public final class TileGlass {
 
     public static int shellSide(boolean viewedFromBack, boolean near) {
         return near == viewedFromBack ? 5 : 4;
+    }
+
+    /** A single mesh order works for both camera orientations by skipping unused print faces. */
+    public static List<Integer> shellOrder() {
+        return SHELL_ORDER;
+    }
+
+    public static boolean shellSlotVisible(int slot, boolean viewedFromBack) {
+        return switch (slot) {
+            case 0, 5 -> viewedFromBack;
+            case 6 -> !viewedFromBack;
+            default -> true;
+        };
     }
 
     /** Schlick-style edge response with a broader, dimmer reflection on rough surfaces. */
@@ -104,7 +120,7 @@ public final class TileGlass {
     }
 
     public static List<Vertex> innerFaceQuads(boolean viewedFromBack) {
-        return viewedFromBack ? INNER_QUADS.subList(4, 8) : INNER_QUADS.subList(0, 4);
+        return viewedFromBack ? BACK_INNER : FRONT_INNER;
     }
 
     private static List<Vertex> buildInnerQuads() {

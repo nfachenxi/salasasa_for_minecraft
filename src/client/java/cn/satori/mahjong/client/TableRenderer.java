@@ -212,15 +212,26 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
     }
 
     static List<TableScene.Tile> renderSeatedTiles(PlayBoard board, boolean seatedHere, long now) {
-        if (!seatedHere || !board.active) return List.of();
+        if (!seatedHere || !board.active || board.viewer < 0 || board.viewer >= 4) return List.of();
         var tiles = board.presentation.peek(board.scene().sampleForRender(now),
                 board.canPeekMeld(board.viewer) ? board.viewer : -1);
-        tiles = board.renderHandDrags(tiles.stream().map(board::liftDiscardSelection).toList());
-        return board.showsGlassDesk() ? TableLayout.alignGlassMaps(tiles) : visibleGlassMappings(tiles, false, -1, null);
+        if (board.hasDiscardSelection()) tiles = tiles.stream().map(board::liftDiscardSelection).toList();
+        var dragged = board.renderHandDrags(tiles);
+        // Scene motion aligns the projections; only a drag can move a rendered hand laterally here.
+        if (board.showsGlassDesk()) return dragged == tiles ? tiles : TableLayout.alignGlassMaps(dragged);
+        return visibleGlassMappings(dragged, false, -1, null);
     }
 
     private static List<TableScene.Tile> visibleGlassMappings(
             List<TableScene.Tile> tiles, boolean desk, int viewer, TableCenter center) {
+        boolean projections = false;
+        for (var tile : tiles) {
+            if (TileGeometry.isProjection(tile)) {
+                projections = true;
+                break;
+            }
+        }
+        if (!projections) return tiles;
         return tiles.stream().filter(tile -> !TileGeometry.isProjection(tile)
                 || (desk && tile.seat() != viewer)).map(tile -> {
                     if (viewer < 0 || !TileGeometry.isProjection(tile)) return tile;

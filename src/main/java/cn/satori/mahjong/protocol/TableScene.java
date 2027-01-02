@@ -468,7 +468,7 @@ public final class TableScene {
                 List<Tile> base = now >= latest.motion().endsAt()
                         ? (transform == null ? latest.motion().target()
                                 : latest.motion().target().stream().map(op).toList())
-                        : latest.motion().sample(now, op);
+                        : transform == null ? latest.motion().sample(now) : latest.motion().sample(now, op);
                 Map<String, Tile> overlays = new LinkedHashMap<>();
                 for (int i = started.size() - 2; i >= 0; i--) {
                     Frame earlier = started.get(i);
