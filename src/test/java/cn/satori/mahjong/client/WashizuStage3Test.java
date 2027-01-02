@@ -5,9 +5,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.vertex.PoseStack;
+import java.awt.image.BufferedImage;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import javax.imageio.ImageIO;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 /** Stage 3: 75% grayscale critical view, 3D blood bags, HUD clearance and settlement bag UI. */
@@ -56,6 +62,141 @@ class WashizuStage3Test {
             assertEquals("satori_washizu_blood", grayscale.get("name").getAsString());
             assertEquals("minecraft:main", blit.get("outtarget").getAsString());
             //?}
+        }
+    }
+
+    @Test
+    void postEffectFragmentShaderMatchesVersionPipeline() throws Exception {
+        //? if >=26.3 {
+        /*String shader = resource("assets/satori_mahjong/shaders/post/washizu_blood.fsh");
+        assertTrue(shader.contains("#extension GL_ARB_separate_shader_objects : require"));
+        assertTrue(shader.contains("layout(location = 0) in vec2 texCoord;"));
+        assertTrue(shader.contains("layout(location = 0) out vec4 fragColor;"));
+        *///?} else if >=1.21.9 {
+        /*String shader = resource("assets/satori_mahjong/shaders/post/washizu_blood.fsh");
+        assertFalse(shader.contains("#extension"));
+        assertFalse(shader.contains("layout(location"));
+        assertTrue(shader.contains("\nin vec2 texCoord;"));
+        assertTrue(shader.contains("\nout vec4 fragColor;"));
+        *///?} else {
+        String shader = resource("assets/minecraft/shaders/program/satori_washizu_blood.fsh");
+        assertTrue(shader.contains("#version 150"));
+        assertTrue(shader.contains("sampler2D DiffuseSampler"));
+        //?}
+        assertTrue(shader.contains("uniform WashizuConfig") || shader.contains("uniform float Desaturation"));
+    }
+
+    private String resource(String path) throws Exception {
+        try (var stream = getClass().getResourceAsStream("/" + path)) {
+            assertNotNull(stream, path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private record Sample(float worldY, float uvV) {}
+
+    private static List<Sample> verticalSamples(
+            net.minecraft.client.model.geom.ModelPart part, Consumer<PoseStack> transform) {
+        var pose = new PoseStack();
+        transform.accept(pose);
+        var samples = new ArrayList<Sample>();
+        part.visit(pose, (visitPose, path, index, cube) -> {
+            var matrix = visitPose.pose();
+            //? if <1.21.9 {
+            try {
+                var polygonsField = cube.getClass().getDeclaredField("polygons");
+                polygonsField.setAccessible(true);
+                for (var polygon : (Object[]) polygonsField.get(cube)) {
+                    var verticesField = polygon.getClass().getDeclaredField("vertices");
+                    verticesField.setAccessible(true);
+                    var vertices = (Object[]) verticesField.get(polygon);
+                    var transformed = new Sample[vertices.length];
+                    float minY = Float.MAX_VALUE;
+                    float maxY = -Float.MAX_VALUE;
+                    for (int i = 0; i < vertices.length; i++) {
+                        var vertex = vertices[i];
+                        var posField = vertex.getClass().getDeclaredField("pos");
+                        posField.setAccessible(true);
+                        var pos = (Vector3f) posField.get(vertex);
+                        var vField = vertex.getClass().getDeclaredField("v");
+                        vField.setAccessible(true);
+                        var position = matrix.transformPosition(pos.x() / 16f, pos.y() / 16f,
+                                pos.z() / 16f, new Vector3f());
+                        transformed[i] = new Sample(position.y(), vField.getFloat(vertex));
+                        minY = Math.min(minY, position.y());
+                        maxY = Math.max(maxY, position.y());
+                    }
+                    if (maxY - minY > 1e-4f) for (var sample : transformed) samples.add(sample);
+                }
+            } catch (ReflectiveOperationException error) {
+                throw new RuntimeException(error);
+            }
+            //?} else {
+            /*for (var polygon : cube.polygons) {
+                var vertices = polygon.vertices();
+                var transformed = new Sample[vertices.length];
+                float minY = Float.MAX_VALUE;
+                float maxY = -Float.MAX_VALUE;
+                for (int i = 0; i < vertices.length; i++) {
+                    var vertex = vertices[i];
+                    var position = matrix.transformPosition(
+                            vertex.worldX(), vertex.worldY(), vertex.worldZ(), new Vector3f());
+                    transformed[i] = new Sample(position.y(), vertex.v());
+                    minY = Math.min(minY, position.y());
+                    maxY = Math.max(maxY, position.y());
+                }
+                if (maxY - minY > 1e-4f) for (var sample : transformed) samples.add(sample);
+            }
+            *///?}
+        });
+        return samples;
+    }
+
+    private static void assertVerticalUv(List<Sample> samples, float expectedBottomV, float expectedTopV) {
+        assertFalse(samples.isEmpty());
+        float minY = Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (var sample : samples) {
+            minY = Math.min(minY, sample.worldY());
+            maxY = Math.max(maxY, sample.worldY());
+        }
+        assertTrue(maxY - minY > 1e-4f);
+        for (var sample : samples) {
+            if (Math.abs(sample.worldY() - maxY) < 1e-5f) {
+                assertEquals(expectedTopV, sample.uvV(), 1e-4f,
+                        "texture top row must sit at the model's highest Y");
+            }
+            if (Math.abs(sample.worldY() - minY) < 1e-5f) {
+                assertEquals(expectedBottomV, sample.uvV(), 1e-4f,
+                        "texture bottom row must sit at the model's lowest Y");
+            }
+        }
+    }
+
+    @Test
+    void bloodBagLevelsReadTopToBottomAndCapCoversRedRing() throws Exception {
+        var model = new TableBloodBagModel();
+        var bag = verticalSamples(model.bagPart(), TableBloodBagModel::poseBag);
+        assertVerticalUv(bag, 38f / 64f, 2f / 64f);
+        float bagMinY = bag.stream().map(Sample::worldY).reduce(Float.MAX_VALUE, Math::min);
+        float bagMaxY = bag.stream().map(Sample::worldY).reduce(-Float.MAX_VALUE, Math::max);
+        assertEquals(0f, bagMinY, 1e-4f, "bag base sits on the cap");
+        assertTrue(bagMaxY > 0.2f);
+
+        var cap = verticalSamples(model.capPart(), TableBloodBagModel::poseCap);
+        assertVerticalUv(cap, 2f / 64f, 7f / 64f);
+        float capTop = cap.stream().map(Sample::worldY).reduce(-Float.MAX_VALUE, Math::max);
+        assertEquals(0f, capTop, 1e-4f, "cap top aligns with the bag base");
+
+        BufferedImage image;
+        try (var stream = getClass().getResourceAsStream(
+                "/assets/satori_mahjong/textures/block/furniture/blood_bag.png")) {
+            image = ImageIO.read(stream);
+        }
+        assertNotNull(image);
+        for (int row : new int[] {5, 6}) {
+            int rgb = image.getRGB(54, row);
+            assertTrue((rgb >> 16 & 255) > (rgb >> 8 & 255) * 2, "cap red ring at row " + row);
         }
     }
 

@@ -1419,6 +1419,10 @@ public final class TableSession implements AutoCloseable {
 
     private void replaceMatchSeat(UUID oldId, UUID newId, int chair) {
         releaseHealth(oldId, null);
+        var blood = lastBlood.remove(oldId);
+        if (blood != null) lastBlood.put(newId, blood);
+        var sequence = seenBloodSequence.remove(oldId);
+        if (sequence != null) seenBloodSequence.put(newId, sequence);
         vacant.remove(oldId);
         matchSeats.remove(oldId);
         matchSeats.put(newId, chair);

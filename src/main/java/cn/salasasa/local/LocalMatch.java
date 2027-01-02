@@ -947,6 +947,7 @@ final class LocalMatch {
         }
         for (var s : seats) if (s != p && s.bot < 0 && !s.disconnected) sendSnapshot(s);
         emitWorldView();
+        if (washizu) emitWashizuBlood();
         updateConnections(wasFrozen);
         publishOwners();
     }

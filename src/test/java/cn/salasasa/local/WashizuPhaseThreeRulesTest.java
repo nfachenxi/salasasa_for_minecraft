@@ -242,6 +242,31 @@ class WashizuPhaseThreeRulesTest {
     }
 
     @Test
+    void humanTakeOverEmitsCurrentBloodForReplacementPlayer() {
+        var game = dealt(new JsonObject());
+        game.clearWindow();
+        var replaced = game.seats.get(2);
+        var oldId = replaced.id;
+        replaced.bloodCc = 1500;
+        replaced.bloodLimitCc = game.washizuBloodLimit;
+        var replacement = new UUID(99, 1);
+        packets.clear();
+        game.humanTakeOver(oldId, replacement, "Replacement");
+        assertEquals(replacement, game.seats.get(2).id);
+        var event = packets.stream().filter(e -> "washizuBlood".equals(str(e, "event", "")))
+                .findFirst().orElseThrow();
+        var rows = event.getAsJsonArray("rows");
+        assertEquals(4, rows.size());
+        var row = IntStream.range(0, rows.size()).mapToObj(i -> rows.get(i).getAsJsonObject())
+                .filter(r -> replacement.toString().equals(r.get("id").getAsString()))
+                .findFirst().orElseThrow();
+        assertEquals(1500, row.get("blood_cc").getAsInt());
+        assertEquals(game.washizuBloodLimit, row.get("blood_limit_cc").getAsInt());
+        assertTrue(packets.stream().noneMatch(e -> "washizuBlood".equals(str(e, "event", ""))
+                && e.toString().contains(oldId.toString())));
+    }
+
+    @Test
     void manualLayoutPersistsThroughCheckpointAndReconnectWithoutLeaking() {
         var game = dealt(new JsonObject());
         game.clearWindow();

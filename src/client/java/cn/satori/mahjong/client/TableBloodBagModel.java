@@ -31,11 +31,13 @@ final class TableBloodBagModel {
             //?}
             .75f);
 
-    // The two bag faces use x=[4,24), [26,46), y=[2,38); liquid uses y=[40,64).
+    // Texture rows grow downward: -2000 is at row 2 and -500 at row 38. ModelPart maps
+    // minY to the smaller v, so the bag is authored upside down and rotated 180 degrees
+    // about X when posed; the cap keeps its upright mapping with rows 2..7 covering the red ring.
     private final ModelPart bag = ElectricTableModel.bake(
-            CubeListBuilder.create().texOffs(2, 0).addBox(-10f, 0f, -1f, 20f, 36f, 2f));
+            CubeListBuilder.create().texOffs(2, 0).addBox(-10f, -36f, -1f, 20f, 36f, 2f));
     private final ModelPart cap = ElectricTableModel.bake(
-            CubeListBuilder.create().texOffs(48, 0).addBox(-2f, -3f, -1f, 4f, 3f, 2f));
+            CubeListBuilder.create().texOffs(48, 0).addBox(-2f, -5f, -1f, 4f, 5f, 2f));
     private final ModelPart liquid = ElectricTableModel.bake(
             CubeListBuilder.create().texOffs(2, 38).addBox(-10f, 0f, -1f, 20f, 24f, 2f));
     private final ModelPart alert = ElectricTableModel.bake(
@@ -119,8 +121,11 @@ final class TableBloodBagModel {
                 }
             }
             pose.pushPose();
-            pose.scale(.12f, 4.2f / 36f, .66f);
+            poseCap(pose);
             cap.render(pose, solid, light, OverlayTexture.NO_OVERLAY);
+            pose.popPose();
+            pose.pushPose();
+            poseBag(pose);
             bag.render(pose, buffers.getBuffer(PLASTIC.apply(BAG_TEXTURE)), light, OverlayTexture.NO_OVERLAY);
             pose.popPose();
             if (critical) {
@@ -133,6 +138,23 @@ final class TableBloodBagModel {
             pose.popPose();
             pose.popPose();
         }
+    }
+
+    static void poseBag(PoseStack pose) {
+        pose.scale(.12f, 4.2f / 36f, .66f);
+        pose.mulPose(Axis.XP.rotationDegrees(180));
+    }
+
+    static void poseCap(PoseStack pose) {
+        pose.scale(.12f, 4.2f / 36f, .66f);
+    }
+
+    ModelPart bagPart() {
+        return bag;
+    }
+
+    ModelPart capPart() {
+        return cap;
     }
 
     private static int freshTint(float alpha, int base) {
