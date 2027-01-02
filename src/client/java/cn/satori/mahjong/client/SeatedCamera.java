@@ -35,6 +35,16 @@ public final class SeatedCamera {
         return active() && mc.getCameraEntity() == camera;
     }
 
+    public static void applyBloodShake(com.mojang.blaze3d.vertex.PoseStack pose) {
+        if (!PlayPreferences.washizuCameraShake() || !WashizuBloodHud.appliesTo(Minecraft.getInstance())) return;
+        var board = SalasasaClient.INSTANCE.board;
+        long now = System.nanoTime();
+        float pitch = board.bloodShake(now, 0.0, .65f);
+        float roll = board.bloodShake(now, 1.6, .42f);
+        if (pitch != 0f) pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(pitch));
+        if (roll != 0f) pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(roll));
+    }
+
     public static boolean isSeated(Minecraft mc) {
         return mc.player != null && mc.player.getVehicle() instanceof TableSeatEntity;
     }

@@ -440,7 +440,9 @@ final class LocalMatch {
                 packet.getAsJsonObject("game_info").addProperty(TableLayout.GLASS_PROJECTION_STATE, state);
             }
         }
-        deliver("packet", p.id, packet);
+        if (washizuLethalBlood && phase != Phase.FINISHED && packet.has("show_result_info"))
+            output.accept(obj("event", "packet", "player", p.id, "packet", packet, "blood_viewer", seats.indexOf(p)));
+        else deliver("packet", p.id, packet);
     }
 
     void broadcast(JsonObject packet) {
@@ -509,6 +511,8 @@ final class LocalMatch {
                 "kan_dora_indicators", kanDora,
                 "players_info", rows);
         if (wall != null) wall.addSnapshot(snapshot, phase == null, riichi ? openingRemainingMillis() : 0L);
+        addBloodSnapshot(snapshot);
+        if (washizuBloodRules) snapshot.addProperty("blood_paused", frozen());
         addWashizuFlags(snapshot);
         addWashizuCounts(snapshot);
         addRegionalInfo(snapshot, null);
@@ -576,6 +580,32 @@ final class LocalMatch {
         target.addProperty("washizu_draws_left", washizuDrawsLeft());
     }
 
+    private int bloodEventSequence() {
+        return seats.stream().mapToInt(p -> p.bloodEventSeq).max().orElse(0);
+    }
+
+    void addBloodResult(JsonObject result) {
+        result.addProperty("blood_rules", true);
+        result.addProperty("blood_limit_cc", washizuBloodLimit);
+        result.addProperty("blood_event_seq", bloodEventSequence());
+        result.add("blood_cc", bySeat(p -> p.bloodCc));
+        result.add("blood_delta_cc", bySeat(p -> p.bloodDeltaCc));
+        result.add("blood_event_delta_cc", bySeat(p -> p.bloodEventSeq == tick ? p.bloodEventDeltaCc : 0));
+        var types = new JsonObject();
+        for (int i = 0; i < seats.size(); i++) {
+            var p = seats.get(i);
+            types.addProperty(Integer.toString(i), p.bloodEventSeq == tick ? p.bloodEventType : "none");
+        }
+        result.add("blood_event_type", types);
+    }
+
+    private void addBloodSnapshot(JsonObject snapshot) {
+        if (!washizuBloodRules) return;
+        snapshot.addProperty(LobbyRules.WASHIZU_BLOOD_RULES, true);
+        snapshot.addProperty(LobbyRules.WASHIZU_BLOOD_LIMIT, washizuBloodLimit);
+        snapshot.addProperty("blood_event_seq", bloodEventSequence());
+    }
+
     private void emitWashizuBlood() {
         if (!washizu) return;
         var rows = new JsonArray();
@@ -634,8 +664,7 @@ final class LocalMatch {
                 "action_tick", tick, "players_info", rows, "riichi_sticks", sticks, "honba", honba,
                 "tile_count", 0, "step_time", stepTime, "round_time", roundTime);
         if (washizu) {
-            info.addProperty(LobbyRules.WASHIZU_BLOOD_RULES, washizuBloodRules);
-            info.addProperty(LobbyRules.WASHIZU_BLOOD_LIMIT, washizuBloodLimit);
+            addBloodSnapshot(info);
             addWashizuFlags(info);
             addWashizuCounts(info);
             info.addProperty("washizu_final_confirmation", true);
@@ -729,6 +758,7 @@ final class LocalMatch {
         long openingRemaining = riichi ? openingRemainingMillis() : 0L;
         wall.addSnapshot(info, phase == null, openingRemaining);
         if (openingRemaining > 0) info.addProperty("opening_millis", openingRemaining);
+        addBloodSnapshot(info);
         addWashizuFlags(info);
         addWashizuCounts(info);
         var msg = packet("game_start", "game_info", info);
@@ -917,6 +947,7 @@ final class LocalMatch {
         }
         for (var s : seats) if (s != p && s.bot < 0 && !s.disconnected) sendSnapshot(s);
         emitWorldView();
+        if (washizu) emitWashizuBlood();
         updateConnections(wasFrozen);
         publishOwners();
     }
@@ -3053,10 +3084,7 @@ final class LocalMatch {
             data.addProperty("silent", true);
         data.addProperty("action_tick", ++tick);
         data.add("player_to_score", bySeat(p -> p.score));
-        if (washizuBloodRules) {
-            riichiFlow.settleBlood(data);
-            emitWashizuBlood();
-        }
+        if (washizuBloodRules) riichiFlow.settleBlood(data);
         if (!riichi && data.has("score_changes")) {
             var changes = data.getAsJsonObject("score_changes");
             var original = new JsonObject();
@@ -3073,7 +3101,9 @@ final class LocalMatch {
             publicPacket.getAsJsonObject("show_result_info").addProperty("hepai_tile", 0);
             settlements.add(publicPacket);
             for (var p : seats) send(p, p == hiddenDrawOwner ? packet : publicPacket);
+            if (washizuBloodRules) emitWorldView();
         }
+        if (washizuBloodRules) emitWashizuBlood();
     }
 
     private void xueliuWin(List<TablePlayer> winners, int tile, int from) {
@@ -3514,7 +3544,7 @@ final class LocalMatch {
 
     private void finishOrConfirm() {
         if (wall != null || !resultId.isEmpty()) {
-            end();
+            finish(true);
             return;
         }
         // Restarted on the last settled hand. Keep the checkpoint until everyone
@@ -3525,7 +3555,12 @@ final class LocalMatch {
     }
 
     void end() {
+        finish(false);
+    }
+
+    private void finish(boolean natural) {
         if (phase == Phase.FINISHED) return;
+        if (washizuBloodRules && !natural) output.accept(obj("event", "washizuBloodCancel"));
         clearWindow();
         phase = Phase.FINISHED;
         if (reconnectAlarm != null) reconnectAlarm.cancel(false);
@@ -3549,7 +3584,10 @@ final class LocalMatch {
             pts = fin.getAsJsonArray("points");
             for (int i = 0; i < playerCount; i++)
                 entry.get(i).score = fin.getAsJsonArray("scores").get(i).getAsInt();
-            if (washizuBloodRules) for (var p : entry) p.settleFinalBlood(washizuStartingScore);
+            if (washizuBloodRules) {
+                ++tick;
+                for (var p : entry) p.settleBlood(washizuStartingScore, tick, true);
+            }
         }
         var sorted =
                 entry.stream()
@@ -3589,16 +3627,21 @@ final class LocalMatch {
             standings.add("" + seats.indexOf(p), row);
         }
         var info = obj("player_final_data", standings);
+        if (washizuBloodRules) {
+            addBloodResult(info);
+            info.addProperty("natural_finish", natural);
+        }
         if (bloodEnded) info.addProperty("match_end_reason", "washizu_blood_limit");
         if (washizu && wall != null) publishWorldView(false);
         if (!competitiveWashizu) info.addProperty("master_seed", seed.toString());
         broadcast(packet("game_end", "game_end_info", info));
         publish(null);
         long drain = claimDelivery.drainDelay();
-        if (drain == 0) output.accept(obj("event", "ended", "game", id));
+        var ended = obj("event", "ended", "game", id, "natural_finish", natural);
+        if (drain == 0) output.accept(ended);
         else
             loop.schedule(
-                    () -> output.accept(obj("event", "ended", "game", id)),
+                    () -> output.accept(ended),
                     drain,
                     TimeUnit.NANOSECONDS);
     }
@@ -3669,6 +3712,7 @@ final class LocalMatch {
     void votePhase(String phase, long seconds, Runnable atEnd) {
         boolean wasFrozen = frozen();
         votePhase = phase;
+        if (washizuBloodRules && phase.equals("end_countdown")) output.accept(obj("event", "washizuBloodCancel"));
         int generation = ++voteGeneration;
         voteDeadline = seconds == 0 ? 0 : nanoTime.getAsLong() + TimeUnit.SECONDS.toNanos(seconds);
         broadcast(votePacket());

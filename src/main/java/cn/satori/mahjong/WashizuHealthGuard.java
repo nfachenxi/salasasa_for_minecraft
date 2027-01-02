@@ -7,6 +7,8 @@ import java.util.*;
  * All Minecraft side effects go through {@link Access}; no server entity is touched here.
  */
 final class WashizuHealthGuard {
+    static final int EXECUTION_TICKS = 30;
+
     interface Access {
         float maxHealth();
 
@@ -31,6 +33,7 @@ final class WashizuHealthGuard {
         float externalDelta;
         float target;
         float expectedHealth;
+        int executionTicks;
 
         Entry(float originalHealth, float maxHealth) {
             this.originalHealth = originalHealth;
@@ -81,43 +84,7 @@ final class WashizuHealthGuard {
         return true;
     }
 
-    boolean applyBlood(UUID id, Access access, int bloodCc, int bloodLimitCc, boolean lethal) {
-        var entry = active.get(id);
-        if (entry == null || access == null) return false;
-        if (!access.eligible()) {
-            restore(id, access);
-            return false;
-        }
-        if (!access.alive()) {
-            active.remove(id);
-            return false;
-        }
-        float health = access.health();
-        if (!Float.isFinite(health) || health <= 0f) {
-            active.remove(id);
-            return false;
-        }
-        if (health < entry.expectedHealth) {
-            entry.externalDelta += health - entry.expectedHealth;
-            entry.expectedHealth = health;
-        }
-        boolean lethalNow = lethal && bloodLimitCc > 0 && bloodCc >= bloodLimitCc;
-        if (lethalNow) {
-            active.remove(id);
-            if (!executed.add(id)) return false;
-            access.execute();
-            return true;
-        }
-        float raw = target(entry.maxHealth, bloodCc, bloodLimitCc, false);
-        entry.target = raw;
-        float desired = effective(raw, entry);
-        entry.expectedHealth = desired;
-        access.setHealth(desired);
-        return false;
-    }
-
-    /** Suppress natural regeneration and record external damage without healing it back. */
-    void tick(UUID id, Access access) {
+    void applyBlood(UUID id, Access access, int bloodCc, int bloodLimitCc, boolean lethal) {
         var entry = active.get(id);
         if (entry == null || access == null) return;
         if (!access.eligible()) {
@@ -136,7 +103,44 @@ final class WashizuHealthGuard {
         if (health < entry.expectedHealth) {
             entry.externalDelta += health - entry.expectedHealth;
             entry.expectedHealth = health;
-            return;
+        }
+        boolean atLimit = bloodLimitCc > 0 && bloodCc >= bloodLimitCc;
+        if (!atLimit) entry.executionTicks = 0;
+        else if (lethal && entry.executionTicks == 0) entry.executionTicks = EXECUTION_TICKS;
+        float raw = target(entry.maxHealth, bloodCc, bloodLimitCc, false);
+        entry.target = raw;
+        float desired = effective(raw, entry);
+        entry.expectedHealth = desired;
+        access.setHealth(desired);
+    }
+
+    /** Suppress natural regeneration and record external damage without healing it back. */
+    boolean tick(UUID id, Access access) {
+        var entry = active.get(id);
+        if (entry == null || access == null) return false;
+        if (!access.eligible()) {
+            restore(id, access);
+            return false;
+        }
+        if (!access.alive()) {
+            active.remove(id);
+            return false;
+        }
+        float health = access.health();
+        if (!Float.isFinite(health) || health <= 0f) {
+            active.remove(id);
+            return false;
+        }
+        if (entry.executionTicks > 0 && --entry.executionTicks == 0) {
+            active.remove(id);
+            if (!executed.add(id)) return false;
+            access.execute();
+            return true;
+        }
+        if (health < entry.expectedHealth) {
+            entry.externalDelta += health - entry.expectedHealth;
+            entry.expectedHealth = health;
+            return false;
         }
         float desired = effective(entry.target, entry);
         float ceiling = Math.min(entry.expectedHealth, desired);
@@ -144,6 +148,15 @@ final class WashizuHealthGuard {
             access.setHealth(ceiling);
             entry.expectedHealth = ceiling;
         }
+        return false;
+    }
+
+    boolean hasPendingExecution() {
+        return active.values().stream().anyMatch(entry -> entry.executionTicks > 0);
+    }
+
+    void cancelExecutions() {
+        for (var entry : active.values()) entry.executionTicks = 0;
     }
 
     boolean restore(UUID id, Access access) {

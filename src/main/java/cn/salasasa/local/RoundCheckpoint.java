@@ -32,17 +32,20 @@ public record RoundCheckpoint(
                        @SerializedName("blood_cc") Integer bloodCc,
                        @SerializedName("blood_limit_cc") Integer bloodLimitCc,
                        @SerializedName("blood_delta_cc") int bloodDeltaCc,
-                       @SerializedName("hand_order") List<Integer> handOrder) {
+                       @SerializedName("hand_order") List<Integer> handOrder,
+                       @SerializedName("blood_event_seq") int bloodEventSeq,
+                       @SerializedName("blood_event_delta_cc") int bloodEventDeltaCc,
+                       @SerializedName("blood_event_type") String bloodEventType) {
         public Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
                     List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn) {
-            this(id, uid, name, bot, original, score, bank, history, rounds, penalty, withdrawn, null, null, 0, null);
+            this(id, uid, name, bot, original, score, bank, history, rounds, penalty, withdrawn, null, null, 0);
         }
 
         public Seat(UUID id, int uid, String name, int bot, int original, int score, int bank,
                     List<Integer> history, List<Integer> rounds, int penalty, boolean withdrawn,
                     Integer bloodCc, Integer bloodLimitCc, int bloodDeltaCc) {
             this(id, uid, name, bot, original, score, bank, history, rounds, penalty, withdrawn,
-                    bloodCc, bloodLimitCc, bloodDeltaCc, null);
+                    bloodCc, bloodLimitCc, bloodDeltaCc, null, 0, 0, null);
         }
 
         public Seat {
@@ -53,12 +56,14 @@ public record RoundCheckpoint(
 
         Seat withOwner(TablePlayer p, boolean withdrawn) {
             return new Seat(p.id, p.uid, p.name, p.bot, original, score, bank, history, rounds, penalty,
-                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc, handOrder);
+                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc, handOrder,
+                    bloodEventSeq, bloodEventDeltaCc, bloodEventType);
         }
 
         Seat withHandOrder(List<Integer> order) {
             return new Seat(id, uid, name, bot, original, score, bank, history, rounds, penalty,
-                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc, order);
+                    withdrawn, bloodCc, bloodLimitCc, bloodDeltaCc, order,
+                    bloodEventSeq, bloodEventDeltaCc, bloodEventType);
         }
     }
 
@@ -99,7 +104,8 @@ public record RoundCheckpoint(
                 p.score, p.bank, p.history, p.rounds, game.riichiFlow.resultPenalty(p),
                 game.withdrawn.contains(p), game.washizuBloodRules ? p.bloodCc : null,
                 game.washizuBloodRules ? p.bloodLimitCc : null, p.bloodDeltaCc,
-                handOrder(p, settled))).toList();
+                handOrder(p, settled), p.bloodEventSeq, p.bloodEventDeltaCc,
+                game.washizuBloodRules ? p.bloodEventType : null)).toList();
         var result = settled ? new Settlement(game.outcome, game.firstNextDealer, game.lastWinner,
                 game.roundWinners, game.tenpai) : null;
         return new RoundCheckpoint(game.id, game.preset, game.options, game.seed, game.round, game.serial,
@@ -123,7 +129,8 @@ public record RoundCheckpoint(
             if (chombo != null && chombo.seat() == i) penalty += chombo.matchPenalty();
             seats.add(new Seat(p.id, p.uid, p.name, p.bot, p.original, score, p.bank, history, rounds,
                     penalty, game.withdrawn.contains(p), blood, blood == null ? null : p.bloodLimitCc,
-                    blood == null ? 0 : p.roundBloodDelta(game.washizuStartingScore, score), null));
+                    blood == null ? 0 : p.roundBloodDelta(game.washizuStartingScore, score), null,
+                    p.bloodEventSeq, p.bloodEventDeltaCc, blood == null ? null : p.bloodEventType));
         }
         int remainingSticks = game.sticks - (chombo == null ? 0 : chombo.refunded());
         var result = new Settlement(chombo == null ? "win" : "cuohe", game.firstNextDealer,
@@ -187,6 +194,9 @@ public record RoundCheckpoint(
                 p.bloodLimitCc = game.washizuBloodLimit;
                 p.bloodCc = TablePlayer.bloodLoss(game.washizuStartingScore, seat.score);
                 p.bloodDeltaCc = seat.bloodDeltaCc + (seat.bloodCc == null ? 0 : p.bloodCc - seat.bloodCc);
+                p.bloodEventSeq = Math.clamp(seat.bloodEventSeq, 0, Math.max(0, tick));
+                p.bloodEventDeltaCc = p.bloodEventSeq == 0 ? 0 : seat.bloodEventDeltaCc;
+                if (p.bloodEventSeq > 0 && seat.bloodEventType != null) p.bloodEventType = seat.bloodEventType;
             }
             p.history.addAll(seat.history);
             p.rounds.addAll(seat.rounds);

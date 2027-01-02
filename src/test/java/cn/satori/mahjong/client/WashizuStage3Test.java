@@ -5,9 +5,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.vertex.PoseStack;
+import java.awt.image.BufferedImage;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import javax.imageio.ImageIO;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 /** Stage 3: 75% grayscale critical view, 3D blood bags, HUD clearance and settlement bag UI. */
@@ -35,7 +41,7 @@ class WashizuStage3Test {
     }
 
     @Test
-    void worldPostChainWritesLuminanceToAllThreeChannels() throws Exception {
+    void worldPostChainDefinesDynamicBloodGradingBeforeCopyingToMain() throws Exception {
         //? if >=1.21.9 {
         /*String path = "post_effect/washizu_grayscale.json";
         *///?} else {
@@ -48,19 +54,149 @@ class WashizuStage3Test {
             var grayscale = passes.get(0).getAsJsonObject();
             var blit = passes.get(1).getAsJsonObject();
             //? if >=1.21.9 {
-            /*assertEquals("minecraft:post/color_convolve", grayscale.get("fragment_shader").getAsString());
-            var matrices = grayscale.getAsJsonObject("uniforms").getAsJsonArray("ColorConfig");
-            assertEquals(3, matrices.size());
-            var values = JsonParser.parseString("[0.3, 0.59, 0.11]");
-            for (var matrix : matrices) assertEquals(values, matrix.getAsJsonObject().get("value"));
+            /*assertEquals("satori_mahjong:post/washizu_blood", grayscale.get("fragment_shader").getAsString());
+            var config = grayscale.getAsJsonObject("uniforms").getAsJsonArray("WashizuConfig");
+            assertEquals("BloodTint", config.get(0).getAsJsonObject().get("name").getAsString());
             assertEquals("minecraft:main", blit.get("output").getAsString());
             *///?} else {
-            assertEquals("color_convolve", grayscale.get("name").getAsString());
-            var uniform = grayscale.getAsJsonArray("uniforms").get(0).getAsJsonObject();
-            assertEquals("Saturation", uniform.get("name").getAsString());
-            assertEquals(0f, uniform.getAsJsonArray("values").get(0).getAsFloat());
+            assertEquals("satori_washizu_blood", grayscale.get("name").getAsString());
             assertEquals("minecraft:main", blit.get("outtarget").getAsString());
             //?}
+        }
+    }
+
+    @Test
+    void postEffectFragmentShaderMatchesVersionPipeline() throws Exception {
+        //? if >=26.3 {
+        /*String shader = resource("assets/satori_mahjong/shaders/post/washizu_blood.fsh");
+        assertTrue(shader.contains("#extension GL_ARB_separate_shader_objects : require"));
+        assertTrue(shader.contains("layout(location = 0) in vec2 texCoord;"));
+        assertTrue(shader.contains("layout(location = 0) out vec4 fragColor;"));
+        *///?} else if >=1.21.9 {
+        /*String shader = resource("assets/satori_mahjong/shaders/post/washizu_blood.fsh");
+        assertFalse(shader.contains("#extension"));
+        assertFalse(shader.contains("layout(location"));
+        assertTrue(shader.contains("\nin vec2 texCoord;"));
+        assertTrue(shader.contains("\nout vec4 fragColor;"));
+        *///?} else {
+        String shader = resource("assets/minecraft/shaders/program/satori_washizu_blood.fsh");
+        assertTrue(shader.contains("#version 150"));
+        assertTrue(shader.contains("sampler2D DiffuseSampler"));
+        //?}
+        assertTrue(shader.contains("uniform WashizuConfig") || shader.contains("uniform float Desaturation"));
+    }
+
+    private String resource(String path) throws Exception {
+        try (var stream = getClass().getResourceAsStream("/" + path)) {
+            assertNotNull(stream, path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private record Sample(float worldY, float uvV) {}
+
+    private static List<Sample> verticalSamples(
+            net.minecraft.client.model.geom.ModelPart part, Consumer<PoseStack> transform) {
+        var pose = new PoseStack();
+        transform.accept(pose);
+        var samples = new ArrayList<Sample>();
+        part.visit(pose, (visitPose, path, index, cube) -> {
+            var matrix = visitPose.pose();
+            //? if <1.21.9 {
+            try {
+                var polygonsField = cube.getClass().getDeclaredField("polygons");
+                polygonsField.setAccessible(true);
+                for (var polygon : (Object[]) polygonsField.get(cube)) {
+                    var verticesField = polygon.getClass().getDeclaredField("vertices");
+                    verticesField.setAccessible(true);
+                    var vertices = (Object[]) verticesField.get(polygon);
+                    var transformed = new Sample[vertices.length];
+                    float minY = Float.MAX_VALUE;
+                    float maxY = -Float.MAX_VALUE;
+                    for (int i = 0; i < vertices.length; i++) {
+                        var vertex = vertices[i];
+                        var posField = vertex.getClass().getDeclaredField("pos");
+                        posField.setAccessible(true);
+                        var pos = (Vector3f) posField.get(vertex);
+                        var vField = vertex.getClass().getDeclaredField("v");
+                        vField.setAccessible(true);
+                        var position = matrix.transformPosition(pos.x() / 16f, pos.y() / 16f,
+                                pos.z() / 16f, new Vector3f());
+                        transformed[i] = new Sample(position.y(), vField.getFloat(vertex));
+                        minY = Math.min(minY, position.y());
+                        maxY = Math.max(maxY, position.y());
+                    }
+                    if (maxY - minY > 1e-4f) for (var sample : transformed) samples.add(sample);
+                }
+            } catch (ReflectiveOperationException error) {
+                throw new RuntimeException(error);
+            }
+            //?} else {
+            /*for (var polygon : cube.polygons) {
+                var vertices = polygon.vertices();
+                var transformed = new Sample[vertices.length];
+                float minY = Float.MAX_VALUE;
+                float maxY = -Float.MAX_VALUE;
+                for (int i = 0; i < vertices.length; i++) {
+                    var vertex = vertices[i];
+                    var position = matrix.transformPosition(
+                            vertex.worldX(), vertex.worldY(), vertex.worldZ(), new Vector3f());
+                    transformed[i] = new Sample(position.y(), vertex.v());
+                    minY = Math.min(minY, position.y());
+                    maxY = Math.max(maxY, position.y());
+                }
+                if (maxY - minY > 1e-4f) for (var sample : transformed) samples.add(sample);
+            }
+            *///?}
+        });
+        return samples;
+    }
+
+    private static void assertVerticalUv(List<Sample> samples, float expectedBottomV, float expectedTopV) {
+        assertFalse(samples.isEmpty());
+        float minY = Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (var sample : samples) {
+            minY = Math.min(minY, sample.worldY());
+            maxY = Math.max(maxY, sample.worldY());
+        }
+        assertTrue(maxY - minY > 1e-4f);
+        for (var sample : samples) {
+            if (Math.abs(sample.worldY() - maxY) < 1e-5f) {
+                assertEquals(expectedTopV, sample.uvV(), 1e-4f,
+                        "texture top row must sit at the model's highest Y");
+            }
+            if (Math.abs(sample.worldY() - minY) < 1e-5f) {
+                assertEquals(expectedBottomV, sample.uvV(), 1e-4f,
+                        "texture bottom row must sit at the model's lowest Y");
+            }
+        }
+    }
+
+    @Test
+    void bloodBagLevelsReadTopToBottomAndCapCoversRedRing() throws Exception {
+        var model = new TableBloodBagModel();
+        var bag = verticalSamples(model.bagPart(), TableBloodBagModel::poseBag);
+        assertVerticalUv(bag, 38f / 64f, 2f / 64f);
+        float bagMinY = bag.stream().map(Sample::worldY).reduce(Float.MAX_VALUE, Math::min);
+        float bagMaxY = bag.stream().map(Sample::worldY).reduce(-Float.MAX_VALUE, Math::max);
+        assertEquals(0f, bagMinY, 1e-4f, "bag base sits on the cap");
+        assertTrue(bagMaxY > 0.2f);
+
+        var cap = verticalSamples(model.capPart(), TableBloodBagModel::poseCap);
+        assertVerticalUv(cap, 2f / 64f, 7f / 64f);
+        float capTop = cap.stream().map(Sample::worldY).reduce(-Float.MAX_VALUE, Math::max);
+        assertEquals(0f, capTop, 1e-4f, "cap top aligns with the bag base");
+
+        BufferedImage image;
+        try (var stream = getClass().getResourceAsStream(
+                "/assets/satori_mahjong/textures/block/furniture/blood_bag.png")) {
+            image = ImageIO.read(stream);
+        }
+        assertNotNull(image);
+        for (int row : new int[] {5, 6}) {
+            int rgb = image.getRGB(54, row);
+            assertTrue((rgb >> 16 & 255) > (rgb >> 8 & 255) * 2, "cap red ring at row " + row);
         }
     }
 
@@ -73,62 +209,33 @@ class WashizuStage3Test {
     }
 
     @Test
-    void criticalFilterTriggersAtExact75PercentAndStopsImmediately() {
+    void adaptiveWorldGradingAndCriticalImpactResetWithViewerOrFinalConfirmation() {
         var hud = new WashizuBloodHud();
-        hud.snapshot(snapshot(1499, "riichi/washizu", true, 1), 1);
-        assertTrue(hud.enabled());
+        hud.snapshot(snapshot(1000, "riichi/washizu", true, 1), 1);
+        assertEquals(0f, hud.desaturation(System.nanoTime()));
+        hud.snapshot(snapshot(1400, "riichi/washizu", true, 1), 1);
+        assertEquals(.4f, hud.desaturation(System.nanoTime()), .001f);
         assertFalse(hud.critical());
-        assertFalse(hud.criticalView(true, false, false));
-        hud.snapshot(snapshot(1500, "riichi/washizu", true, 1), 1);
-        assertTrue(hud.critical(), "1500/2000 is exactly 75%");
-        assertTrue(hud.criticalView(true, false, false));
-        assertFalse(hud.criticalView(false, false, false), "off table");
-        assertFalse(hud.criticalView(true, true, false), "match ended");
-        assertFalse(hud.criticalView(true, false, true), "paused or screen switched");
+
+        var crossing = settlement(12, 1500, 100);
+        hud.settle(crossing, null);
+        assertTrue(hud.critical());
+        assertTrue(hud.shock(System.nanoTime()) > 0f);
+        assertEquals(.5f, hud.desaturation(System.nanoTime() + 2_000_000_000L), .001f);
+        hud.settle(settlement(13, 0, -1500), null);
+        assertEquals(0f, hud.desaturation(System.nanoTime() + 2_000_000_000L));
 
         var finalSnapshot = snapshot(1900, "riichi/washizu", true, 1);
         finalSnapshot.addProperty("washizu_final_confirmation", true);
         hud.snapshot(finalSnapshot, 1);
-        assertTrue(hud.critical(), "the settled blood value is preserved");
-        assertFalse(hud.criticalView(true, false, false), "restored final confirmation already ended play");
-
-        // Spectator, non-Washizu and blood-rules-off never enable the filter.
-        hud.snapshot(snapshot(1900, "riichi/washizu", true, -1), 1);
-        assertFalse(hud.enabled());
-        assertFalse(hud.critical());
-        hud.snapshot(snapshot(1900, "riichi/washizu", true, 2), 1);
-        assertFalse(hud.enabled(), "viewer only controls their own seat snapshot");
-        hud.snapshot(snapshot(1900, "riichi/standard", true, 1), 1);
-        assertFalse(hud.enabled());
-        hud.snapshot(snapshot(1900, "riichi/washizu", false, 1), 1);
-        assertFalse(hud.enabled());
-
-        // Falling back below 75% clears the filter at once; leave/clear wipes everything.
-        hud.snapshot(snapshot(1500, "riichi/washizu", true, 1), 1);
-        assertTrue(hud.critical());
-        hud.settle(settlement(11, 1400, -100));
-        assertFalse(hud.critical());
-        assertFalse(hud.criticalView(true, false, false));
-        hud.clear();
-        assertFalse(hud.enabled());
-        assertFalse(hud.critical());
-        assertNull(hud.bloodBags());
-        assertEquals(0, hud.bloodLimit());
+        assertEquals(0f, hud.desaturation(System.nanoTime()));
         assertEquals(0f, hud.hitPulse(System.nanoTime()));
-
-        // Crossing 75% raises the one-shot cue, red hit pulse and alert once per settlement tick.
-        hud.snapshot(snapshot(1400, "riichi/washizu", true, 1), 1);
-        var crossing = settlement(12, 1500, 100);
-        hud.settle(crossing);
-        assertTrue(hud.critical());
-        assertTrue(hud.takeCriticalCue());
-        assertTrue(hud.takeAlert());
-        assertTrue(hud.hitPulse(System.nanoTime()) > 0f);
-        assertFalse(hud.takeCriticalCue());
-        hud.settle(crossing);
-        assertFalse(hud.takeAlert());
-        assertFalse(hud.takeCriticalCue());
-        assertTrue(hud.hitPulse(System.nanoTime() + WashizuBloodHud.HIT_PULSE_NS) == 0f);
+        hud.snapshot(snapshot(1900, "riichi/washizu", true, 2), 1);
+        assertFalse(hud.enabled());
+        hud.clear();
+        var state = new WashizuBloodAnimation.Frame();
+        hud.sampleBags(state, 0, System.nanoTime());
+        assertEquals(0, state.limit);
     }
 
     @Test
@@ -151,17 +258,21 @@ class WashizuStage3Test {
         assertFalse(TableBloodBagModel.critical(0, 0));
 
         var washizu = washizuBoard(true, "riichi/washizu");
-        var bags = washizu.washizuBloodBags();
-        assertNotNull(bags);
-        assertEquals(4, bags.length);
-        assertArrayEquals(new int[] {0, 500, 1000, 1500}, bags);
-        assertEquals(LIMIT, washizu.washizuBloodLimit());
+        var bags = bloodBags(washizu);
+        assertArrayEquals(new float[] {0, 1500, 1000, 500}, bags.cc);
+        assertEquals(LIMIT, bags.limit);
         assertTrue(washizu.showsWashizuBlood());
 
         var standard = washizuBoard(true, "riichi/standard");
-        assertNull(standard.washizuBloodBags(), "non-Washizu tables draw no blood bags");
+        assertEquals(0, bloodBags(standard).limit, "non-Washizu tables draw no blood bags");
         var noRules = washizuBoard(false, "riichi/washizu");
-        assertNull(noRules.washizuBloodBags(), "blood rules off hides every bag");
+        assertEquals(0, bloodBags(noRules).limit, "blood rules off hides every bag");
+    }
+
+    private static WashizuBloodAnimation.Frame bloodBags(PlayBoard board) {
+        var frame = new WashizuBloodAnimation.Frame();
+        board.sampleBloodBags(frame, 0, System.nanoTime() + 2_000_000_000L);
+        return frame;
     }
 
     @Test
@@ -299,7 +410,7 @@ class WashizuStage3Test {
         // First settlement pushes the local viewer (seat 0) to exactly 75%.
         board.accept(settlementPacket(11, 1500, 500));
         assertTrue(board.washizuCriticalView(), "critical filter turns on at 75%");
-        assertTrue(board.washizuBloodBags()[0] == 1500);
+        assertTrue(bloodBags(board).cc[0] == 1500);
 
         // Lower blood restores color immediately.
         board.accept(settlementPacket(12, 1000, -500));
@@ -317,7 +428,7 @@ class WashizuStage3Test {
         board.accept(end);
         assertFalse(board.washizuCriticalView());
         assertFalse(board.showsWashizuBlood());
-        assertNull(board.washizuBloodBags());
+        assertEquals(0, bloodBags(board).limit);
 
         // Leaving the table also clears everything.
         var again = washizuBoard(true, "riichi/washizu");
@@ -326,7 +437,7 @@ class WashizuStage3Test {
         again.clear();
         assertFalse(again.showsWashizuBlood());
         assertFalse(again.washizuCriticalView());
-        assertNull(again.washizuBloodBags());
+        assertEquals(0, bloodBags(again).limit);
     }
 
     private static JsonObject settlementPacket(int tick, int blood, int delta) {

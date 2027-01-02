@@ -3,11 +3,10 @@ package cn.satori.mahjong.client;
 import static cn.salasasa.platform.PlatformText.tr;
 
 import cn.salasasa.platform.HongqueWire;
-import cn.salasasa.platform.LobbyRules;
-import cn.salasasa.platform.RuleCatalog;
 import com.google.gson.JsonObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.TableSeatEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -41,62 +40,94 @@ public final class WashizuBloodHud {
         }
     }
 
+    private static final net.minecraft.resources.ResourceLocation VIGNETTE =
+            SatoriMahjong.id("textures/gui/washizu_vignette.png");
+
+    private final WashizuBloodAnimation animation = new WashizuBloodAnimation();
     private int viewer = -1;
-    private int limit;
-    private int total;
-    private final int[] seatTotals = new int[4];
-    private int lastResultTick = -1;
+    private String game = "";
+    private int hand = -1;
     private boolean finalConfirmation;
-    private boolean pendingAlert;
-    private boolean pendingCriticalCue;
-    private long hitAt;
+    private WashizuBloodAnimation.Impact impact = WashizuBloodAnimation.Impact.NONE;
+    private int drawnCc;
+    private String drawLabel = "";
+    private int audioStage;
+    private long hitAt, nextHeartbeat;
 
-    boolean enabled() { return viewer >= 0; }
-    boolean critical() { return enabled() && limit > 0 && total * 4L >= limit * CRITICAL_NUM; }
-    float fraction() { return enabled() && limit > 0 ? Math.min(1f, total / (float) limit) : 0f; }
+    boolean enabled() { return viewer >= 0 && animation.enabled(); }
 
-    int bloodLimit() { return limit; }
+    boolean finalConfirmation() { return finalConfirmation; }
 
-    /** All four seats' drawn volume while blood bags are active, otherwise null (hidden). */
-    int[] bloodBags() { return enabled() ? seatTotals.clone() : null; }
+    boolean critical() {
+        return enabled() && animation.total(viewer) * 4L >= animation.limit() * CRITICAL_NUM;
+    }
 
-    /** The grayscale critical filter only runs for an active, unfinished, unpaused seated board. */
+    float fraction() {
+        return enabled() ? Math.min(1f, animation.total(viewer) / (float) animation.limit()) : 0f;
+    }
+
     boolean criticalView(boolean active, boolean ended, boolean paused) {
         return active && !ended && !paused && !finalConfirmation && critical();
     }
 
-    /** Evaluated on each world frame; the post chain is never installed as a persistent effect. */
+    float desaturation(long now) {
+        if (!enabled() || finalConfirmation) return 0f;
+        float ratio = Math.clamp(animation.displayed(viewer, now / 1_000_000L) / animation.limit(), 0f, 1f);
+        return Math.clamp((ratio - .5f) * 2f, 0f, 1f);
+    }
+
+    float shock(long now) {
+        return switch (impact) {
+            case HEAVY -> .7f * hitPulse(now);
+            case MEDIUM -> .3f * hitPulse(now);
+            default -> 0f;
+        };
+    }
+
     public static boolean appliesTo(Minecraft mc) {
         var client = SalasasaClient.INSTANCE;
         return mc.level != null && mc.player != null && !mc.player.isSpectator()
                 && mc.player.getVehicle() instanceof TableSeatEntity seat && seat.center().equals(client.pos)
                 && SeatedCamera.isLocalView(mc) && client.page == SalasasaClient.Page.GAME
-                && client.board.washizuCriticalView();
+                && client.board.bloodEffectsActive();
+    }
+
+    public static float worldDesaturation(long now) {
+        return SalasasaClient.INSTANCE.board.bloodDesaturation(now);
+    }
+
+    public static float worldShock(long now) {
+        return SalasasaClient.INSTANCE.board.bloodShock(now);
     }
 
     void snapshot(JsonObject info, int seat) {
-        clear();
-        if (seat < 0 || seat >= 4 || !RuleCatalog.WASHIZU.equals(PlayBoard.text(info, "sub_rule"))
-                || !PlayBoard.bool(info, LobbyRules.WASHIZU_BLOOD_RULES)
-                || PlayBoard.number(info, "view_player_index", -1) != seat) return;
-        finalConfirmation = PlayBoard.bool(info, "washizu_final_confirmation");
-        for (var entry : HongqueWire.array(info, "players_info")) {
-            if (!entry.isJsonObject()) continue;
-            var row = entry.getAsJsonObject();
-            int index = PlayBoard.number(row, "player_index", -1);
-            if (index >= 0 && index < 4)
-                seatTotals[index] = Math.max(0, PlayBoard.number(row, "blood_cc", 0));
-        }
-        for (var entry : HongqueWire.array(info, "players_info")) {
-            if (!entry.isJsonObject()) continue;
-            var row = entry.getAsJsonObject();
-            if (PlayBoard.number(row, "player_index", -1) != seat || !PlayBoard.bool(row, "blood_rules")) continue;
-            limit = LobbyRules.washizuBloodLimit(info);
-            viewer = seat;
-            total = Math.max(0, PlayBoard.number(row, "blood_cc", 0));
-            lastResultTick = PlayBoard.number(info, "action_tick", -1);
+        if (seat < 0 || seat >= WashizuBloodAnimation.SEATS
+                || PlayBoard.number(info, "view_player_index", -1) != seat
+                || WashizuBloodAnimation.snapshotLimit(info) <= 0) {
+            clear();
             return;
         }
+        boolean ownRow = false;
+        for (var entry : HongqueWire.array(info, "players_info")) {
+            if (entry.isJsonObject() && PlayBoard.number(entry.getAsJsonObject(), "player_index", -1) == seat
+                    && PlayBoard.bool(entry.getAsJsonObject(), "blood_rules")) {
+                ownRow = true;
+                break;
+            }
+        }
+        if (!ownRow) {
+            clear();
+            return;
+        }
+        String incomingGame = PlayBoard.text(info, "gamestate_id");
+        int incomingHand = PlayBoard.number(info, "hand_serial", PlayBoard.number(info, "current_round", 0));
+        if (viewer != seat || hand != incomingHand || !game.equals(incomingGame)) clear();
+        game = incomingGame;
+        hand = incomingHand;
+        viewer = seat;
+        finalConfirmation = PlayBoard.bool(info, "washizu_final_confirmation");
+        animation.snapshot(info, false, System.nanoTime() / 1_000_000L, null);
+        if (finalConfirmation) stopEffects();
     }
 
     static Map<Integer, Loss> resultLosses(boolean active, JsonObject info) {
@@ -104,7 +135,7 @@ public final class WashizuBloodHud {
         var totals = HongqueWire.object(info, "blood_cc");
         var deltas = HongqueWire.object(info, "blood_delta_cc");
         if (totals == null || deltas == null) return Map.of();
-        int max = LobbyRules.washizuBloodLimit(info);
+        int max = WashizuBloodAnimation.limit(info);
         var loss = new LinkedHashMap<Integer, Loss>();
         for (int i = 0; i < 4; i++) {
             String seat = Integer.toString(i);
@@ -116,54 +147,85 @@ public final class WashizuBloodHud {
         return Map.copyOf(loss);
     }
 
-    void settle(JsonObject info) {
-        var all = resultLosses(enabled(), info);
-        for (var entry : all.entrySet())
-            if (entry.getKey() >= 0 && entry.getKey() < 4) seatTotals[entry.getKey()] = entry.getValue().total();
-        var loss = all.get(viewer);
-        int tick = PlayBoard.number(info, "action_tick", -1);
-        if (loss == null || tick <= lastResultTick) return;
-        lastResultTick = tick;
-        boolean wasCritical = critical();
-        int previous = total;
-        total = loss.total();
-        boolean crossedWarning = !wasCritical && critical();
-        boolean crossedLimit = previous < limit && total >= limit;
-        // Result panels show the whole hand delta, including any ron panels already presented.
-        boolean heavyDraw = total - previous >= 400;
-        if (crossedWarning || crossedLimit || heavyDraw) hitAt = System.nanoTime();
-        if (crossedWarning) pendingCriticalCue = true;
-        pendingAlert |= crossedWarning || crossedLimit || heavyDraw;
+    void settle(JsonObject info, WashizuBloodAnimation.Draw worldDraw) {
+        if (!enabled() || finalConfirmation) return;
+        long now = System.nanoTime();
+        animation.result(info, now / 1_000_000L, (seat, delta, severity) -> {
+            if (worldDraw != null) worldDraw.accept(seat, delta, severity);
+            if (seat != viewer) return;
+            hitAt = now;
+            impact = severity;
+            drawnCc = delta;
+            drawLabel = "+" + delta + " cc";
+            audioStage = 0;
+            nextHeartbeat = now + 620_000_000L;
+        });
     }
 
-    boolean takeAlert() {
-        boolean pending = pendingAlert;
-        pendingAlert = false;
-        return pending;
-    }
-
-    /** One-shot cue when the viewer first crosses the 75% critical threshold. */
-    boolean takeCriticalCue() {
-        boolean pending = pendingCriticalCue;
-        pendingCriticalCue = false;
-        return pending;
+    void sampleBags(WashizuBloodAnimation.Frame frame, int chairOffset, long now) {
+        if (enabled()) animation.sample(frame, chairOffset, now / 1_000_000L);
     }
 
     float hitPulse(long now) {
-        if (hitAt <= 0L) return 0f;
+        if (impact == WashizuBloodAnimation.Impact.NONE) return 0f;
         long elapsed = now - hitAt;
         if (elapsed < 0L || elapsed >= HIT_PULSE_NS) return 0f;
-        return 1f - elapsed / (float) HIT_PULSE_NS;
+        float remaining = 1f - elapsed / (float) HIT_PULSE_NS;
+        return remaining * remaining;
+    }
+
+    float shake(long now, double phase, float degrees) {
+        if (impact != WashizuBloodAnimation.Impact.HEAVY) return 0f;
+        return degrees * hitPulse(now) * (float) Math.sin((now - hitAt) / 34_000_000.0 + phase);
+    }
+
+    void tickAudio(PlayBoard board, long now) {
+        float ratio = fraction();
+        long elapsedMs = (now - hitAt) / 1_000_000L;
+        if (impact != WashizuBloodAnimation.Impact.NONE && elapsedMs < 1100) {
+            if (audioStage == 0) {
+                board.playBloodSound(0, net.minecraft.sounds.SoundEvents.BUBBLE_COLUMN_UPWARDS_AMBIENT,
+                        1.22f + .12f * ratio, impact == WashizuBloodAnimation.Impact.LIGHT ? .32f : .46f);
+                audioStage++;
+            }
+            if (audioStage == 1 && elapsedMs >= 140) {
+                board.playBloodSound(1, net.minecraft.sounds.SoundEvents.BREWING_STAND_BREW, 1.5f, .25f);
+                audioStage++;
+            }
+            if (audioStage == 2 && impact != WashizuBloodAnimation.Impact.LIGHT && elapsedMs >= 310) {
+                board.playBloodSound(2, net.minecraft.sounds.SoundEvents.WARDEN_HEARTBEAT, .82f + .55f * ratio, .43f);
+                audioStage++;
+            }
+            if (audioStage == 3 && impact == WashizuBloodAnimation.Impact.HEAVY && elapsedMs >= 450) {
+                board.playBloodSound(3, net.minecraft.sounds.SoundEvents.WARDEN_HURT, .62f + .18f * ratio, .42f);
+                audioStage++;
+            }
+            if (audioStage == 4 && impact == WashizuBloodAnimation.Impact.HEAVY && elapsedMs >= 560) {
+                board.playBloodSound(1, net.minecraft.sounds.SoundEvents.SLIME_SQUISH, .56f, .52f);
+                audioStage++;
+            }
+        }
+        if (!finalConfirmation && ratio > .5f && now >= nextHeartbeat) {
+            board.playBloodSound(0, net.minecraft.sounds.SoundEvents.WARDEN_HEARTBEAT,
+                    .78f + .57f * ratio, .18f + .27f * ratio);
+            nextHeartbeat = now + (long) ((2200 - 1500 * ratio) * 1_000_000L);
+        }
+    }
+
+    void stopEffects() {
+        impact = WashizuBloodAnimation.Impact.NONE;
+        drawnCc = audioStage = 0;
+        drawLabel = "";
+        hitAt = nextHeartbeat = 0L;
+        animation.stopMotion();
     }
 
     void clear() {
-        viewer = lastResultTick = -1;
-        limit = total = 0;
-        java.util.Arrays.fill(seatTotals, 0);
-        pendingAlert = false;
-        pendingCriticalCue = false;
+        viewer = hand = -1;
+        game = "";
         finalConfirmation = false;
-        hitAt = 0L;
+        animation.clear();
+        stopEffects();
     }
 
     /** Right edge for the meter box; leaves at least {@link #GAP} pixels to slotted cards. */
@@ -195,7 +257,7 @@ public final class WashizuBloodHud {
 
     Bounds bounds(Font font, int right) {
         if (!enabled()) return null;
-        int width = boxWidth(right, Math.max(font.width(label()), Math.max(font.width(volume()), font.width(hint()))));
+        int width = boxWidth(right, Math.max(font.width(label()), Math.max(font.width(volume(animation.total(viewer))), font.width(hint()))));
         return width < 44 ? null : new Bounds(right - width, TOP, width, height(font, critical()));
     }
 
@@ -203,8 +265,8 @@ public final class WashizuBloodHud {
         return tr(critical() ? "salasasa.washizu.critical" : "salasasa.washizu.blood");
     }
 
-    private String volume() {
-        return tr("salasasa.washizu.blood_meter", total, limit);
+    private String volume(int total) {
+        return tr("salasasa.washizu.blood_meter", total, animation.limit());
     }
 
     private String hint() {
@@ -252,63 +314,53 @@ public final class WashizuBloodHud {
         g.fill(x, y, right, y + height, 0xed201821);
         g.fill(x, y, x + 1, y + height, glass);
         int bottleX = x + 6, top = y + 5, bottom = y + height - 4;
-        drawBagIcon(g, bottleX, top - 2, 11, bottom - (top - 2), fraction(), critical);
+        float displayed = animation.displayed(viewer, System.nanoTime() / 1_000_000L);
+        drawBagIcon(g, bottleX, top - 2, 11, bottom - (top - 2), displayed / animation.limit(), critical);
         g.drawString(font, font.plainSubstrByWidth(label(), boxWidth - 25), x + 21, y + 4, glass, false);
-        g.drawString(font, font.plainSubstrByWidth(volume(), boxWidth - 25), x + 21, y + 4 + font.lineHeight,
+        g.drawString(font, font.plainSubstrByWidth(volume(Math.round(displayed)), boxWidth - 25), x + 21, y + 4 + font.lineHeight,
                 0xfff3dde2, false);
         if (critical)
             g.drawString(font, font.plainSubstrByWidth(hint(), boxWidth - 25), x + 21,
                     y + 4 + 2 * font.lineHeight, 0xffffc2cb, false);
     }
 
-    void renderPulse(GuiGraphics g, int width, int height, long now) {
-        boolean critical = criticalView(true, false, false);
-        int pulseRgb = critical ? 0x494949 : CRITICAL_EDGE_RGB;
+    void renderPulse(GuiGraphics g, Font font, int width, int height, long now) {
         float hit = hitPulse(now);
-        if (!critical && hit <= 0f) return;
-        // The warning pulse stays in the HUD.
-        if (critical) {
-            double phase = (now % 2_800_000_000L) / 2_800_000_000.0;
-            int opacity = 16 + (int) (10 * (1 - Math.cos(phase * 2 * Math.PI)));
-            for (int inset = 0; inset < 8; inset++) {
-                int color = (opacity * (8 - inset) / 8 << 24) | pulseRgb;
-                g.fill(inset, inset, width - inset, inset + 1, color);
-                g.fill(inset, height - inset - 1, width - inset, height - inset, color);
-                g.fill(inset, inset + 1, inset + 1, height - inset - 1, color);
-                g.fill(width - inset - 1, inset + 1, width - inset, height - inset - 1, color);
-            }
+        float warning = desaturation(now) * (.36f + .11f * (float) Math.sin(now / 445_000_000.0));
+        float flash = switch (impact) {
+            case LIGHT -> .28f;
+            case MEDIUM -> .62f;
+            case HEAVY -> .93f;
+            default -> 0f;
+        };
+        float opacity = Math.min(1f, warning + flash * hit);
+        if (opacity > 0f)
+            GuiCompat.blitTinted(g, VIGNETTE, 0, 0, width, height,
+                    0, 0, 256, 256, 256, 256, 1f, 1f - .35f * hit, 1f - .3f * hit, opacity);
+        if (drawnCc <= 0) return;
+        float elapsed = (now - hitAt) / 1_000_000_000f;
+        float progress = Math.clamp(elapsed / 1.25f, 0f, 1f);
+        if (progress < 1f) {
+            int alpha = Math.max(4, Math.round(255 * (1f - progress * progress)));
+            g.drawCenteredString(font, drawLabel, width / 2, (int) (height * .76f - 30f * progress),
+                    (alpha << 24) | 0xff566e);
         }
-        // Brief blood-loss flash uses the same palette as the world view.
-        if (hit > 0f) {
-            int flash = (int) (56 * hit);
-            g.fill(0, 0, width, height, (Math.clamp(flash, 0, 255) << 24) | pulseRgb);
-            int ring = Math.clamp((int) (200 * hit), 0, 255);
-            for (int inset = 0; inset < 10; inset++) {
-                int color = (ring * (10 - inset) / 10 << 24) | pulseRgb;
-                g.fill(inset, inset, width - inset, inset + 1, color);
-                g.fill(inset, height - inset - 1, width - inset, height - inset, color);
-                g.fill(inset, inset + 1, inset + 1, height - inset - 1, color);
-                g.fill(width - inset - 1, inset + 1, width - inset, height - inset - 1, color);
-            }
-        }
-        renderDrops(g, width, height, now, critical ? 0x424242 : 0x8e1d2c);
+        renderDrops(g, width, height, elapsed, impact == WashizuBloodAnimation.Impact.HEAVY ? 16
+                : impact == WashizuBloodAnimation.Impact.MEDIUM ? 7 : 0);
     }
 
-    /** Deterministic screen-space blood droplets; stateless so no cleanup can be missed. */
-    private static void renderDrops(GuiGraphics g, int width, int height, long now, int rgb) {
-        if (width <= 0 || height <= 0) return;
-        long period = 2_600_000_000L;
-        for (int i = 0; i < 10; i++) {
-            long offset = (i * 7919L * 1_000_000L) % period;
-            long t = (now + offset) % period;
-            float progress = t / (float) period;
-            int x = (int) ((i * 97L + 31) % Math.max(1, width - 4));
-            int y = (int) (-14 + progress * (height + 28));
-            int alpha = (int) (128 * (1f - progress));
-            if (alpha <= 6) continue;
-            int color = (alpha << 24) | rgb;
-            g.fill(x, y, x + 2, y + 6, color);
-            g.fill(x + 1, y + 5, x + 2, y + 8, color);
+    private static void renderDrops(GuiGraphics g, int width, int height, float elapsed, int count) {
+        for (int i = 0; i < count; i++) {
+            float t = elapsed - (i * 37 % 221) / 1000f;
+            if (t < 0f || t >= 1.12f) continue;
+            int size = 1 + i % 3;
+            int x = Math.floorMod(i * 97 + 31, Math.max(1, width - 4)) + (int) ((i % 9 - 4) * 7 * t);
+            int y = (int) (height * ((i * 13 % 23) / 100f + (0.7f + (i % 5) * .13f) * t * t));
+            int alpha = (int) (182 * (1f - t / 1.12f));
+            if (alpha <= 6 || y > height) continue;
+            int color = (alpha << 24) | 0xad2038;
+            g.fill(x, y, x + size, y + size * 2, color);
+            g.fill(x, y + size * 2, x + 1, y + size * 3, color);
         }
     }
 }

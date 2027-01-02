@@ -130,6 +130,7 @@ final class PlayPreferences {
     private static String voiceCharacter = VoiceCharacters.DEFAULT;
     private static boolean genericCallVoices;
     private static boolean voiceYakuAnnouncer = true;
+    private static boolean washizuCameraShake = true;
     private static float animationSpeed = PlayTiming.DEFAULT_ANIMATION_SPEED;
     private static int voiceGapMs = PlayTiming.DEFAULT_VOICE_GAP_MS;
     private static boolean loaded;
@@ -168,6 +169,7 @@ final class PlayPreferences {
                 if (o.has("confirm_discard")) confirmDiscard = o.get("confirm_discard").getAsBoolean();
                 voiceCharacter = VoiceCharacters.read(o.get("voice_character"));
                 if (o.has("generic_call_voices")) genericCallVoices = o.get("generic_call_voices").getAsBoolean();
+                if (o.has("washizu_camera_shake")) washizuCameraShake = o.get("washizu_camera_shake").getAsBoolean();
                 if (o.has("voice_yaku_announcer")) voiceYakuAnnouncer = o.get("voice_yaku_announcer").getAsBoolean();
                 if (o.has("animation_speed") && o.get("animation_speed").isJsonPrimitive()
                         && o.get("animation_speed").getAsJsonPrimitive().isNumber())
@@ -195,6 +197,7 @@ final class PlayPreferences {
             o.addProperty("voice_character", voiceCharacter);
             o.addProperty("generic_call_voices", genericCallVoices);
             o.addProperty("voice_yaku_announcer", voiceYakuAnnouncer);
+            o.addProperty("washizu_camera_shake", washizuCameraShake);
             o.addProperty("animation_speed", animationSpeed);
             o.addProperty("voice_gap_ms", voiceGapMs);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(o) + "\n");
@@ -242,6 +245,16 @@ final class PlayPreferences {
     static void toggleVoiceYakuAnnouncer() {
         ensureLoaded();
         voiceYakuAnnouncer = !voiceYakuAnnouncer;
+        save();
+    }
+
+    static boolean washizuCameraShake() {
+        ensureLoaded();
+        return washizuCameraShake;
+    }
+
+    static void toggleWashizuCameraShake() {
+        washizuCameraShake = !washizuCameraShake();
         save();
     }
 

@@ -34,6 +34,7 @@ val clientSourceSet = sourceSets.create("client") {
 sourceSets {
     main {
         resources.srcDir(rootProject.file("src/neoforge/resources"))
+        resources.srcDir(rootProject.file("src/versioned-resources/${if (mcVersion.startsWith("26.")) "26.3" else "1.21.11"}"))
     }
     test {
         compileClasspath += clientSourceSet.output

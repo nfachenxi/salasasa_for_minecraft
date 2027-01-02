@@ -38,6 +38,7 @@ loom {
 sourceSets {
     main {
         resources.srcDir(rootProject.file("src/fabric/resources"))
+        resources.srcDir(rootProject.file("src/versioned-resources/${if (mcVersion.startsWith("26.")) "26.3" else "1.21.11"}"))
     }
 }
 

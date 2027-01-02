@@ -40,7 +40,7 @@ final class WorldLocalBoards {
                     int serial, Map<String, Integer> copyIds, Set<String> drawn, TableScene opening,
                     int[] hover, int[] revisions, HandDragPreview[] drags,
                     Map<Integer, List<Integer>> reveals, PlayHints hints, Map<String, Motion> motions,
-                    boolean holeWall, boolean deskProjection) {
+                    boolean holeWall, boolean deskProjection, WashizuBloodAnimation blood, int chairOffset) {
         List<Tile> renderTiles() {
             return renderTiles(System.nanoTime(), null);
         }
@@ -136,7 +136,18 @@ final class WorldLocalBoards {
         int serial = PlayBoard.number(game, "hand_serial", PlayBoard.number(game, "current_round", 0));
         if (previous != null && (previous.serial != serial || !previous.game.equals(PlayBoard.text(game, "gamestate_id"))
                 || previous.casual != PlayBoard.bool(game, "casual"))) previous = null;
-        var next = build(game, previous, serial);
+        var blood = previous != null ? previous.blood : new WashizuBloodAnimation();
+        int chairOffset = PlayBoard.number(game, "chair_offset", 0);
+        var client = SalasasaClient.INSTANCE;
+        boolean seatedHere = client.mc != null && client.board.active && client.mc.player != null
+                && client.mc.player.getVehicle() instanceof cn.satori.mahjong.TableSeatEntity chair
+                && chair.center().equals(pos);
+        boolean paused = PlayBoard.bool(game, "blood_paused");
+        blood.snapshot(game, !paused, System.nanoTime() / 1_000_000L,
+                seatedHere || client.mc == null ? null : (seat, delta, impact) -> TableBloodBagModel.spawnDrawParticles(
+                        client.mc.level, pos, Math.floorMod(chairOffset - seat, 4), impact));
+        if (paused) blood.stopMotion();
+        var next = build(game, previous, serial, blood, chairOffset);
         TABLES.put(key, next);
         if (previous != null && next.casual && next.game.equals(previous.game)) {
             for (int i = 0; i < next.revisions.length; i++)
@@ -224,6 +235,11 @@ final class WorldLocalBoards {
     }
 
     static Snapshot build(JsonObject j, Snapshot previous, int serial) {
+        return build(j, previous, serial, new WashizuBloodAnimation(),
+                PlayBoard.number(j, "chair_offset", 0));
+    }
+
+    static Snapshot build(JsonObject j, Snapshot previous, int serial, WashizuBloodAnimation blood, int chairOffset) {
         var copyIds = new HashMap<String, Integer>();
         var drawnKeys = new HashSet<String>();
         String rule = PlayBoard.text(j, "room_rule");
@@ -375,7 +391,7 @@ final class WorldLocalBoards {
             var motions = computeMotions(previous, list, copyIds, revisions, drawnKeys, false, System.nanoTime());
             return new Snapshot(List.copyOf(list), null, TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
                     PlayBoard.text(j, "gamestate_id"), casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), null,
-                    hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions, holeWall, deskProjection);
+                    hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions, holeWall, deskProjection, blood, chairOffset);
         }
         // Count-only recordings still use the projected wall.
         var wuhan = cn.salasasa.platform.RegionalGamePackets.info(j, "wuhan");
@@ -456,7 +472,7 @@ final class WorldLocalBoards {
         return new Snapshot(List.copyOf(list), center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
                 gameId, casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), opening,
-                hover, revisions, drags, Map.copyOf(reveals), hints, motions, holeWall, deskProjection);
+                hover, revisions, drags, Map.copyOf(reveals), hints, motions, holeWall, deskProjection, blood, chairOffset);
     }
 
     /** Computes smooth 3D draw, discard, meld (Chi/Pon/Kan), and hand-reflow animations between snapshots. */

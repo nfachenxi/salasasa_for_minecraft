@@ -176,6 +176,12 @@ class WashizuHealthGuardTest {
         assertEquals(0, lethal.executions);
         assertTrue(lethal.alive);
         guard.applyBlood(PLAYER, lethal, 2000, 2000, true);
+        assertTrue(guard.hasPendingExecution());
+        assertEquals(1f, lethal.health);
+        for (int tick = 0; tick < 29; tick++) assertFalse(guard.tick(PLAYER, lethal));
+        assertEquals(0, lethal.executions);
+        guard.applyBlood(PLAYER, lethal, 2150, 2000, true);
+        assertTrue(guard.tick(PLAYER, lethal));
         assertEquals(1, lethal.executions);
         assertFalse(lethal.alive);
         assertFalse(guard.isActive(PLAYER));
@@ -189,6 +195,29 @@ class WashizuHealthGuardTest {
         restored.resetExecutions(guard.executedIds());
         assertFalse(restored.link(PLAYER, respawned), "restoring the execution ledger prevents a second kill");
         assertEquals(0, respawned.executions);
+    }
+
+    @Test
+    void stoppingOrReleasingTheSeatCancelsLethalExecutionAndSnapshotsDoNotArmIt() {
+        var guard = new WashizuHealthGuard();
+        var player = new FakeAccess();
+        assertTrue(guard.link(PLAYER, player));
+        guard.applyBlood(PLAYER, player, 2000, 0, true);
+        assertFalse(guard.hasPendingExecution());
+        guard.applyBlood(PLAYER, player, 2000, 2000, true);
+        for (int tick = 0; tick < 15; tick++) assertFalse(guard.tick(PLAYER, player));
+        guard.cancelExecutions();
+        assertFalse(guard.hasPendingExecution());
+        for (int tick = 0; tick < 30; tick++) assertFalse(guard.tick(PLAYER, player));
+        guard.applyBlood(PLAYER, player, 2000, 2000, true);
+        assertTrue(guard.restore(PLAYER, player));
+        assertEquals(20f, player.health);
+        assertTrue(guard.link(PLAYER, player));
+        guard.applyBlood(PLAYER, player, 2000, 2000, false);
+        assertEquals(1f, player.health);
+        for (int tick = 0; tick < 30; tick++) assertFalse(guard.tick(PLAYER, player));
+        assertFalse(guard.hasPendingExecution());
+        assertEquals(0, player.executions);
     }
 
     @Test
@@ -236,6 +265,50 @@ class WashizuHealthGuardTest {
         guard.tick(PLAYER, fake);
         assertFalse(guard.isActive(PLAYER));
         assertEquals(20f, fake.health, 0.0001f);
+    }
+
+    @Test
+    void abnormalBloodInputsKeepPlayersSafeAndCancelStopsEveryPendingExecution() {
+        var guard = new WashizuHealthGuard();
+        var first = new FakeAccess();
+        assertTrue(guard.link(PLAYER, first));
+        guard.applyBlood(PLAYER, first, 0, 2000, true);
+        assertEquals(20f, first.health, 0.0001f);
+        assertFalse(guard.hasPendingExecution());
+        guard.applyBlood(PLAYER, first, -50, 2000, true);
+        assertEquals(20f, first.health, 0.0001f);
+        guard.applyBlood(PLAYER, first, 5000, 0, true);
+        assertEquals(20f, first.health, 0.0001f);
+        assertFalse(guard.hasPendingExecution());
+        guard.applyBlood(PLAYER, first, 5000, -100, true);
+        assertEquals(20f, first.health, 0.0001f);
+        assertFalse(guard.hasPendingExecution());
+
+        // Re-applying the same full-bag event must not push the execution timer back.
+        guard.applyBlood(PLAYER, first, 2000, 2000, true);
+        for (int tick = 0; tick < 29; tick++) assertFalse(guard.tick(PLAYER, first));
+        guard.applyBlood(PLAYER, first, 2000, 2000, true);
+        assertTrue(guard.tick(PLAYER, first));
+        assertEquals(1, first.executions);
+
+        var second = new UUID(0x57, 3);
+        var other = new FakeAccess();
+        assertTrue(guard.link(second, other));
+        guard.applyBlood(second, other, 2200, 2000, true);
+        for (int tick = 0; tick < 10; tick++) assertFalse(guard.tick(second, other));
+        guard.cancelExecutions();
+        assertFalse(guard.hasPendingExecution());
+        for (int tick = 0; tick < 30; tick++) assertFalse(guard.tick(second, other));
+        assertEquals(0, other.executions);
+        assertTrue(guard.restore(second, other));
+        assertEquals(20f, other.health, 0.0001f);
+
+        // clear() drops live links but preserves the execution ledger so cleanup never revives kills.
+        guard.clear();
+        assertTrue(guard.isEmpty());
+        var respawned = new FakeAccess();
+        assertFalse(guard.link(PLAYER, respawned), "clear must retain executed ids");
+        assertEquals(0, respawned.executions);
     }
 
     @Test
