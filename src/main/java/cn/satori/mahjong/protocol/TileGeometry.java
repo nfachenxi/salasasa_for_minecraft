@@ -14,8 +14,7 @@ public final class TileGeometry {
     public static final int RIVER_ROWS = 4;
     public static final float RIVER_SCALE = .82f;
     public static final float WALL_SCALE = .92f;
-    // Keep flat projection slots separate and readable within their standing-hand pitch.
-    public static final float GLASSMAP_SCALE = .93f;
+    public static final float GLASSMAP_SCALE = 1.30f;
     public static final float GLASSMAP_TILT = 0f;
     public static final float DARK_PROJECTION_THICKNESS = .55f;
     public static final float WALL_AWAY = 1.025f;

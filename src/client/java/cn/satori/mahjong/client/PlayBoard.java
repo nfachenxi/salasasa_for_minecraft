@@ -1947,7 +1947,7 @@ final class PlayBoard {
                             handTile.yaw(), 90, 37);
                 }
                 list.add(handTile);
-                if (project) list.add(TableLayout.glassMapTile(handTile, viewer, rawHandTile, position));
+                if (project) list.add(TableLayout.glassMapTile(seat, viewer, rawHandTile, position, order.size(), spacedDraw));
                 position++;
             }
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;

@@ -24,9 +24,9 @@ public final class TableLayout {
     public static final float HOLE_LIP_Y = 1.014f;
     public static final float HOLE_SURFACE_Y = 1.012f;
     public static final float HOLE_TILE_SCALE = .82f;
-    // Leave room for the deepest tilted rack hand while keeping the flat projection lane flush.
-    private static final float GLASSMAP_AWAY = HAND_AWAY - TileGeometry.THICKNESS / 2
-            - .077f - TileGeometry.HEIGHT * TileGeometry.GLASSMAP_SCALE / 2;
+    private static final float GLASSMAP_AWAY = .965f;
+    private static final float GLASSMAP_PITCH = TileGeometry.PITCH * TileGeometry.GLASSMAP_SCALE;
+    private static final float GLASSMAP_DRAW_GAP = TileGeometry.WIDTH * .4f * TileGeometry.GLASSMAP_SCALE;
     private static final float GLASSMAP_BASE_Y = 1.003f;
     private static final float GLASSMAP_Y = GLASSMAP_BASE_Y
             + TileGeometry.THICKNESS * TileGeometry.GLASSMAP_SCALE / 2;
@@ -144,7 +144,7 @@ public final class TableLayout {
                                 view.tableObserver() || view.revealed(seat))
                         .withTransparent(WashizuTiles.isTransparent(tile.face));
                 tiles.add(standing);
-                if (project) tiles.add(glassMapTile(standing, viewer, tile.face, i));
+                if (project) tiles.add(glassMapTile(seat, viewer, tile.face, i, handDisplay.size(), drawn));
             }
             if (winning.isPresent()) {
                 int winningFace = WashizuTiles.baseFace(winning.getAsInt());
@@ -304,78 +304,49 @@ public final class TableLayout {
         return state == null || state.isJsonPrimitive() && "playing".equals(state.getAsString());
     }
 
-    /** One copy per displayed hand slot. An opaque code can only become a face-down blank. */
-    public static Tile glassMapTile(Tile hand, int viewer, int raw, int slot) {
-        int seat = hand.seat();
+    /** One copy per displayed hand slot, centered independently of the hand and melds. */
+    public static Tile glassMapTile(int seat, int viewer, int raw, int slot, int count, boolean spacedDraw) {
         int face = WashizuTiles.isTransparent(raw) ? TableWall.face(raw) : -1;
         boolean transparent = face >= 0 && face <= TileGlass.LAST_GLASS_FACE;
         if (!transparent) face = -1;
-        Tile tile = tile("glassmap-" + seat + "-" + slot, seat, face,
-                along(hand), GLASSMAP_AWAY, false, false);
+        float along = (slot - (count - 1) * .5f) * GLASSMAP_PITCH;
+        if (spacedDraw && count > 1) along += slot == count - 1 ? GLASSMAP_DRAW_GAP / 2 : -GLASSMAP_DRAW_GAP / 2;
+        Tile tile = tile("glassmap-" + seat + "-" + slot, seat, face, along, GLASSMAP_AWAY, false, false);
         // The local +Z printed face points up at -90; the local -Z tile back points up at +90.
         float y = transparent ? GLASSMAP_Y : GLASSMAP_DARK_Y;
-        Tile projection = viewGlassMap(tile.pose(tile.x(), y, tile.z(), tile.yaw(), transparent ? -90 : 90, face)
-                .withTransparent(transparent), seat, viewer).linkedToHand(hand.key());
-        return followGlassMap(projection, hand);
+        return viewGlassMap(tile.pose(tile.x(), y, tile.z(), tile.yaw(), transparent ? -90 : 90, face)
+                .withTransparent(transparent), seat, viewer);
     }
 
-    /** Follow the rendered hand's lateral coordinate while retaining the projection lane and material. */
-    public static List<Tile> alignGlassMaps(List<Tile> frame) {
-        Map<String, Tile> hands = null;
-        List<Tile> aligned = null;
-        for (int i = 0; i < frame.size(); i++) {
-            Tile tile = frame.get(i);
-            String handKey = tile.projectionHandKey();
-            if (handKey == null) continue;
-            if (hands == null) {
-                hands = new HashMap<>();
-                for (Tile candidate : frame) {
-                    if (isHandKey(candidate.key())) hands.putIfAbsent(candidate.key(), candidate);
-                }
-            }
-            Tile hand = hands.get(handKey);
-            if (hand == null) continue;
-            Tile followed = followGlassMap(tile, hand);
-            if (followed == tile) continue;
-            if (aligned == null) aligned = new ArrayList<>(frame);
-            aligned.set(i, followed);
+    /** Start each row as a unit so a new slot or a hand reorder cannot cross its neighbors. */
+    public static Map<String, Tile> glassMapOrigins(Map<String, Tile> previous, List<Tile> target) {
+        Map<Integer, List<Tile>> rows = new HashMap<>();
+        for (Tile tile : target) {
+            if (TileGeometry.isProjection(tile)) rows.computeIfAbsent(tile.seat(), seat -> new ArrayList<>()).add(tile);
         }
-        return aligned == null ? frame : List.copyOf(aligned);
-    }
-
-    record GlassMapLink(int projection, int hand) {}
-
-    static List<GlassMapLink> glassMapLinks(List<Tile> frame) {
-        Map<String, Integer> hands = null;
-        List<GlassMapLink> links = null;
-        for (int i = 0; i < frame.size(); i++) {
-            String handKey = frame.get(i).projectionHandKey();
-            if (handKey == null) continue;
-            if (hands == null) {
-                hands = new HashMap<>();
-                for (int j = 0; j < frame.size(); j++) {
-                    String key = frame.get(j).key();
-                    if (isHandKey(key)) hands.putIfAbsent(key, j);
-                }
+        if (rows.isEmpty()) return Map.of();
+        Map<String, Tile> origins = new HashMap<>();
+        for (var row : rows.values()) {
+            Tile first = row.getFirst();
+            Tile last = row.getLast();
+            Tile oldFirst = previous.get(first.key());
+            if (oldFirst == null || oldFirst.yaw() != first.yaw()) continue;
+            boolean alongX = (Math.round(first.yaw() / 90) & 1) == 0;
+            float firstAlong = alongX ? first.x() : first.z();
+            float lastAlong = alongX ? last.x() : last.z();
+            float oldAlong = alongX ? oldFirst.x() : oldFirst.z();
+            float edge = FELT_EDGE - TileGeometry.WIDTH * TileGeometry.GLASSMAP_SCALE / 2;
+            if (Math.abs(lastAlong - firstAlong) > 2 * edge) continue;
+            float offset = Math.clamp(oldAlong - firstAlong,
+                    -edge - Math.min(firstAlong, lastAlong), edge - Math.max(firstAlong, lastAlong));
+            if (Math.abs(offset) < 1e-6f) continue;
+            for (Tile tile : row) {
+                float x = tile.x() + (alongX ? offset : 0);
+                float z = tile.z() + (alongX ? 0 : offset);
+                origins.put(tile.key(), tile.pose(x, tile.y(), z, tile.yaw(), tile.pitch(), tile.face()));
             }
-            Integer hand = hands.get(handKey);
-            if (hand == null) continue;
-            if (links == null) links = new ArrayList<>();
-            links.add(new GlassMapLink(i, hand));
         }
-        return links == null ? List.of() : links;
-    }
-
-    private static boolean isHandKey(String key) {
-        return key.startsWith("hand-") || key.startsWith("world-hand-");
-    }
-
-    static Tile followGlassMap(Tile tile, Tile hand) {
-        // Opposite-facing prints differ by 180°, so yaw parity still identifies the row axis after remapping.
-        boolean alongX = (Math.round(tile.yaw() / 90) & 1) == 0;
-        float x = alongX ? hand.x() : tile.x();
-        float z = alongX ? tile.z() : hand.z();
-        return tile.x() == x && tile.z() == z ? tile : tile.pose(x, tile.y(), z, tile.yaw(), tile.pitch(), tile.face());
+        return origins;
     }
 
     public static Tile viewGlassMap(Tile tile, int seat, int viewer) {

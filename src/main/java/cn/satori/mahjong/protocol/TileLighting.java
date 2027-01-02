@@ -56,6 +56,10 @@ public final class TileLighting {
 
     /** Vertex tint for the buffered entity passes, using the resin shader's studio lamp and AO. */
     public static int resinTint(int color, float printed, float facing, float ambient, float direct) {
+        return resinTint(color, printed, facing, ambient, direct, 0f);
+    }
+
+    static int resinTint(int color, float printed, float facing, float ambient, float direct, float fill) {
         float face = smoothstep((printed - .65f) / .33f);
         float bounce = .610f + .210f * face;
         float lit = .740f + .160f * face;
@@ -63,9 +67,9 @@ public final class TileLighting {
         float a2 = ambient * ambient;
         float albedoFactor = 2.0404f * a2 - 4.7951f * ambient + 2.7552f;
         float neutral = -.3324f * a2 + .6417f * ambient + .6903f;
-        int r = shade(color >> 16 & 255, ambient, bounce, key, albedoFactor, neutral);
-        int g = shade(color >> 8 & 255, ambient, bounce, key, albedoFactor, neutral);
-        int b = shade(color & 255, ambient, bounce, key, albedoFactor, neutral);
+        int r = shade(color >> 16 & 255, ambient, bounce + fill, key, albedoFactor, neutral);
+        int g = shade(color >> 8 & 255, ambient, bounce + fill, key, albedoFactor, neutral);
+        int b = shade(color & 255, ambient, bounce + fill, key, albedoFactor, neutral);
         return color & 0xFF000000 | r << 16 | g << 8 | b;
     }
 

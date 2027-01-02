@@ -113,10 +113,10 @@ class TableWallTest {
         assertEquals(5, mapped.size());
         assertEquals(List.of(-1, -1, 4, 24, 34),
                 mapped.stream().map(TableScene.Tile::face).sorted().toList());
-        var standing = tiles.stream().filter(t -> t.seat() == 2 && t.key().startsWith("hand-")).toList();
+        float spacing = TileGeometry.PITCH * TileGeometry.GLASSMAP_SCALE;
         for (int slot = 0; slot < mapped.size(); slot++) {
             var tile = mapped.get(slot);
-            assertEquals(standing.get(slot).x(), tile.x(), .0001f);
+            assertEquals((slot - 2) * spacing, TableLayout.along(tile), .0001f);
             assertEquals(0, tile.yaw());
             assertEquals(tile.face() < 0 ? 90f : -90f, tile.pitch());
         }

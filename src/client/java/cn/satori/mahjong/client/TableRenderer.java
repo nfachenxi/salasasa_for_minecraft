@@ -217,8 +217,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                 board.canPeekMeld(board.viewer) ? board.viewer : -1);
         if (board.hasDiscardSelection()) tiles = tiles.stream().map(board::liftDiscardSelection).toList();
         var dragged = board.renderHandDrags(tiles);
-        // Scene motion aligns the projections; only a drag can move a rendered hand laterally here.
-        if (board.showsGlassDesk()) return dragged == tiles ? tiles : TableLayout.alignGlassMaps(dragged);
+        if (board.showsGlassDesk()) return dragged;
         return visibleGlassMappings(dragged, false, -1, null);
     }
 

@@ -24,8 +24,7 @@ public final class TableScene {
             TileViewTransform viewTransform,
             int concealedMeldFace,
             boolean transparent,
-            int tiltTowardSeat,
-            String projectionHandKey) {
+            int tiltTowardSeat) {
         public Tile {
             if (face >= 0) face = WashizuTiles.baseFace(face);
             transparent = transparent && face >= 0 && face < 37;
@@ -35,7 +34,7 @@ public final class TableScene {
                 boolean standing, boolean sideways, float pitch, float scale, float roll,
                 TileViewTransform viewTransform, int concealedMeldFace, boolean transparent) {
             this(key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll,
-                    viewTransform, concealedMeldFace, transparent, -1, null);
+                    viewTransform, concealedMeldFace, transparent, -1);
         }
 
         public Tile(String key, int seat, int face, float x, float y, float z, float yaw,
@@ -54,7 +53,7 @@ public final class TableScene {
         /** A transparent tile copy; invalid faces and face-down backs stay opaque. */
         public Tile withTransparent(boolean value) {
             return new Tile(key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll,
-                    viewTransform, concealedMeldFace, value, tiltTowardSeat, projectionHandKey);
+                    viewTransform, concealedMeldFace, value, tiltTowardSeat);
         }
 
         public boolean faceDownMeld() { return concealedMeldFace >= 0; }
@@ -141,7 +140,7 @@ public final class TableScene {
         public Tile projected(TileViewTransform value) {
             return new Tile(
                     key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll, value,
-                    concealedMeldFace, transparent, tiltTowardSeat, projectionHandKey);
+                    concealedMeldFace, transparent, tiltTowardSeat);
         }
 
         public Tile pose(float x, float y, float z, float yaw, float pitch, int face) {
@@ -158,7 +157,7 @@ public final class TableScene {
                     pitch,
                     scale,
                     roll,
-                    viewTransform, concealedMeldFace, transparent, tiltTowardSeat, projectionHandKey);
+                    viewTransform, concealedMeldFace, transparent, tiltTowardSeat);
         }
 
         public Tile rolled(float value) {
@@ -175,7 +174,7 @@ public final class TableScene {
                     pitch,
                     scale,
                     value,
-                    viewTransform, concealedMeldFace, transparent, tiltTowardSeat, projectionHandKey);
+                    viewTransform, concealedMeldFace, transparent, tiltTowardSeat);
         }
 
         public Tile scaled(float value) {
@@ -192,17 +191,12 @@ public final class TableScene {
                     pitch,
                     value,
                     roll,
-                    viewTransform, concealedMeldFace, transparent, tiltTowardSeat, projectionHandKey);
+                    viewTransform, concealedMeldFace, transparent, tiltTowardSeat);
         }
 
         public Tile tiltedToward(int seat) {
             return new Tile(key, this.seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll,
-                    viewTransform, concealedMeldFace, transparent, seat, projectionHandKey);
-        }
-
-        Tile linkedToHand(String handKey) {
-            return new Tile(key, seat, face, x, y, z, yaw, standing, sideways, pitch, scale, roll,
-                    viewTransform, concealedMeldFace, transparent, tiltTowardSeat, handKey);
+                    viewTransform, concealedMeldFace, transparent, seat);
         }
     }
 
@@ -491,7 +485,7 @@ public final class TableScene {
                         Tile active = overlays.remove(t.key());
                         merged.add(active != null ? active : t);
                     }
-                    return TableLayout.alignGlassMaps(List.copyOf(merged));
+                    return List.copyOf(merged);
                 }
                 return base;
             }

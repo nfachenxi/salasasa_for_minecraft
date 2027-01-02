@@ -46,7 +46,6 @@ final class TableTransition {
     private final boolean openingHasExtraDeal;
     private final TableWall wall;
     private final ExchangeTileMotion exchange;
-    private final List<TableLayout.GlassMapLink> projectionLinks;
     private final List<Tile> staticFrame;
 
     TableTransition(
@@ -128,20 +127,29 @@ final class TableTransition {
         }
         openingHasExtraDeal = openingHasDrawn || Arrays.stream(openingHandSizes).anyMatch(size -> size > 13);
         if (opening || exchange != null) {
-            projectionLinks = List.of();
             staticFrame = null;
             duration = Math.max(.15f, time);
             return;
         }
         Map<String, Tile> old = new LinkedHashMap<>();
         before.forEach(t -> old.put(t.key(), t));
+        var projectionOrigins = TableLayout.glassMapOrigins(old, after);
+        Set<Integer> changedProjectionRows = new HashSet<>();
+        for (Tile next : after)
+            if (TileGeometry.isProjection(next) && !next.equals(old.get(next.key())))
+                changedProjectionRows.add(next.seat());
         TileOrigins allocation = new TileOrigins(before, after, events, wall);
         Set<String> used = allocation.used;
         float end = Math.max(.15f, time);
         for (Tile next : after) {
-            if (next.key().startsWith("glassmap-")) {
-                // Keep the floor pose stable. Sampling follows the corresponding hand's lateral motion.
-                paths.add(new Path(next, next, 0, end, 0, false, false, false));
+            if (TileGeometry.isProjection(next)) {
+                Tile origin = projectionOrigins.getOrDefault(next.key(), next);
+                if (changedProjectionRows.contains(next.seat())) changedTiles.add(next.key());
+                float projectionStart = origin == next ? 0f : cues.stream().filter(c -> c.actor == next.seat())
+                        .map(Cue::start).findFirst().orElse(0f);
+                float projectionDuration = .120f / speed;
+                paths.add(new Path(origin, next, projectionStart, projectionDuration, 0, false, false, false));
+                if (origin != next) end = Math.max(end, projectionStart + projectionDuration);
                 continue;
             }
             Tile origin = allocation.origins.getOrDefault(next.key(), old.get(next.key()));
@@ -216,15 +224,8 @@ final class TableTransition {
         for (Tile tile : before)
             if (!tile.key().startsWith("glassmap-") && !used.contains(tile.key()) && !oldKey(after, tile.key()))
                 removed.add(tile);
-        if (removed.isEmpty()) {
-            projectionLinks = TableLayout.glassMapLinks(after);
-        } else {
-            var withRemoved = new ArrayList<>(after);
-            withRemoved.addAll(removed);
-            projectionLinks = TableLayout.glassMapLinks(withRemoved);
-        }
         staticFrame = removed.isEmpty() && paths.stream().allMatch(TableTransition::stablePath)
-                ? TableLayout.alignGlassMaps(target) : null;
+                ? target : null;
         duration = end;
     }
 
@@ -466,16 +467,11 @@ final class TableTransition {
         if (time >= duration) return identity ? target : target.stream().map(viewTransform).toList();
         if (identity && staticFrame != null) return staticFrame;
         if (opening) return opening(time, viewTransform);
-        if (exchange != null) return TableLayout.alignGlassMaps(exchange.sample(time, viewTransform));
+        if (exchange != null) return exchange.sample(time, viewTransform);
         List<Tile> frame = new ArrayList<>(paths.size() + removed.size());
         for (Path path : paths) frame.add(pose(path, time, viewTransform));
         if (time < Math.min(.16f / speed, duration / 2))
             for (Tile tile : removed) frame.add(viewTransform.apply(tile));
-        if (!identity) return TableLayout.alignGlassMaps(List.copyOf(frame));
-        for (var link : projectionLinks) {
-            if (link.hand() < frame.size())
-                frame.set(link.projection(), TableLayout.followGlassMap(frame.get(link.projection()), frame.get(link.hand())));
-        }
         return List.copyOf(frame);
     }
 

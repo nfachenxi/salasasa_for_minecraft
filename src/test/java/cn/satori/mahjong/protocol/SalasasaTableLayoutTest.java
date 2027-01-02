@@ -241,13 +241,11 @@ class SalasasaTableLayoutTest {
     @Test
     void rotatedSeatProjectionsStayFlatAndClearWithinTheFelt() {
         for (int seat = 0; seat < 4; seat++) {
-            var row = TableLayout.seatRow(13, false, List.of());
             var original = new ArrayList<TableScene.Tile>();
             for (int slot = 0; slot < 13; slot++) {
-                var hand = row.handTile("hand-" + seat + "-" + slot, seat, 37, slot, false, false);
                 int raw = slot % 3 == 0 ? 15 | WashizuTiles.TRANSPARENT_BIT
                         : slot % 3 == 1 ? 37 | WashizuTiles.TRANSPARENT_BIT : 0;
-                original.add(TableLayout.glassMapTile(hand, (seat + 2) % 4, raw, slot));
+                original.add(TableLayout.glassMapTile(seat, (seat + 2) % 4, raw, slot, 13, false));
             }
             assertTrue(original.stream().anyMatch(TileGeometry::isDarkProjection));
             assertTrue(original.stream().anyMatch(TableScene.Tile::transparent));

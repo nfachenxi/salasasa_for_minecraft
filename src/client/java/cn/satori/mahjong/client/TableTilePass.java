@@ -49,7 +49,6 @@ public final class TableTilePass {
     private static final TableStickModel STICKS = new TableStickModel();
     private static final TableRackModel RACK = new TableRackModel();
     static final ResourceLocation WHITE_TEX = SatoriMahjong.id("textures/misc/white.png");
-    private static final int DARK_SIDE_TINT = 0xFF3A4E61;
     private static final Comparator<GlassTile> FAR_TO_NEAR =
             Comparator.comparingDouble((GlassTile tile) -> tile.distanceSquared).reversed();
 
@@ -125,7 +124,7 @@ public final class TableTilePass {
             if (TileGlass.isGlass(tile)) {
                 Matrix4f matrix = new Matrix4f(pose.last().pose()).mul(TileGeometry.localTransform(tile));
                 glass.add(new GlassTile(matrix, resolveFaceTex(tile, voidTile), tintForStyle(style), tileLight,
-                        lamp, up, visibility.tileValues(tile.key())));
+                        lamp, up, visibility.tileValues(tile.key()), TileGeometry.isProjection(tile)));
                 continue;
             }
             ResourceLocation faceTex = resolveFaceTex(tile, voidTile);
@@ -148,7 +147,7 @@ public final class TableTilePass {
                         normalMatrix.transform(scratch.normal.set(v.nx(), v.ny(), v.nz())).normalize();
                         mat.pose().transformPosition(scratch.point.set(v.x(), v.y(), v.z()));
                     }
-                    int color = dark ? scratch.tint(side < 4 ? DARK_SIDE_TINT : tint, 0, lamp,
+                    int color = dark ? scratch.tint(side < 4 ? TileGlass.DARK_PROJECTION_SIDE_TINT : tint, 0, lamp,
                             values, v.u(), v.v()) : tint;
                     var vertex = vc.addVertex(mat, v.x(), v.y(), v.z())
                             .setColor(color)
@@ -404,7 +403,8 @@ public final class TableTilePass {
                     Matrix4f matrix = new Matrix4f(pose.last().pose()).mul(TileGeometry.localTransform(tile));
                     if (TileGlass.isGlass(tile)) {
                         glass.add(new GlassTile(matrix, TableTileInstances.faceTexture(tile, voidTile),
-                                tintForStyle(style), light, lamp, up, visibility.tileValues(tile.key())));
+                                tintForStyle(style), light, lamp, up, visibility.tileValues(tile.key()),
+                                TileGeometry.isProjection(tile)));
                     } else {
                         if (instances == null) instances = new TableTileInstances();
                         instances.add(tile, matrix, lamp, up, voidTile, visibility, style);
@@ -544,10 +544,10 @@ public final class TableTilePass {
         final Vector3f lamp, up;
         final TileOcclusion.Visibility[] visibility;
         final float distanceSquared;
-        final boolean viewedFromBack;
+        final boolean viewedFromBack, projection;
 
         GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint, int light,
-                  Vector3f lamp, Vector3f up, TileOcclusion.Visibility[] visibility) {
+                  Vector3f lamp, Vector3f up, TileOcclusion.Visibility[] visibility, boolean projection) {
             this.matrix = matrix;
             this.faceTex = faceTex;
             this.tint = tint;
@@ -555,6 +555,7 @@ public final class TableTilePass {
             this.lamp = lamp;
             this.up = up;
             this.visibility = visibility;
+            this.projection = projection;
             float x = matrix.m30(), y = matrix.m31(), z = matrix.m32();
             distanceSquared = x * x + y * y + z * z;
             normalMatrix = new Matrix3f(matrix).invert();
@@ -565,7 +566,7 @@ public final class TableTilePass {
 
         GlassTile(Matrix4f matrix, ResourceLocation faceTex, int tint) {
             this(matrix, faceTex, tint, RenderCompat.TILE_STUDIO_LIGHT,
-                    new Vector3f(0, 3, 0), new Vector3f(0, 1, 0), null);
+                    new Vector3f(0, 3, 0), new Vector3f(0, 1, 0), null, false);
         }
 
         TileOcclusion.Visibility faceValues(int side) {
@@ -599,14 +600,16 @@ public final class TableTilePass {
 
     /** Select the correctly oriented print for the camera-facing side. */
     private static void submitGlassInner(VertexConsumer vc, GlassTile glass, GlassLightingScratch scratch) {
-        int tint = TileGlass.innerColor(glass.tint);
         var values = glass.faceValues(TileGlass.shellSide(glass.viewedFromBack, true));
         var vertices = TileGlass.innerFaceQuads(glass.viewedFromBack);
         var normal = glass.normalMatrix.transform(scratch.normal.set(0, 0, glass.viewedFromBack ? -1 : 1)).normalize();
         for (int i = 0; i < vertices.size(); i++) {
             var v = vertices.get(i);
             var point = glass.matrix.transformPosition(scratch.point.set(v.x(), v.y(), v.z()));
-            int color = scratch.tint(tint, 1, glass.lamp, values, v.u(), v.v());
+            float facing = normal.dot(glass.lamp.sub(point, scratch.toLamp).normalize());
+            int color = TileGlass.innerLitColor(glass.tint, glass.projection, facing,
+                    values == null ? 1 : values.ambient(v.u(), v.v()),
+                    values == null ? 1 : values.direct(v.u(), v.v()));
             vc.addVertex(point.x, point.y, point.z)
                     .setColor(color)
                     .setUv(v.u(), v.v())

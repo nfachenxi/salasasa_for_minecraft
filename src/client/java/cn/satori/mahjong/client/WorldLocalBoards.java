@@ -84,7 +84,7 @@ final class WorldLocalBoards {
                 var drag = drags[seat];
                 if (drag.active(now)) frame = drag.apply(frame, seat, handKey(seat, drag.index), true, now);
             }
-            return frame == tiles ? frame : TableLayout.alignGlassMaps(frame);
+            return frame;
         }
 
         private static float smooth(float value) {
@@ -331,7 +331,7 @@ final class WorldLocalBoards {
                                 PlayBoard.bool(p, "settlement_revealed"))
                         .withTransparent(WashizuTiles.isTransparent(code));
                 list.add(standing);
-                if (project) list.add(TableLayout.glassMapTile(standing, viewer, code, position));
+                if (project) list.add(TableLayout.glassMapTile(seat, viewer, code, position, order.size(), spacedDraw));
                 position++;
             }
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
@@ -495,9 +495,17 @@ final class WorldLocalBoards {
         }
 
         Map<String, Motion> motions = new HashMap<>();
+        var projectionOrigins = TableLayout.glassMapOrigins(prevByKey, nextTiles);
         for (Tile nt : nextTiles) {
             String k = nt.key();
-            if (k.startsWith("wall-") || k.startsWith("glassmap-")) continue;
+            if (k.startsWith("wall-")) continue;
+            if (TileGeometry.isProjection(nt)) {
+                var origin = projectionOrigins.get(k);
+                if (origin != null)
+                    motions.put(k, new Motion(origin.x(), origin.y(), origin.z(), nt.yaw(), nt.pitch(),
+                            0, now, scaled(120_000_000L), false));
+                continue;
+            }
             boolean hand = ObserverHand.isHand(nt);
             Tile pt = hand && previous.casual ? sources.get(k) : prevByKey.get(k);
             if (pt != null) {

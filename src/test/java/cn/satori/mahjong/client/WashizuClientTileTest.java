@@ -31,13 +31,19 @@ class WashizuClientTileTest {
                             com.mojang.blaze3d.vertex.PoseStack pose,
                             net.minecraft.client.renderer.SubmitNodeCollector.CustomGeometryRenderer render) {
         List<Float> depths(List<Integer> alpha) {
+            return depths(alpha, new ArrayList<>());
+        }
+
+        List<Float> depths(List<Integer> alpha, List<Integer> red) {
             var positions = new ArrayList<Float>();
             var consumer = (com.mojang.blaze3d.vertex.VertexConsumer) java.lang.reflect.Proxy.newProxyInstance(
                     getClass().getClassLoader(), new Class<?>[]{com.mojang.blaze3d.vertex.VertexConsumer.class},
                     (self, method, args) -> {
                         if (method.getName().equals("addVertex")) positions.add((Float) args[2]);
-                        if (method.getName().equals("setColor"))
+                        if (method.getName().equals("setColor")) {
                             alpha.add(args.length == 1 ? (Integer) args[0] >>> 24 : (Integer) args[3]);
+                            red.add(args.length == 1 ? (Integer) args[0] >> 16 & 255 : (Integer) args[0]);
+                        }
                         return self;
                     });
             render.render(pose.last(), consumer);
@@ -53,7 +59,7 @@ class WashizuClientTileTest {
         var nearTable = new SubmitBufferSource();
         var farTable = new SubmitBufferSource();
         nearTable.collectGlass(List.of(glassAt(face, 2), glassAt(face, 4)));
-        farTable.collectGlass(List.of(glassAt(face, 3), glassAt(face, 5)));
+        farTable.collectGlass(List.of(glassAt(face, 3), projectionAt(face, 5)));
         var geometry = new ArrayList<Geometry>();
         var collector = (net.minecraft.client.renderer.SubmitNodeCollector) java.lang.reflect.Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[]{net.minecraft.client.renderer.SubmitNodeCollector.class},
@@ -80,7 +86,9 @@ class WashizuClientTileTest {
         var ink = new ArrayList<Integer>();
         var print = geometry.getFirst();
         assertSame(RenderCompat.tileGlassInner(face), print.type());
-        var printPositions = print.depths(ink);
+        var red = new ArrayList<Integer>();
+        var printPositions = print.depths(ink, red);
+        assertTrue(java.util.Collections.min(red.subList(0, 4)) > java.util.Collections.max(red.subList(4, 16)));
         assertEquals(16, printPositions.size());
         for (int i = 0; i < 4; i++) {
             int depth = 5 - i;
@@ -202,6 +210,7 @@ class WashizuClientTileTest {
         final RenderType type;
         final float x, y, z;
         float alpha = -1f;
+        int red;
 
         LegacyVertex(RenderType type, float x, float y, float z) {
             this.type = type;
@@ -246,7 +255,10 @@ class WashizuClientTileTest {
 
         @Override
         public VertexConsumer setColor(int r, int g, int b, int a) {
-            if (current != null) current.alpha = a / 255f;
+            if (current != null) {
+                current.alpha = a / 255f;
+                current.red = r;
+            }
             return this;
         }
 
@@ -282,7 +294,7 @@ class WashizuClientTileTest {
         net.minecraft.server.Bootstrap.bootStrap();
         var face = net.minecraft.resources.ResourceLocation.parse("satori_mahjong:textures/tiles/4.png");
         var near = new TableTilePass.GlassTile(new Matrix4f().translation(0, 0, -2), face, -1);
-        var far = new TableTilePass.GlassTile(new Matrix4f().translation(0, 0, 5), face, -1);
+        var far = projectionAt(face, 5);
         var recorder = new LegacyRecorder();
         TableTilePass.recordGlassTiles(recorder, new ArrayList<>(List.of(near, far)),
                 () -> recorder.events.add(new LegacyFlush("inner")),
@@ -304,6 +316,9 @@ class WashizuClientTileTest {
                 assertEquals(depths[tile] + (tile == 0 ? -inset : inset), vertex.z, 1e-5f);
             }
         }
+        for (int i = 0; i < 4; i++) {
+            assertTrue(((LegacyVertex) recorder.events.get(i)).red > ((LegacyVertex) recorder.events.get(4 + i)).red);
+        }
         var empty = new LegacyRecorder();
         TableTilePass.recordGlassTiles(empty, List.of(), () -> fail("empty inner flush"), sorted -> fail("empty draw"));
         assertTrue(empty.events.isEmpty());
@@ -322,6 +337,12 @@ class WashizuClientTileTest {
         }
     }
     //?}
+
+    private static TableTilePass.GlassTile projectionAt(net.minecraft.resources.ResourceLocation face, float z) {
+        return new TableTilePass.GlassTile(new org.joml.Matrix4f().translation(0, 0, z), face, -1,
+                RenderCompat.TILE_STUDIO_LIGHT, new org.joml.Vector3f(0, 3, 0), new org.joml.Vector3f(0, 1, 0),
+                null, true);
+    }
 
     @Test
     void holeCaptionsAndSixDigitScoresClearEachOtherInEveryLanguageAndSeat() throws Exception {
@@ -724,7 +745,7 @@ class WashizuClientTileTest {
     }
 
     @Test
-    void liveAndWorldBoardsAlignFourteenthDrawAndFullOpaqueHandsWithStandingSlots() {
+    void liveAndWorldBoardsCenterExpandedRowsAndSeparateTheDrawnSlot() {
         for (int count : List.of(13, 14)) {
             var packet = washizuPacket(java.util.Collections.nCopies(count, count == 13 ? 0 : 37 | FLAG), true);
             var info = packet.getAsJsonObject("game_info");
@@ -740,17 +761,34 @@ class WashizuClientTileTest {
                 assertTrue(projected.stream().allMatch(t -> t.transparent() == (count == 14)));
                 for (int slot = 0; slot < count; slot++) {
                     var tile = projected.get(slot);
-                    assertEquals(standing.get(slot).z(), tile.z(), .0001f);
+                    assertTrue(Math.abs(tile.z()) + TileGeometry.WIDTH * tile.scale() / 2 <= TableLayout.FELT_EDGE);
+                    if (slot > 0) assertTrue(Math.abs(tile.z() - projected.get(slot - 1).z()) > TileGeometry.WIDTH * tile.scale());
                     assertEquals(count == 13 ? -1 : 24, tile.face());
                     assertEquals(count == 13 ? 90f : -90f, tile.pitch());
                     assertEquals(-1, tile.tiltTowardSeat());
                     assertFlatProjection(tile);
                 }
-                if (count == 14) assertEquals(cn.satori.mahjong.protocol.TileGeometry.HAND_PITCH
-                                + cn.satori.mahjong.protocol.TileGeometry.WIDTH * .4f,
+                assertEquals(-projected.getFirst().z(), projected.getLast().z(), .0001f);
+                if (count == 14) assertEquals((TileGeometry.PITCH + TileGeometry.WIDTH * .4f)
+                                * TileGeometry.GLASSMAP_SCALE,
                         Math.abs(projected.get(13).z() - projected.get(12).z()), .0001f);
             }
         }
+    }
+
+    @Test
+    void threeSeatObserverShowsOnlyTheOccupiedRowsIncludingAnEmptyHand() {
+        var info = washizuPacket(List.of(), true).getAsJsonObject("game_info");
+        info.addProperty("sub_rule", "riichi/sanma");
+        info.remove("view_player_index");
+        var players = info.getAsJsonArray("players_info");
+        players.remove(3);
+        players.get(1).getAsJsonObject().addProperty("hand_tiles_count", 0);
+        var frame = WorldLocalBoards.build(info, null, 1).renderTiles();
+        var projections = frame.stream().filter(TileGeometry::isProjection).toList();
+        assertFalse(projections.isEmpty());
+        assertTrue(projections.stream().noneMatch(tile -> tile.seat() == 1 || tile.seat() == 3));
+        projections.forEach(WashizuClientTileTest::assertFlatProjection);
     }
 
     @Test
@@ -762,7 +800,7 @@ class WashizuClientTileTest {
                     TileGeometry.CENTER_HALF + .11f + 3 * .13f, false, false);
             for (int viewer : List.of(-1, (seat + 1) % 4, (seat + 2) % 4, (seat + 3) % 4)) {
                 for (int raw : List.of(15 | FLAG, 0)) {
-                    var projection = TableLayout.glassMapTile(standing, viewer, raw, 13);
+                    var projection = TableLayout.glassMapTile(seat, viewer, raw, 13, 14, true);
                     assertFlatProjection(projection);
                     assertEquals(raw == 0, TileGeometry.isDarkProjection(projection));
                     float projectedFar = depthBounds(projection)[1];

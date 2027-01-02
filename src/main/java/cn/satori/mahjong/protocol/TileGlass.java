@@ -93,6 +93,13 @@ public final class TileGlass {
         return Math.round(alpha * 255) << 24 | red << 16 | green << 8 | 0xFF;
     }
 
+    public static final int DARK_PROJECTION_SIDE_TINT = 0xFF2D3C4B;
+
+    public static int innerLitColor(int tint, boolean projection, float facing, float ambient, float direct) {
+        // Add diffuse fill to the print before sRGB conversion, preserving the ink texture and alpha.
+        return TileLighting.resinTint(innerColor(tint), 1f, facing, ambient, direct, projection ? .075f : 0f);
+    }
+
     /** Retain selection cues while keeping the white paper and ink legible from either side. */
     public static int innerColor(int tint) {
         int r = 215 + (tint >> 16 & 255) * 40 / 255;
