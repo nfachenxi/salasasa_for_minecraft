@@ -264,6 +264,7 @@
   "salasasa.settings.give_up_btn": "开启放弃按钮：%s",
   "salasasa.settings.confirm_discard": "两次点击确认出牌：%s",
   "salasasa.settings.animation_speed": "动画速度：%s",
+  "salasasa.settings.washizu_camera_shake": "抽血震屏：%s",
   "salasasa.settings.desk_projection": "桌面透牌投影：%s",
   "salasasa.pref.desk_projection.on": "开启",
   "salasasa.pref.desk_projection.off": "关闭",

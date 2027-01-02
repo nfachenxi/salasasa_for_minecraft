@@ -298,17 +298,14 @@ final class RiichiTableFlow {
     }
 
     void settleBlood(JsonObject result) {
-        for (var p : game.seats) p.settleBlood(game.washizuStartingScore);
-        result.addProperty("blood_rules", true);
-        result.addProperty("blood_limit_cc", game.washizuBloodLimit);
-        result.add("blood_cc", game.bySeat(p -> p.bloodCc));
-        result.add("blood_delta_cc", game.bySeat(p -> p.bloodDeltaCc));
+        for (var p : game.seats) p.settleBlood(game.washizuStartingScore, game.tick, false);
+        game.addBloodResult(result);
         if (!hasPendingWinner() && bloodLimitReached())
             result.addProperty("match_end_reason", "washizu_blood_limit");
     }
 
     boolean bloodLimitReached() {
-        return game.washizuBloodRules && game.seats.stream().anyMatch(p -> p.bloodCc >= game.washizuBloodLimit);
+        return game.washizuBloodRules && game.washizuBloodLimit > 0 && game.seats.stream().anyMatch(p -> p.bloodCc >= game.washizuBloodLimit);
     }
 
     boolean waitForNextWinner() {

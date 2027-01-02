@@ -402,54 +402,108 @@ class WashizuClientTileTest {
     }
 
     @Test
-    void bloodMeterAlertsOncePerSettlementAndResetsForReconnectAndSpectating() {
+    void bloodAnimationsDeduplicateEventsAndDoNotReplayReconnectSnapshots() {
+        var animation = new WashizuBloodAnimation();
+        var snapshot = snapshot();
+        snapshot.addProperty("blood_event_seq", 40);
+        animation.snapshot(snapshot, false, 0, null);
+        var impacts = new java.util.ArrayList<WashizuBloodAnimation.Impact>();
+        WashizuBloodAnimation.Draw draw = (seat, delta, impact) -> {
+            if (seat == 1) impacts.add(impact);
+        };
+
+        var light = settlement(11, 1401, 501);
+        light.addProperty("blood_event_seq", 41);
+        light.add("blood_event_delta_cc", JsonParser.parseString("{\"1\":1}"));
+        animation.result(light, 100, draw);
+        assertEquals(1400f, animation.displayed(1, 100));
+        assertTrue(animation.displayed(1, 300) > 1400f);
+        snapshot.addProperty("blood_event_seq", 41);
+        snapshot.getAsJsonArray("players_info").get(0).getAsJsonObject().addProperty("blood_cc", 1401);
+        animation.snapshot(snapshot, false, 300, null);
+        animation.result(light, 310, draw);
+        assertTrue(animation.displayed(1, 310) < 1401f, "duplicate snapshot must preserve the ongoing interpolation");
+        assertEquals(1401f, animation.displayed(1, 700));
+
+        var warning = settlement(12, 1500, 99);
+        warning.addProperty("blood_event_seq", 42);
+        animation.result(warning, 710, draw);
+        var medium = settlement(13, 1900, 400);
+        medium.addProperty("blood_event_seq", 43);
+        animation.result(medium, 1200, draw);
+        assertEquals(java.util.List.of(WashizuBloodAnimation.Impact.LIGHT, WashizuBloodAnimation.Impact.HEAVY,
+                WashizuBloodAnimation.Impact.MEDIUM), impacts);
+
+        animation.clear();
+        snapshot.addProperty("blood_event_seq", 43);
+        snapshot.getAsJsonArray("players_info").get(0).getAsJsonObject().addProperty("blood_cc", 1900);
+        animation.snapshot(snapshot, false, 1500, null);
+        animation.result(warning, 1501, draw);
+        animation.result(medium, 1502, draw);
+        assertEquals(1900f, animation.displayed(1, 1502));
+        assertEquals(3, impacts.size());
+        snapshot.addProperty("blood_limit_cc", 0);
+        animation.snapshot(snapshot, false, 1510, null);
+        assertFalse(animation.enabled());
+    }
+
+    @Test
+    void impactClassificationCoversLimitBoundariesAndFullBag() {
+        assertEquals(WashizuBloodAnimation.Impact.NONE, WashizuBloodAnimation.Impact.of(0, 1000, 1000, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.NONE, WashizuBloodAnimation.Impact.of(-200, 1000, 800, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.NONE, WashizuBloodAnimation.Impact.of(300, 0, 300, 0));
+        assertEquals(WashizuBloodAnimation.Impact.NONE, WashizuBloodAnimation.Impact.of(300, 0, 300, -50));
+        assertEquals(WashizuBloodAnimation.Impact.LIGHT, WashizuBloodAnimation.Impact.of(1, 0, 1, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.MEDIUM, WashizuBloodAnimation.Impact.of(400, 0, 400, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.HEAVY, WashizuBloodAnimation.Impact.of(1000, 0, 1000, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.HEAVY, WashizuBloodAnimation.Impact.of(1, 1999, 2000, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.HEAVY, WashizuBloodAnimation.Impact.of(1, 2000, 2001, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.HEAVY, WashizuBloodAnimation.Impact.of(1, 2400, 2401, 2000));
+        assertEquals(WashizuBloodAnimation.Impact.LIGHT, WashizuBloodAnimation.Impact.of(50, -100, 0, 2000));
+    }
+
+    @Test
+    void bloodHudStopsEffectsAndClearsOnSnapshotChanges() {
+        var info = JsonParser.parseString("""
+                {"sub_rule":"riichi/washizu","washizu_blood_rules":true,"washizu_blood_limit_cc":2000,
+                 "view_player_index":1,"action_tick":10,
+                 "players_info":[{"player_index":1,"blood_rules":true,"blood_cc":100}]}
+                """).getAsJsonObject();
+        var result = JsonParser.parseString("""
+                {"blood_rules":true,"action_tick":11,"blood_event_seq":11,
+                 "blood_cc":{"1":1900},"blood_delta_cc":{"1":1800},"blood_event_delta_cc":{"1":1800}}
+                """).getAsJsonObject();
         var hud = new WashizuBloodHud();
-        hud.snapshot(snapshot(), 1);
+        hud.snapshot(info, 1);
         assertTrue(hud.enabled());
-        assertEquals(.7f, hud.fraction(), .001f);
-        assertFalse(hud.critical());
-        assertFalse(hud.takeAlert());
-
-        var firstWarning = settlement(11, 1500, 100);
-        hud.settle(firstWarning);
-        assertTrue(hud.critical());
-        assertTrue(hud.takeAlert());
-        hud.settle(firstWarning);
-        assertFalse(hud.takeAlert());
-        hud.settle(settlement(12, 1510, 510));
-        assertFalse(hud.takeAlert());
-        hud.settle(settlement(13, 1910, 400));
-        assertTrue(hud.takeAlert());
-        hud.settle(settlement(14, 2000, 90));
-        assertTrue(hud.takeAlert());
-        hud.settle(settlement(15, 2150, 150));
-        assertEquals(1f, hud.fraction());
-        assertFalse(hud.takeAlert());
-
-        hud.settle(settlement(16, 2700, 550));
+        hud.settle(result, null);
+        long now = System.nanoTime();
+        assertTrue(hud.hitPulse(now) > 0f);
+        assertTrue(hud.shock(now) > 0f);
+        assertTrue(hud.shake(now, 0.0, 1f) != 0f || hud.shake(now, 1.6, 1f) != 0f);
+        hud.stopEffects();
+        assertEquals(0f, hud.hitPulse(now));
+        assertEquals(0f, hud.shock(now));
+        assertEquals(0f, hud.shake(now, 0.0, 1f));
         hud.clear();
         assertFalse(hud.enabled());
-        assertFalse(hud.critical());
-        assertFalse(hud.takeAlert());
+        assertEquals(0f, hud.fraction());
 
-        var reconnected = snapshot();
-        reconnected.addProperty("action_tick", 20);
-        hud.snapshot(reconnected, 1);
-        hud.settle(firstWarning);
-        assertFalse(hud.takeAlert());
-        reconnected.remove("view_player_index");
-        hud.snapshot(reconnected, 1);
-        assertFalse(hud.enabled());
-        hud.settle(settlement(21, 2000, 600));
-        assertFalse(hud.takeAlert());
-        reconnected.addProperty("view_player_index", 1);
-        reconnected.addProperty("washizu_blood_rules", false);
-        hud.snapshot(reconnected, 1);
-        assertFalse(hud.enabled());
-        reconnected.addProperty("washizu_blood_rules", true);
-        reconnected.addProperty("sub_rule", "riichi/standard");
-        hud.snapshot(reconnected, 1);
-        assertFalse(hud.enabled());
+        var finalInfo = info.deepCopy();
+        finalInfo.addProperty("washizu_final_confirmation", true);
+        var finalHud = new WashizuBloodHud();
+        finalHud.snapshot(finalInfo, 1);
+        finalHud.settle(result, null);
+        long later = System.nanoTime();
+        assertEquals(0f, finalHud.hitPulse(later));
+        assertEquals(0f, finalHud.shock(later));
+
+        var wrongViewer = info.deepCopy();
+        wrongViewer.addProperty("view_player_index", 2);
+        finalHud.snapshot(wrongViewer, 1);
+        assertFalse(finalHud.enabled());
+        finalHud.snapshot(info, -1);
+        assertFalse(finalHud.enabled());
     }
 
     @Test

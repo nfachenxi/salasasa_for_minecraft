@@ -708,6 +708,10 @@ class WashizuLocalTest {
         assertEquals(-500, payer.score);
         assertEquals(1950, payer.bloodCc);
         assertEquals(1950, payer.bloodDeltaCc);
+        var first = game.settlements.getLast().getAsJsonObject("show_result_info");
+        int firstSeq = first.get("blood_event_seq").getAsInt();
+        assertEquals(1950, first.getAsJsonObject("blood_event_delta_cc").get("0").getAsInt());
+        assertEquals("critical", first.getAsJsonObject("blood_event_type").get("0").getAsString());
         assertFalse(game.riichiFlow.bloodLimitReached());
         game.nextRound();
         assertNotEquals(LocalMatch.Phase.FINISHED, game.phase);
@@ -717,6 +721,9 @@ class WashizuLocalTest {
         game.drawEnd("four_wind_abort");
         assertEquals(0, payer.bloodCc);
         assertEquals(-1950, payer.bloodDeltaCc);
+        var recovery = game.settlements.getLast().getAsJsonObject("show_result_info");
+        assertTrue(recovery.get("blood_event_seq").getAsInt() > firstSeq);
+        assertEquals("recovery", recovery.getAsJsonObject("blood_event_type").get("0").getAsString());
         game.nextRound();
 
         game.adjust(new int[] {-21500, 21500, 0, 0});
@@ -725,6 +732,9 @@ class WashizuLocalTest {
         assertEquals(2000, payer.bloodCc);
         var result = game.settlements.getLast().getAsJsonObject("show_result_info");
         assertEquals(2000, result.getAsJsonObject("blood_delta_cc").get("0").getAsInt());
+        assertEquals("limit", result.getAsJsonObject("blood_event_type").get("0").getAsString());
+        int finalSeq = result.get("blood_event_seq").getAsInt();
+        assertTrue(finalSeq > recovery.get("blood_event_seq").getAsInt());
         assertEquals("washizu_blood_limit", result.get("match_end_reason").getAsString());
 
         var saved = checkpoints.getLast();
@@ -737,7 +747,10 @@ class WashizuLocalTest {
         assertEquals(2000, restoredPayer.bloodCc);
         assertEquals(2000, restoredPayer.bloodDeltaCc);
         var info = restored.snapshot(restoredPayer).getAsJsonObject("game_info");
-        assertEquals(2000, info.getAsJsonArray("players_info").get(0).getAsJsonObject().get("blood_cc").getAsInt());
+        var restoredRow = info.getAsJsonArray("players_info").get(0).getAsJsonObject();
+        assertEquals(2000, restoredRow.get("blood_cc").getAsInt());
+        assertEquals(finalSeq, info.get("blood_event_seq").getAsInt());
+        assertEquals(finalSeq, restoredRow.get("blood_event_seq").getAsInt());
         assertEquals(2, restored.options.get("washizu_transparency_mode").getAsInt());
         for (var key : List.of("washizu_blood_rules", "washizu_blood_limit_cc", "washizu_transparency_mode"))
             tree.getAsJsonObject("options").remove(key);
@@ -758,7 +771,53 @@ class WashizuLocalTest {
                 .findFirst().orElseThrow().getAsJsonObject("game_end_info");
         assertEquals("washizu_blood_limit", finalInfo.get("match_end_reason").getAsString());
         assertEquals(4, finalInfo.getAsJsonObject("player_final_data").size());
+        assertEquals(finalSeq, finalInfo.get("blood_event_seq").getAsInt());
+        assertEquals(0, finalInfo.getAsJsonObject("blood_event_delta_cc").get("0").getAsInt());
         assertFalse(finalInfo.has("master_seed"));
+    }
+
+    @Test
+    void washizuCancellationEventsFollowForcedVotesAndNaturalEnds() {
+        var forced = dealt("riichi_washizu", new JsonObject());
+        packets.clear();
+        forced.end();
+        var forcedEvents = packets.stream().filter(e -> e.has("event")).map(e -> e.get("event").getAsString()).toList();
+        assertTrue(forcedEvents.contains("washizuBloodCancel"));
+        assertEquals(1, forcedEvents.stream().filter("washizuBloodCancel"::equals).count());
+        var forcedEnd = packets.stream()
+                .filter(e -> e.has("packet") && e.getAsJsonObject("packet").has("game_end_info"))
+                .map(e -> e.getAsJsonObject("packet").getAsJsonObject("game_end_info").get("natural_finish").getAsBoolean())
+                .findFirst().orElseThrow();
+        assertFalse(forcedEnd);
+        var forcedEnded = packets.stream()
+                .filter(e -> "ended".equals(e.has("event") ? e.get("event").getAsString() : ""))
+                .findFirst().orElseThrow();
+        assertFalse(forcedEnded.get("natural_finish").getAsBoolean());
+
+        var vote = dealt("riichi_washizu", new JsonObject());
+        packets.clear();
+        vote.votePhase("end_countdown", 5, null);
+        assertTrue(packets.stream().anyMatch(e -> e.has("event")
+                && "washizuBloodCancel".equals(e.get("event").getAsString())));
+
+        var natural = dealt("riichi_washizu", obj("starting_score", 10000, "washizu_blood_limit_cc", 1500));
+        packets.clear();
+        natural.adjust(new int[] {-18000, 18000, 0, 0});
+        natural.drawEnd("four_wind_abort");
+        natural.nextRound();
+        assertEquals(LocalMatch.Phase.FINISHED, natural.phase);
+        assertTrue(packets.stream().noneMatch(e -> e.has("event")
+                && "washizuBloodCancel".equals(e.get("event").getAsString())));
+        var naturalInfo = packets.stream()
+                .filter(e -> e.has("packet") && e.getAsJsonObject("packet").has("game_end_info"))
+                .map(e -> e.getAsJsonObject("packet").getAsJsonObject("game_end_info"))
+                .findFirst().orElseThrow();
+        assertTrue(naturalInfo.get("natural_finish").getAsBoolean());
+        assertEquals("washizu_blood_limit", naturalInfo.get("match_end_reason").getAsString());
+        var naturalEnded = packets.stream()
+                .filter(e -> "ended".equals(e.has("event") ? e.get("event").getAsString() : ""))
+                .findFirst().orElseThrow();
+        assertTrue(naturalEnded.get("natural_finish").getAsBoolean());
     }
 
     @Test

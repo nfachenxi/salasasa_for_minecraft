@@ -4,17 +4,9 @@
   ],
   "passes": [
     {
-      "name": "color_convolve",
+      "name": "satori_washizu_blood",
       "intarget": "minecraft:main",
-      "outtarget": "swap",
-      "uniforms": [
-        {
-          "name": "Saturation",
-          "values": [
-            0
-          ]
-        }
-      ]
+      "outtarget": "swap"
     },
     {
       "name": "blit",

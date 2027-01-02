@@ -45,9 +45,7 @@ import java.util.*;
         int rackViewer;
         int destroyStage = -1;
         boolean holeWall;
-        boolean bloodBags;
-        int bloodLimit;
-        final int[] bloodCc = new int[4];
+        final WashizuBloodAnimation.Frame blood = new WashizuBloodAnimation.Frame();
         String feltTexture = "felt";
         String leatherTexture = "leather";
         String walnutTexture = "walnut";
@@ -73,9 +71,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         int rackViewer;
         int destroyStage = -1;
         boolean holeWall;
-        boolean bloodBags;
-        int bloodLimit;
-        final int[] bloodCc = new int[4];
+        final WashizuBloodAnimation.Frame blood = new WashizuBloodAnimation.Frame();
         String feltTexture = "felt";
         String leatherTexture = "leather";
         String walnutTexture = "walnut";
@@ -126,9 +122,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         state.reaction = null;
         state.rackViewer = -1;
         state.holeWall = false;
-        state.bloodBags = false;
-        state.bloodLimit = 0;
-        java.util.Arrays.fill(state.bloodCc, 0);
+        state.blood.limit = 0;
         state.reactionEdges = List.of();
         state.complete =
                 table.getLevel() != null
@@ -174,12 +168,9 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             }
             state.rackViewer = salasasa.board.viewer;
             state.holeWall = salasasa.board.holeWallMode();
-            int[] bags = salasasa.board.washizuBloodBags();
-            if (bags != null && TableBloodBagModel.enabled(salasasa.board.showsWashizuBlood(), true)) {
-                state.bloodBags = true;
-                state.bloodLimit = salasasa.board.washizuBloodLimit();
-                System.arraycopy(bags, 0, state.bloodCc, 0, Math.min(4, bags.length));
-            }
+            board.sampleBloodBags(state.blood, SeatedCamera.direction(), System.nanoTime());
+            if (state.blood.limit <= 0 && nearby != null && nearby.game().equals(board.id) && !board.finished())
+                nearby.blood().sample(state.blood, nearby.chairOffset(), System.nanoTime() / 1_000_000L);
             String reactKey = salasasa.board.reactionDiscardKey();
             if (reactKey != null) {
                 reactionKey(table, state, reactKey, camera);
@@ -190,6 +181,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         }
         var localWorld = WorldLocalBoards.forTable(table);
         if (localWorld != null) {
+            localWorld.blood().sample(state.blood, localWorld.chairOffset(), System.nanoTime() / 1_000_000L);
             state.tiles = localWorld.renderTiles();
             boolean ownMatch = board.active && attached
                     && localWorld.game().equals(salasasa.board.id);
@@ -413,8 +405,8 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                             chair, tier, state.time, pose, buffers, camOrientation, state.tableLight);
             }
         }
-        if (state.bloodBags)
-            bloodBagModel.submit(pose, buffers, state.tableLight, state.time, state.bloodLimit, state.bloodCc);
+        if (state.blood.limit > 0)
+            bloodBagModel.submit(pose, buffers, state.tableLight, state.time, state.blood);
         pose.mulPose(Axis.YP.rotationDegrees(state.rotation));
         //? if >=1.21.9 {
         /*TableTilePass.submitTiles(state.pos, state.tiles, state.rotation, state.center, state.rackViewer,

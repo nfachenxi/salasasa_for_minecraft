@@ -421,6 +421,14 @@ final class SalasasaScreen extends CompatScreen {
                                         rebuildWidgets();
                                     });
                         }
+                        if (settingsTab == 0) {
+                            settingsButton(panel, tr("salasasa.settings.washizu_camera_shake",
+                                            tr(PlayPreferences.washizuCameraShake() ? "salasasa.ui.on" : "salasasa.ui.off")),
+                                    px + 8, panel.doneY(), halfW, () -> {
+                                        PlayPreferences.toggleWashizuCameraShake();
+                                        rebuildWidgets();
+                                    });
+                        }
                         settingsButton(panel, tr("salasasa.ui.done"), px + 8 + halfW + 4, panel.doneY(), rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();

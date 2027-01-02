@@ -264,6 +264,7 @@
   "salasasa.settings.give_up_btn": "放棄ボタン：%s",
   "salasasa.settings.confirm_discard": "ダブルクリックで打牌を確認：%s",
   "salasasa.settings.animation_speed": "アニメ速度：%s",
+  "salasasa.settings.washizu_camera_shake": "採血の画面揺れ：%s",
   "salasasa.settings.desk_projection": "卓上の透明牌投影：%s",
   "salasasa.pref.desk_projection.on": "オン",
   "salasasa.pref.desk_projection.off": "オフ",

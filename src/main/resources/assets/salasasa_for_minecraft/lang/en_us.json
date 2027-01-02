@@ -264,6 +264,7 @@
   "salasasa.settings.give_up_btn": "Give-Up Button: %s",
   "salasasa.settings.confirm_discard": "Two-click discard confirmation: %s",
   "salasasa.settings.animation_speed": "Animation speed: %s",
+  "salasasa.settings.washizu_camera_shake": "Blood shake: %s",
   "salasasa.settings.desk_projection": "Tabletop glass tile projection: %s",
   "salasasa.pref.desk_projection.on": "On",
   "salasasa.pref.desk_projection.off": "Off",

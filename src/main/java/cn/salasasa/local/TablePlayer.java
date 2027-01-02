@@ -18,6 +18,8 @@ final class TablePlayer {
     String name;
     int original, score, missing, baseScore, bank, consecutiveTimeouts;
     int bloodCc, bloodDeltaCc, bloodLimitCc;
+    int bloodEventSeq, bloodEventDeltaCc;
+    String bloodEventType = "none";
     boolean disconnected,
             hosted,
             drawn,
@@ -77,23 +79,31 @@ final class TablePlayer {
         return bloodLoss(startingScore, settledScore) - bloodLoss(startingScore, baseScore);
     }
 
-    void settleBlood(int startingScore) {
+    void settleBlood(int startingScore, int sequence, boolean finalAdjustment) {
+        int previous = bloodCc;
         bloodCc = bloodLoss(startingScore, score);
-        bloodDeltaCc = roundBloodDelta(startingScore, score);
-    }
-
-    void settleFinalBlood(int startingScore) {
-        int finalBlood = bloodLoss(startingScore, score);
-        bloodDeltaCc += finalBlood - bloodCc;
-        bloodCc = finalBlood;
+        int delta = bloodCc - previous;
+        bloodDeltaCc = finalAdjustment ? bloodDeltaCc + delta : roundBloodDelta(startingScore, score);
+        if (delta == 0) return;
+        bloodEventSeq = sequence;
+        bloodEventDeltaCc = delta;
+        if (delta < 0) bloodEventType = "recovery";
+        else if (bloodLimitCc > 0 && previous < bloodLimitCc && bloodCc >= bloodLimitCc)
+            bloodEventType = "limit";
+        else if (bloodLimitCc > 0 && previous * 4L < bloodLimitCc * 3L && bloodCc * 4L >= bloodLimitCc * 3L)
+            bloodEventType = "critical";
+        else bloodEventType = delta >= 1000 ? "heavy" : delta >= 400 ? "medium" : "light";
     }
 
     void addBloodView(JsonObject row) {
-        if (bloodLimitCc == 0) return;
+        if (bloodLimitCc <= 0) return;
         row.addProperty("blood_rules", true);
         row.addProperty("blood_limit_cc", bloodLimitCc);
         row.addProperty("blood_cc", bloodCc);
         row.addProperty("blood_delta_cc", bloodDeltaCc);
+        row.addProperty("blood_event_seq", bloodEventSeq);
+        row.addProperty("blood_event_delta_cc", bloodEventDeltaCc);
+        row.addProperty("blood_event_type", bloodEventType);
     }
 
     int count(int face) {

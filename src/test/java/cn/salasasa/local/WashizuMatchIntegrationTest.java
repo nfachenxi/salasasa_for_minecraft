@@ -1083,7 +1083,11 @@ class WashizuMatchIntegrationTest {
         assertEquals(2350, chombo.getAsJsonObject("blood_delta_cc").get("2").getAsInt());
         assertEquals("washizu_blood_limit", str(chombo, "match_end_reason", ""));
         var finalSave = checkpoints.getLast();
-        assertEquals(projected.seats(), finalSave.seats());
+        // The chombo result delivered after READY advances the per-seat blood event metadata,
+        // while scores and blood totals must already match the projected READY checkpoint.
+        assertEquals(withoutBloodEvents(projected.seats()), withoutBloodEvents(finalSave.seats()));
+        assertTrue(finalSave.seats().stream().anyMatch(s -> s.bloodEventSeq() > 0
+                && "limit".equals(s.bloodEventType())));
         assertEquals(projected.settlement(), finalSave.settlement());
         assertEquals(100000, game.seats.stream().mapToInt(p -> p.score).sum());
 
@@ -1214,6 +1218,12 @@ class WashizuMatchIntegrationTest {
 
     private static List<Integer> openPungOrChow(TablePlayer player, int first, int second, int third) {
         return new ArrayList<>(List.of(1, player.take(first), 0, player.take(second), 0, player.take(third)));
+    }
+
+    private static List<RoundCheckpoint.Seat> withoutBloodEvents(List<RoundCheckpoint.Seat> seats) {
+        return seats.stream().map(s -> new RoundCheckpoint.Seat(s.id(), s.uid(), s.name(), s.bot(),
+                s.original(), s.score(), s.bank(), s.history(), s.rounds(), s.penalty(), s.withdrawn(),
+                s.bloodCc(), s.bloodLimitCc(), s.bloodDeltaCc(), s.handOrder(), 0, 0, null)).toList();
     }
 
     private static void assertBloodMatchesResult(LocalMatch game, JsonObject result) {

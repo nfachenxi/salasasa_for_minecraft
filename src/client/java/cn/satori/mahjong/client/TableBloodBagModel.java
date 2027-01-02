@@ -1,6 +1,10 @@
 package cn.satori.mahjong.client;
 
+import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.TableSeating;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.DustParticleOptions;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -9,30 +13,37 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
-/**
- * Compact 3D IV blood bag, stand and tube beside each Washizu seat. Liquid height tracks
- * blood_cc / blood_limit_cc and turns into a pulsing full-bright warning at >= 75%.
- * Only submitted while the table is Washizu with blood rules enabled.
- */
+/** IV stand, pressure tube and independently tinted liquid layers for each chair. */
 final class TableBloodBagModel {
     static final float CRITICAL_FRACTION = 0.75f;
     /** Full liquid column height in model/block units (3.9 px / 16). */
     static final float LIQUID_HEIGHT = 3.9f / 16f;
     private static final float SEAT_RADIUS = 1.68f;
     private static final float BAG_BASE_Y = 0.66f;
+    private static final float PUMP_PERIOD_MS = 360f;
+    private static final int BLOOD_RED = 0xff86243c;
+    private static final int CRITICAL_RED = 0xffaa1735;
+    private static final DustParticleOptions BLOOD_DUST = new DustParticleOptions(
+            //? if >=1.21.4 {
+            /*0x97152e,
+            *///?} else {
+            new org.joml.Vector3f(.59f, .08f, .18f),
+            //?}
+            .75f);
 
+    // The two bag faces use x=[4,24), [26,46), y=[2,38); liquid uses y=[40,64).
     private final ModelPart bag = ElectricTableModel.bake(
-            CubeListBuilder.create().texOffs(0, 0).addBox(-1.2f, -4.2f, -0.6f, 2.4f, 4.2f, 1.2f));
+            CubeListBuilder.create().texOffs(2, 0).addBox(-10f, 0f, -1f, 20f, 36f, 2f));
     private final ModelPart cap = ElectricTableModel.bake(
-            CubeListBuilder.create().texOffs(0, 0).addBox(-0.5f, -4.7f, -0.3f, 1.0f, 0.5f, 0.6f));
+            CubeListBuilder.create().texOffs(48, 0).addBox(-2f, -3f, -1f, 4f, 3f, 2f));
     private final ModelPart liquid = ElectricTableModel.bake(
-            CubeListBuilder.create().texOffs(0, 0).addBox(-1.0f, -3.9f, -0.65f, 2.0f, 3.9f, 1.3f));
+            CubeListBuilder.create().texOffs(2, 38).addBox(-10f, 0f, -1f, 20f, 24f, 2f));
     private final ModelPart alert = ElectricTableModel.bake(
             CubeListBuilder.create()
-                    .texOffs(0, 0).addBox(-1.6f, -4.6f, -0.72f, 0.35f, 4.9f, 1.44f)
-                    .texOffs(0, 0).addBox(1.25f, -4.6f, -0.72f, 0.35f, 4.9f, 1.44f)
-                    .texOffs(0, 0).addBox(-1.25f, -4.95f, -0.72f, 2.5f, 0.35f, 1.44f)
-                    .texOffs(0, 0).addBox(-1.25f, 0.0f, -0.72f, 2.5f, 0.35f, 1.44f));
+                    .texOffs(0, 0).addBox(-1.6f, -.35f, -0.72f, 0.35f, 4.9f, 1.44f)
+                    .texOffs(0, 0).addBox(1.25f, -.35f, -0.72f, 0.35f, 4.9f, 1.44f)
+                    .texOffs(0, 0).addBox(-1.25f, 4.55f, -0.72f, 2.5f, 0.35f, 1.44f)
+                    .texOffs(0, 0).addBox(-1.25f, -.35f, -0.72f, 2.5f, 0.35f, 1.44f));
     private final ModelPart stand = ElectricTableModel.bake(
             CubeListBuilder.create()
                     .texOffs(0, 0).addBox(4.6f, -16.5f, -0.4f, 0.8f, 16.5f, 0.8f)
@@ -40,10 +51,21 @@ final class TableBloodBagModel {
                     .texOffs(0, 0).addBox(4.0f, -3.0f, -1.6f, 0.6f, 0.5f, 3.6f)
                     .texOffs(0, 0).addBox(4.0f, -2.5f, -1.6f, 0.6f, 3.0f, 0.5f)
                     .texOffs(0, 0).addBox(4.0f, -2.5f, 1.1f, 0.6f, 3.0f, 0.5f));
-    private final ModelPart tube = ElectricTableModel.bake(
-            CubeListBuilder.create()
-                    .texOffs(0, 0).addBox(-1.9f, -11.2f, -0.35f, 0.7f, 11.2f, 0.7f)
-                    .texOffs(0, 0).addBox(-2.6f, -11.7f, -0.45f, 1.8f, 0.6f, 0.9f));
+    private final ModelPart tube = ElectricTableModel.bake(CubeListBuilder.create()
+            .texOffs(48, 9).addBox(-.16f, 7.2f, .25f, .32f, .32f, 6.95f)
+            .texOffs(48, 22).addBox(-.16f, 7.2f, .25f, .32f, 3.25f, .32f)
+            .texOffs(48, 27).addBox(-.27f, 7.08f, 6.9f, .54f, .54f, 1.05f));
+    private final ModelPart bead = ElectricTableModel.bake(CubeListBuilder.create()
+            .texOffs(48, 32).addBox(-.18f, -.18f, -.44f, .36f, .36f, .88f));
+    private static final java.util.function.Function<net.minecraft.resources.ResourceLocation,
+            //? if >=1.21.11 {
+            /*net.minecraft.client.renderer.rendertype.RenderType
+            *///?} else {
+            net.minecraft.client.renderer.RenderType
+            //?}
+            > PLASTIC = net.minecraft.Util.memoize(RenderCompat::entityTranslucent);
+    private static final net.minecraft.resources.ResourceLocation BAG_TEXTURE =
+            SatoriMahjong.id("textures/block/furniture/blood_bag.png");
 
     static boolean enabled(boolean washizu, boolean bloodRules) {
         return washizu && bloodRules;
@@ -62,30 +84,47 @@ final class TableBloodBagModel {
         return LIQUID_HEIGHT * level(bloodCc, limit);
     }
 
-    void submit(PoseStack pose, RenderBuffers buffers, int light, float time, int limit, int[] bloodCc) {
-        if (limit <= 0 || bloodCc == null || bloodCc.length < 4) return;
-        for (int seat = 0; seat < 4; seat++) {
-            var dir = TableSeating.outward(seat);
-            float blood = bloodCc[seat];
-            float fraction = level((int) blood, limit);
-            boolean critical = critical((int) blood, limit);
+    void submit(PoseStack pose, RenderBuffers buffers, int light, float time, WashizuBloodAnimation.Frame blood) {
+        for (int chair = 0; chair < 4; chair++) {
+            var dir = TableSeating.outward(chair);
+            float fraction = Math.clamp(blood.cc[chair] / blood.limit, 0f, 1f);
+            boolean critical = fraction >= CRITICAL_FRACTION;
+            int liquidLight = critical ? RenderCompat.FULL_BRIGHT : light;
+            int color = critical ? CRITICAL_RED : BLOOD_RED;
             pose.pushPose();
             pose.translate(dir.getStepX() * SEAT_RADIUS, 0f, dir.getStepZ() * SEAT_RADIUS);
-            pose.mulPose(Axis.YP.rotationDegrees(-seat * 90));
+            pose.mulPose(Axis.YP.rotationDegrees(-chair * 90));
+            pose.pushPose();
+            pose.mulPose(Axis.XP.rotationDegrees(180));
             draw(stand, "steel", pose, buffers, light);
-            draw(tube, "red", pose, buffers, critical ? RenderCompat.FULL_BRIGHT : light);
+            pose.popPose();
+            var solid = buffers.getBuffer(TableTileMaterial.furniture("blood_bag"));
+            tube.render(pose, solid, light, OverlayTexture.NO_OVERLAY, 0xffac757e);
+            float pump = blood.pumpMs[chair];
+            if (pump >= 0f) {
+                drawBead(pose, solid, (pump % PUMP_PERIOD_MS) / PUMP_PERIOD_MS);
+                if (pump >= 155f) drawBead(pose, solid, ((pump - 155f) % PUMP_PERIOD_MS) / PUMP_PERIOD_MS);
+            }
+
             pose.pushPose();
             pose.translate(0f, BAG_BASE_Y, 0f);
-            draw(bag, "ivory", pose, buffers, light);
-            draw(cap, "steel", pose, buffers, light);
             if (fraction > 0.001f) {
-                pose.pushPose();
-                pose.scale(1f, fraction, 1f);
-                draw(liquid, "red", pose, buffers, critical ? RenderCompat.FULL_BRIGHT : light);
-                pose.popPose();
+                float fill = Math.clamp(fraction + blood.slosh[chair], 0f, 1f);
+                float fresh = Math.min(fill * .34f, blood.freshCc[chair] / blood.limit);
+                if (blood.freshAlpha[chair] <= .01f) fresh = 0f;
+                drawLiquid(pose, solid, 0f, fill - fresh, liquidLight, color);
+                if (fresh > .001f) {
+                    int tint = freshTint(blood.freshAlpha[chair], color);
+                    drawLiquid(pose, solid, fill - fresh, fresh, liquidLight, tint);
+                }
             }
+            pose.pushPose();
+            pose.scale(.12f, 4.2f / 36f, .66f);
+            cap.render(pose, solid, light, OverlayTexture.NO_OVERLAY);
+            bag.render(pose, buffers.getBuffer(PLASTIC.apply(BAG_TEXTURE)), light, OverlayTexture.NO_OVERLAY);
+            pose.popPose();
             if (critical) {
-                float pulse = 0.88f + 0.12f * (float) Math.sin(time * 5.2f);
+                float pulse = 0.91f + 0.07f * (float) Math.sin(time * 5.2f);
                 pose.pushPose();
                 pose.scale(pulse, pulse, pulse);
                 draw(alert, "red", pose, buffers, RenderCompat.FULL_BRIGHT);
@@ -93,6 +132,53 @@ final class TableBloodBagModel {
             }
             pose.popPose();
             pose.popPose();
+        }
+    }
+
+    private static int freshTint(float alpha, int base) {
+        int red = Math.round(net.minecraft.util.Mth.lerp(alpha, base >> 16 & 255, 255));
+        int green = Math.round(net.minecraft.util.Mth.lerp(alpha, base >> 8 & 255, 82));
+        int blue = Math.round(net.minecraft.util.Mth.lerp(alpha, base & 255, 100));
+        return 0xff000000 | red << 16 | green << 8 | blue;
+    }
+
+    private void drawLiquid(PoseStack pose, com.mojang.blaze3d.vertex.VertexConsumer consumer, float bottom,
+                            float amount, int light, int color) {
+        if (amount <= 0f) return;
+        pose.pushPose();
+        pose.translate(0f, LIQUID_HEIGHT * bottom, 0f);
+        pose.scale(.103f, 3.9f / 24f * amount, .55f);
+        liquid.render(pose, consumer, light, OverlayTexture.NO_OVERLAY, color);
+        pose.popPose();
+    }
+
+    private void drawBead(PoseStack pose, com.mojang.blaze3d.vertex.VertexConsumer consumer, float phase) {
+        float progress = phase * phase * (3f - 2f * phase) * 10f;
+        pose.pushPose();
+        pose.translate(0f, (7.36f + Math.max(0f, progress - 6.7f)) / 16f,
+                (7.1f - Math.min(6.7f, progress)) / 16f);
+        if (progress > 6.7f) pose.mulPose(Axis.XP.rotationDegrees(90));
+        bead.render(pose, consumer, RenderCompat.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0xffff5365);
+        pose.popPose();
+    }
+
+    static void spawnDrawParticles(ClientLevel level, BlockPos pos, int chair, WashizuBloodAnimation.Impact impact) {
+        if (level == null || pos == null) return;
+        var direction = TableSeating.outward(chair);
+        int count = switch (impact) {
+            case LIGHT -> 2;
+            case MEDIUM -> 6;
+            case HEAVY -> 12;
+            default -> 0;
+        };
+        var random = level.getRandom();
+        for (int i = 0; i < count; i++) {
+            double radius = i % 2 == 0 ? SEAT_RADIUS : SEAT_RADIUS + .43;
+            double x = pos.getX() + .5 + direction.getStepX() * radius + (random.nextFloat() - .5) * .12;
+            double z = pos.getZ() + .5 + direction.getStepZ() * radius + (random.nextFloat() - .5) * .12;
+            level.addParticle(BLOOD_DUST, x, pos.getY() + (i % 2 == 0 ? .49 : .68), z,
+                    (random.nextFloat() - .5) * .07, -.035 - random.nextFloat() * .045,
+                    (random.nextFloat() - .5) * .07);
         }
     }
 
