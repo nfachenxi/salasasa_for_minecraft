@@ -233,10 +233,10 @@ final class WorldLocalBoards {
                         || PlayBoard.text(j, "sub_rule").equals("riichi/washizu");
         boolean deskProjection = TableLayout.publicGlassProjection(j);
         int viewer = PlayBoard.number(j, "view_player_index", -1);
-        if (viewer < 0 || viewer >= 4) viewer = -1;
         boolean holeWall = washizu;
         int playersCount = PlayBoard.bool(j, "public_board") ? j.getAsJsonArray("players_info").size()
                 : PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
+        if (viewer < 0 || viewer >= playersCount) viewer = -1;
         var chairs = PlayBoard.ints(j, "physical_chairs");
         List<Integer> displaySeats = chairs.size() == playersCount
                 ? chairs.stream().map(TableOrientation::cloudSeat).toList() : List.of();
@@ -360,9 +360,15 @@ final class WorldLocalBoards {
             if (stick && (rule.equals("riichi") || rule.equals("shanxi"))) {
                 list.add(TableLayout.riichiStick("world-stick-" + seat, seat, holeWall));
             }
-            if (!displaySeats.isEmpty())
-                for (int i = firstTile; i < list.size(); i++)
-                    list.set(i, TableLayout.rotateSeat(list.get(i), displaySeats.get(seat)));
+            if (!displaySeats.isEmpty()) {
+                int displayed = displaySeats.get(seat);
+                for (int i = firstTile; i < list.size(); i++) {
+                    Tile tile = TableLayout.rotateSeat(list.get(i), displayed);
+                    if (TileGeometry.isProjection(tile))
+                        tile = TableLayout.viewGlassMap(tile, displayed, viewer < 0 ? -1 : displaySeats.get(viewer));
+                    list.set(i, tile);
+                }
+            }
         }
         // Independently matched players share physical furniture only. They have no common wall or center.
         if (PlayBoard.bool(j, "hand_only")) {
@@ -495,17 +501,9 @@ final class WorldLocalBoards {
         }
 
         Map<String, Motion> motions = new HashMap<>();
-        var projectionOrigins = TableLayout.glassMapOrigins(prevByKey, nextTiles);
         for (Tile nt : nextTiles) {
             String k = nt.key();
-            if (k.startsWith("wall-")) continue;
-            if (TileGeometry.isProjection(nt)) {
-                var origin = projectionOrigins.get(k);
-                if (origin != null)
-                    motions.put(k, new Motion(origin.x(), origin.y(), origin.z(), nt.yaw(), nt.pitch(),
-                            0, now, scaled(120_000_000L), false));
-                continue;
-            }
+            if (k.startsWith("wall-") || TileGeometry.isProjection(nt)) continue;
             boolean hand = ObserverHand.isHand(nt);
             Tile pt = hand && previous.casual ? sources.get(k) : prevByKey.get(k);
             if (pt != null) {

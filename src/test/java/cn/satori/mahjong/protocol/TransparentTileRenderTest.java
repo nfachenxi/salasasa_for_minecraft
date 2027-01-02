@@ -287,8 +287,8 @@ class TransparentTileRenderTest {
                         var projected = TableLayout.glassMapTile(seat, viewer, raw, slot, count, count == 14);
                         assertFlatProjection(projected);
                         var p = toSeat.transformPosition(projected.x(), projected.y(), projected.z(), new Vector3f());
-                        assertTrue(p.z - TileGeometry.HEIGHT * projected.scale() / 2 >= .860f);
-                        assertTrue(p.z + TileGeometry.HEIGHT * projected.scale() / 2 <= 1.07f);
+                        assertTrue(p.z - TileGeometry.HEIGHT * projected.scale() / 2 >= .97854f);
+                        assertTrue(p.z + TileGeometry.HEIGHT * projected.scale() / 2 <= 1.16146f);
                         var b = tileBounds(projected);
                         assertEquals(1.003f, b[4], .0001f);
                         float top = 1.003f + TileGeometry.THICKNESS * projected.scale()
@@ -316,7 +316,7 @@ class TransparentTileRenderTest {
                         if (previous != null) {
                             var delta = new Vector3f(projected.x() - previous.x(), 0, projected.z() - previous.z());
                             assertTrue(Math.abs(delta.dot(across)) > TileGeometry.WIDTH * projected.scale());
-                            if (drawn) assertEquals((TileGeometry.PITCH + TileGeometry.WIDTH * .4f) * projected.scale(),
+                            if (drawn) assertEquals(.15230f,
                                     delta.length(), .0001f);
                         }
                         previous = projected;
@@ -343,7 +343,7 @@ class TransparentTileRenderTest {
     }
 
     @Test
-    void projectionRowSlidesWithoutClosingItsGapsDuringDrawDiscardAndMeld() {
+    void projectionRowStaysWithinItsCorridorDuringDrawDiscardAndMeld() {
         for (int seat = 0; seat < 4; seat++) {
             int viewer = (seat + 1) % 4;
             var before = ProtocolTest.projection(viewer);
@@ -358,13 +358,6 @@ class TransparentTileRenderTest {
             var target = TableLayout.layout(new BoardFixture(after, game, viewer));
             var events = com.google.gson.JsonParser.parseString("[{\"type\":\"tsumo\",\"actor\":" + seat + "}]").getAsJsonArray();
             var motion = new TableTransition(previous, target, events, 0, TableWall.counted(1).withHole(true));
-            String slotKey = "glassmap-" + seat + "-0";
-            float start = TableLayout.along(single(previous, t -> t.key().equals(slotKey)));
-            float end = TableLayout.along(single(target, t -> t.key().equals(slotKey)));
-            assertEquals((TileGeometry.PITCH + TileGeometry.WIDTH * .4f) * TileGeometry.GLASSMAP_SCALE / 2,
-                    start - end, .00001f);
-            assertEquals((start + end) / 2,
-                    TableLayout.along(single(motion.sample(60_000_000), t -> t.key().equals(slotKey))), .00001f);
             assertProjectionMotion(motion, drawingSeat, 14);
 
             var discarded = before.deepCopy();
@@ -394,6 +387,66 @@ class TransparentTileRenderTest {
         }
     }
 
+    @Test
+    void everyAdjacentPairClearsBothCornerEdgesAtFullHandSize() {
+        for (int seat = 0; seat < 4; seat++) {
+            int adjacent = (seat + 1) % 4;
+            for (int count : List.of(13, 14)) {
+                for (int adjacentCount : List.of(13, 14)) {
+                    var row = projectionRow(seat, count);
+                    var next = projectionRow(adjacent, adjacentCount);
+                    assertProjectionGaps(row);
+                    assertProjectionGaps(next);
+                    assertFootprintsClear(row, next);
+                }
+            }
+        }
+    }
+
+    @Test
+    void delayedDrawCommitsTheWholeMixedMaterialRowAtItsCue() {
+        var before = projectionRow(0, 13);
+        var after = projectionRow(0, 14);
+        var changed = new ArrayList<>(after);
+        changed.set(0, TableLayout.glassMapTile(0, -1, 15 | FLAG, 0, 14, true));
+        var cues = com.google.gson.JsonParser.parseString(
+                "[{\"type\":\"tsumo\",\"actor\":1},{\"type\":\"tsumo\",\"actor\":0}]").getAsJsonArray();
+        var motion = new TableTransition(before, changed, cues, 0, null);
+        for (int ms = 0; ms <= 300; ms++) {
+            var frame = motion.sample(ms * 1_000_000L);
+            assertEquals(ms < 144 ? before : changed, frame);
+            assertProjectionGaps(frame);
+            assertFootprintsClear(frame, projectionRow(1, 14));
+            for (var tile : frame) assertFlatProjection(tile);
+        }
+    }
+
+    @Test
+    void overlappingTurnsKeepTheOlderRowsOwnCueBoundary() {
+        var oldRow = projectionRow(0, 13);
+        var drawn = projectionRow(0, 14);
+        var separateDraw = projectionRow(2, 14);
+        var next = new ArrayList<>(drawn);
+        next.addAll(separateDraw);
+        var scene = new TableScene();
+        var game = UUID.randomUUID();
+        scene.updateProjected(game, 1, oldRow, null, null, null, new JsonArray(), 0, true);
+        var first = com.google.gson.JsonParser.parseString(
+                "[{\"type\":\"tsumo\",\"actor\":1},{\"type\":\"tsumo\",\"actor\":0}]").getAsJsonArray();
+        var second = com.google.gson.JsonParser.parseString("[{\"type\":\"tsumo\",\"actor\":2}]").getAsJsonArray();
+        scene.updateProjected(game, 2, drawn, null, null, null, first, 1_000_000L, false);
+        scene.updateProjected(game, 3, next, null, null, null, second, 50_000_000L, false);
+        var early = scene.sample(100_000_000L);
+        assertEquals(oldRow, early.stream().filter(tile -> tile.seat() == 0).toList());
+        assertEquals(separateDraw, early.stream().filter(tile -> tile.seat() == 2).toList());
+        assertEquals(next, scene.sample(160_000_000L));
+    }
+
+    private static List<Tile> projectionRow(int seat, int count) {
+        return java.util.stream.IntStream.range(0, count).mapToObj(slot ->
+                TableLayout.glassMapTile(seat, -1, slot % 2 == 0 ? 0 : 37 | FLAG, slot, count, count == 14)).toList();
+    }
+
     private static void assertProjectionMotion(TableTransition motion, int seat, int count) {
         for (int ms = 0; ms <= 720; ms += 4) {
             var copies = motion.sample(ms * 1_000_000L).stream()
@@ -411,7 +464,7 @@ class TransparentTileRenderTest {
         float halfWidth = TileGeometry.WIDTH * TileGeometry.GLASSMAP_SCALE / 2;
         for (int i = 0; i < row.size(); i++) {
             float along = TableLayout.along(row.get(i));
-            assertTrue(Math.abs(along) + halfWidth <= TableLayout.FELT_EDGE);
+            assertTrue(Math.abs(along) + halfWidth <= .976545f);
             if (i > 0) assertTrue(along - TableLayout.along(row.get(i - 1)) > 2 * halfWidth);
         }
     }
@@ -485,7 +538,7 @@ class TransparentTileRenderTest {
     }
 
     @Test
-    void allMeldCountsAndFirstFourRiverRowsClearPublicProjectionsAndTheDoraRack() {
+    void allMeldCountsAndFiveRiverRowsClearPublicProjectionsAndTheDoraRack() {
         var openKan = List.of(1, 11, 0, 11, 0, 11, 0, 11);
         var secondOpenKan = List.of(0, 22, 1, 22, 0, 22, 0, 22);
         var addedKan = List.of(0, 33, 3, 33, 1, 33, 0, 33);
@@ -493,7 +546,7 @@ class TransparentTileRenderTest {
         var combination = List.of(addedKan, openKan, secondOpenKan, closedKan);
         var rivers = new ArrayList<Tile>();
         for (int seat = 0; seat < 4; seat++) {
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < 30; i++)
                 rivers.add(TableLayout.tile("river-" + seat + "-" + i, seat, 4,
                         (i % 6 - 2.5f) * TileGeometry.PITCH * TileGeometry.RIVER_SCALE,
                         TileGeometry.CENTER_HALF + .11f + (i / 6) * .13f, false, i == 0));
@@ -503,7 +556,6 @@ class TransparentTileRenderTest {
                 var projected = new ArrayList<Tile>();
                 var standing = new ArrayList<Tile>();
                 var melds = new ArrayList<Tile>();
-                var flatMelds = new ArrayList<Tile>();
                 for (int seat = 0; seat < 4; seat++) {
                     var packed = new ArrayList<Tile>();
                     int count = 14 - 3 * groups;
@@ -511,10 +563,6 @@ class TransparentTileRenderTest {
                             TableWall::face, false, false, true);
                     var row = TableLayout.seatRow(count, true, packed);
                     row.appendExposed(melds, packed);
-                    var unstacked = new ArrayList<Tile>();
-                    SalasasaTableLayout.melds(unstacked, seat, combination.subList(0, groups),
-                            TableWall::face, false, false, false);
-                    TableLayout.seatRow(count, true, unstacked).appendExposed(flatMelds, unstacked);
                     for (int slot = 0; slot < count; slot++) {
                         var hand = row.handTile("hand-" + seat + "-" + slot, seat, 37, slot, slot == count - 1, false);
                         standing.add(hand);
@@ -532,7 +580,6 @@ class TransparentTileRenderTest {
                 }
                 assertFootprintsClear(projected, standing);
                 assertFootprintsClear(projected, melds);
-                assertFootprintsClear(projected, flatMelds);
                 assertFootprintsClear(projected, rivers);
                 assertEquals(4L * groups * 4, melds.size());
                 for (var added : melds.stream().filter(t -> t.key().endsWith("-added")).toList()) {

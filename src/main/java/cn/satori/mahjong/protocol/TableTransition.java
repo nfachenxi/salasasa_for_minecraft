@@ -27,10 +27,13 @@ final class TableTransition {
             boolean direct,
             boolean insertion) {}
 
+    private record ProjectionRow(float switchAt, List<Tile> before) {}
+
     private static final float DORA_PULL_TIME = .4f;
     private static final float OPENING_DORA_START = TableDice.SINGLE_DEAL_START + 1.30f;
 
     private final List<Tile> target;
+    private final Map<Integer, ProjectionRow> projectionRows = new HashMap<>();
     private final List<Path> paths = new ArrayList<>();
     private final List<Tile> removed = new ArrayList<>();
     private final List<Cue> cues = new ArrayList<>();
@@ -133,23 +136,23 @@ final class TableTransition {
         }
         Map<String, Tile> old = new LinkedHashMap<>();
         before.forEach(t -> old.put(t.key(), t));
-        var projectionOrigins = TableLayout.glassMapOrigins(old, after);
-        Set<Integer> changedProjectionRows = new HashSet<>();
-        for (Tile next : after)
-            if (TileGeometry.isProjection(next) && !next.equals(old.get(next.key())))
-                changedProjectionRows.add(next.seat());
+        var oldRows = projectionRows(before);
+        var newRows = projectionRows(after);
+        for (int seat = 0; seat < 4; seat++) {
+            List<Tile> oldRow = oldRows.get(seat), newRow = newRows.get(seat);
+            if (oldRow.equals(newRow)) continue;
+            int actor = seat;
+            // Only the last relevant cue can commit this row's snapshot when events are batched.
+            float switchAt = cues.stream().filter(c -> c.actor == actor && changesHand(c.type))
+                    .map(Cue::start).reduce((first, last) -> last).orElse(0f);
+            projectionRows.put(seat, new ProjectionRow(switchAt, oldRow));
+        }
         TileOrigins allocation = new TileOrigins(before, after, events, wall);
         Set<String> used = allocation.used;
         float end = Math.max(.15f, time);
         for (Tile next : after) {
             if (TileGeometry.isProjection(next)) {
-                Tile origin = projectionOrigins.getOrDefault(next.key(), next);
-                if (changedProjectionRows.contains(next.seat())) changedTiles.add(next.key());
-                float projectionStart = origin == next ? 0f : cues.stream().filter(c -> c.actor == next.seat())
-                        .map(Cue::start).findFirst().orElse(0f);
-                float projectionDuration = .120f / speed;
-                paths.add(new Path(origin, next, projectionStart, projectionDuration, 0, false, false, false));
-                if (origin != next) end = Math.max(end, projectionStart + projectionDuration);
+                paths.add(new Path(next, next, 0, end, 0, false, false, false));
                 continue;
             }
             Tile origin = allocation.origins.getOrDefault(next.key(), old.get(next.key()));
@@ -224,9 +227,33 @@ final class TableTransition {
         for (Tile tile : before)
             if (!tile.key().startsWith("glassmap-") && !used.contains(tile.key()) && !oldKey(after, tile.key()))
                 removed.add(tile);
-        staticFrame = removed.isEmpty() && paths.stream().allMatch(TableTransition::stablePath)
+        staticFrame = removed.isEmpty() && projectionRows.values().stream().noneMatch(row -> row.switchAt > 0)
+                && paths.stream().allMatch(TableTransition::stablePath)
                 ? target : null;
         duration = end;
+    }
+
+    private static List<List<Tile>> projectionRows(List<Tile> tiles) {
+        List<List<Tile>> rows = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        for (Tile tile : tiles) if (TileGeometry.isProjection(tile)) rows.get(tile.seat()).add(tile);
+        return rows;
+    }
+
+    private static boolean changesHand(String cue) {
+        return switch (cue) {
+            case "tsumo", "dahai", "chi", "pon", "daiminkan", "ankan", "kakan", "buhua", "bupai",
+                    "hora", "hu", "sichuan_hu", "sichuan_flow_hu", "settlement_reveal" -> true;
+            default -> false;
+        };
+    }
+
+    boolean changesProjectionRow(int seat) {
+        return projectionRows.containsKey(seat);
+    }
+
+    List<Tile> pendingProjectionRow(int seat, long now) {
+        var row = projectionRows.get(seat);
+        return row != null && elapsed(now) < row.switchAt ? row.before : null;
     }
 
     private static boolean oldKey(List<Tile> tiles, String key) {
@@ -469,7 +496,14 @@ final class TableTransition {
         if (opening) return opening(time, viewTransform);
         if (exchange != null) return exchange.sample(time, viewTransform);
         List<Tile> frame = new ArrayList<>(paths.size() + removed.size());
-        for (Path path : paths) frame.add(pose(path, time, viewTransform));
+        for (Path path : paths) {
+            if (TileGeometry.isProjection(path.to) && pendingProjectionRow(path.to.seat(), now) != null) continue;
+            frame.add(pose(path, time, viewTransform));
+        }
+        for (var row : projectionRows.values()) {
+            if (time < row.switchAt)
+                for (Tile tile : row.before) frame.add(viewTransform.apply(tile));
+        }
         if (time < Math.min(.16f / speed, duration / 2))
             for (Tile tile : removed) frame.add(viewTransform.apply(tile));
         return List.copyOf(frame);

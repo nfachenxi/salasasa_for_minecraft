@@ -62,7 +62,7 @@ final class HandDragPreview {
             if (t.key().equals(heldKey)) heldSlot = hand.size();
             hand.add(i);
         }
-        if (heldSlot < 0 || slot >= hand.size()) return tiles;
+        if (heldSlot < 0 || slot < 0 || slot >= hand.size()) return tiles;
         var result = new ArrayList<>(tiles);
         var held = tiles.get(hand.get(heldSlot));
         double yaw = Math.toRadians(held.yaw());
@@ -79,6 +79,23 @@ final class HandDragPreview {
                 float distance = TileGeometry.HAND_PITCH * interpolate(from, to, now - gapStarted, GAP_NS);
                 if (distance != 0) result.set(tileIndex, tile.pose(tile.x() + rightX * distance,
                         tile.y(), tile.z() + rightZ * distance, tile.yaw(), tile.pitch(), tile.face()));
+            }
+        }
+        if (world && heldSlot != slot) {
+            var projections = new ArrayList<Integer>();
+            for (int i = 0; i < tiles.size(); i++) {
+                Tile tile = tiles.get(i);
+                if (tile.seat() == seat && TileGeometry.isProjection(tile)) projections.add(i);
+            }
+            if (projections.size() == hand.size()) {
+                var materials = new ArrayList<Tile>(projections.stream().map(tiles::get).toList());
+                materials.add(slot, materials.remove(heldSlot));
+                for (int i = 0; i < projections.size(); i++) {
+                    int index = projections.get(i);
+                    Tile frame = tiles.get(index), material = materials.get(i);
+                    result.set(index, frame.pose(frame.x(), material.y(), frame.z(), frame.yaw(), material.pitch(),
+                            material.face()).withTransparent(material.transparent()));
+                }
             }
         }
         return result;

@@ -14,7 +14,7 @@ public final class TileGeometry {
     public static final int RIVER_ROWS = 4;
     public static final float RIVER_SCALE = .82f;
     public static final float WALL_SCALE = .92f;
-    public static final float GLASSMAP_SCALE = 1.30f;
+    public static final float GLASSMAP_SCALE = 1.20f;
     public static final float GLASSMAP_TILT = 0f;
     public static final float DARK_PROJECTION_THICKNESS = .55f;
     public static final float WALL_AWAY = 1.025f;

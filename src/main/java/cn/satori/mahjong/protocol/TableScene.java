@@ -479,12 +479,25 @@ public final class TableScene {
                         }
                     }
                 }
-                if (!overlays.isEmpty()) {
+                Map<Integer, List<Tile>> pendingRows = new HashMap<>();
+                for (int seat = 0; seat < 4; seat++) {
+                    for (int i = started.size() - 1; i >= 0; i--) {
+                        var motion = started.get(i).motion();
+                        if (!motion.changesProjectionRow(seat)) continue;
+                        var row = motion.pendingProjectionRow(seat, now);
+                        if (row != null && i < started.size() - 1) pendingRows.put(seat, row);
+                        break;
+                    }
+                }
+                if (!overlays.isEmpty() || !pendingRows.isEmpty()) {
                     List<Tile> merged = new ArrayList<>(base.size());
                     for (Tile t : base) {
+                        if (TileGeometry.isProjection(t) && pendingRows.containsKey(t.seat())) continue;
                         Tile active = overlays.remove(t.key());
                         merged.add(active != null ? active : t);
                     }
+                    for (var row : pendingRows.values())
+                        for (Tile tile : row) merged.add(op.apply(tile));
                     return List.copyOf(merged);
                 }
                 return base;

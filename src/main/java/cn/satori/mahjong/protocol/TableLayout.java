@@ -24,9 +24,9 @@ public final class TableLayout {
     public static final float HOLE_LIP_Y = 1.014f;
     public static final float HOLE_SURFACE_Y = 1.012f;
     public static final float HOLE_TILE_SCALE = .82f;
-    private static final float GLASSMAP_AWAY = .965f;
-    private static final float GLASSMAP_PITCH = TileGeometry.PITCH * TileGeometry.GLASSMAP_SCALE;
-    private static final float GLASSMAP_DRAW_GAP = TileGeometry.WIDTH * .4f * TileGeometry.GLASSMAP_SCALE;
+    private static final float GLASSMAP_AWAY = 1.070f;
+    private static final float GLASSMAP_PITCH = .13830f;
+    private static final float GLASSMAP_DRAW_GAP = .01400f;
     private static final float GLASSMAP_BASE_Y = 1.003f;
     private static final float GLASSMAP_Y = GLASSMAP_BASE_Y
             + TileGeometry.THICKNESS * TileGeometry.GLASSMAP_SCALE / 2;
@@ -316,37 +316,6 @@ public final class TableLayout {
         float y = transparent ? GLASSMAP_Y : GLASSMAP_DARK_Y;
         return viewGlassMap(tile.pose(tile.x(), y, tile.z(), tile.yaw(), transparent ? -90 : 90, face)
                 .withTransparent(transparent), seat, viewer);
-    }
-
-    /** Start each row as a unit so a new slot or a hand reorder cannot cross its neighbors. */
-    public static Map<String, Tile> glassMapOrigins(Map<String, Tile> previous, List<Tile> target) {
-        Map<Integer, List<Tile>> rows = new HashMap<>();
-        for (Tile tile : target) {
-            if (TileGeometry.isProjection(tile)) rows.computeIfAbsent(tile.seat(), seat -> new ArrayList<>()).add(tile);
-        }
-        if (rows.isEmpty()) return Map.of();
-        Map<String, Tile> origins = new HashMap<>();
-        for (var row : rows.values()) {
-            Tile first = row.getFirst();
-            Tile last = row.getLast();
-            Tile oldFirst = previous.get(first.key());
-            if (oldFirst == null || oldFirst.yaw() != first.yaw()) continue;
-            boolean alongX = (Math.round(first.yaw() / 90) & 1) == 0;
-            float firstAlong = alongX ? first.x() : first.z();
-            float lastAlong = alongX ? last.x() : last.z();
-            float oldAlong = alongX ? oldFirst.x() : oldFirst.z();
-            float edge = FELT_EDGE - TileGeometry.WIDTH * TileGeometry.GLASSMAP_SCALE / 2;
-            if (Math.abs(lastAlong - firstAlong) > 2 * edge) continue;
-            float offset = Math.clamp(oldAlong - firstAlong,
-                    -edge - Math.min(firstAlong, lastAlong), edge - Math.max(firstAlong, lastAlong));
-            if (Math.abs(offset) < 1e-6f) continue;
-            for (Tile tile : row) {
-                float x = tile.x() + (alongX ? offset : 0);
-                float z = tile.z() + (alongX ? 0 : offset);
-                origins.put(tile.key(), tile.pose(x, tile.y(), z, tile.yaw(), tile.pitch(), tile.face()));
-            }
-        }
-        return origins;
     }
 
     public static Tile viewGlassMap(Tile tile, int seat, int viewer) {

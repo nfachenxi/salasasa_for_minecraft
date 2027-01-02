@@ -59,7 +59,7 @@ public enum HandViewMode {
     }
 
     public static final float RACK_LIFT = 0.012f;
-    static final float RACK_AWAY = TableLayout.HAND_AWAY - .018f;
+    static final float RACK_AWAY = TableLayout.HAND_AWAY;
 
     private static HandViewMode current = RACK_FACING;
     private static RackStyle rackStyle = RackStyle.STARLIGHT;

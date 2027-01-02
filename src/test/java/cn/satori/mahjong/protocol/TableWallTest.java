@@ -113,7 +113,7 @@ class TableWallTest {
         assertEquals(5, mapped.size());
         assertEquals(List.of(-1, -1, 4, 24, 34),
                 mapped.stream().map(TableScene.Tile::face).sorted().toList());
-        float spacing = TileGeometry.PITCH * TileGeometry.GLASSMAP_SCALE;
+        float spacing = .13830f;
         for (int slot = 0; slot < mapped.size(); slot++) {
             var tile = mapped.get(slot);
             assertEquals((slot - 2) * spacing, TableLayout.along(tile), .0001f);

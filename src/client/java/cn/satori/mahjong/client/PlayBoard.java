@@ -400,6 +400,7 @@ final class PlayBoard {
         JsonArray events = new JsonArray();
         boolean snapshot = packet.has("game_info");
         boolean actionAlreadyProjected = false;
+        boolean viewerChanged = false;
 
         if (packet.has("game_info")) {
             JsonObject j = packet.getAsJsonObject("game_info");
@@ -410,7 +411,8 @@ final class PlayBoard {
                 boolean same = active && id.equals(text(j, "gamestate_id"));
                 int view = BoardPerspective.resolve(packet,
                         0,
-                        same ? seats[viewer].original : -1, same ? viewer : 0);
+                        same && viewer >= 0 && viewer < seats.length ? seats[viewer].original : -1, same ? viewer : 0);
+                viewerChanged = same && view != viewer;
                 int regionalHand = cn.salasasa.platform.RegionalGamePackets.roundIdentity(j);
                 String dealKey = text(j, "gamestate_id") + "#" + (j.has("hand_serial")
                         ? text(j, "hand_serial")
@@ -426,17 +428,17 @@ final class PlayBoard {
                 boolean committedAction = packet.has("do_action_info");
                 // This state is after the event. A live table needs its old tile positions
                 // to animate that event once. A newly joined table can start at the attached state.
-                if (sameRound && carriesLiveSnapshot && (committedAction || packet.has("show_result_info")
+                if (sameRound && !viewerChanged && carriesLiveSnapshot && (committedAction || packet.has("show_result_info")
                         || packet.has("ask_hand_action_info") || packet.has("ask_other_action_info"))) {
                     updateRegionalInfo(j, events);
                 } else {
-                    snapshot(j, sameRound, view, openingHands);
+                    snapshot(j, sameRound && !viewerChanged, view, openingHands);
                     actionAlreadyProjected = carriesLiveSnapshot && committedAction;
                 }
                 displayedHand = dealKey;
-                if (sameRound) snapshot = false;
+                if (sameRound && !viewerChanged) snapshot = false;
                 // Reconnect / ESC-reopen snapshots for the same round must NOT replay the opening deal animation.
-                if (opening
+                if (opening && !viewerChanged
                         && !dealKey.equals(lastDealtKey)
                         && Arrays.stream(seats)
                                 .allMatch(
@@ -889,7 +891,7 @@ final class PlayBoard {
                 || type.endsWith("/game_end")
                 || type.endsWith("/update_dora")) {
             long now = scene.now();
-            updateScene(projectedCenter(), events, now, snapshot);
+            updateScene(projectedCenter(), viewerChanged ? new JsonArray() : events, now, snapshot);
         }
         if (packet.has("ask_hand_action_info") || packet.has("ask_other_action_info")) {
             if (!openingDealPending()) playDecisionSound();
@@ -1971,7 +1973,11 @@ final class PlayBoard {
                 list.add(TableLayout.riichiStick("stick-" + seat, seat, washizuHoleWall));
             if (playerCount == 3) {
                 int displayed = displaySeat(seat);
-                for (int i = firstTile; i < list.size(); i++) list.set(i, TableLayout.rotateSeat(list.get(i), displayed));
+                for (int i = firstTile; i < list.size(); i++) {
+                    Tile tile = TableLayout.rotateSeat(list.get(i), displayed);
+                    if (TileGeometry.isProjection(tile)) tile = TableLayout.viewGlassMap(tile, displayed, displaySeat(viewer));
+                    list.set(i, tile);
+                }
             }
         }
         if (washizuHoleWall) {

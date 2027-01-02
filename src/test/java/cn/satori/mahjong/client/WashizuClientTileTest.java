@@ -769,17 +769,89 @@ class WashizuClientTileTest {
                     assertFlatProjection(tile);
                 }
                 assertEquals(-projected.getFirst().z(), projected.getLast().z(), .0001f);
-                if (count == 14) assertEquals((TileGeometry.PITCH + TileGeometry.WIDTH * .4f)
-                                * TileGeometry.GLASSMAP_SCALE,
+                if (count == 14) assertEquals(.15230f,
                         Math.abs(projected.get(13).z() - projected.get(12).z()), .0001f);
             }
         }
     }
 
     @Test
+    void viewerChangeReplacesQueuedSameHandSceneAndItsProjection() {
+        var packet = washizuPacket(List.of(37 | FLAG, 0), true);
+        var board = new PlayBoard(null);
+        board.accept(packet);
+        var oldScene = board.scene();
+        var events = JsonParser.parseString("[{\"type\":\"voice\",\"actor\":1}]").getAsJsonArray();
+        long now = oldScene.now();
+        oldScene.updateProjected(java.util.UUID.nameUUIDFromBytes("washizu-board".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                100, board.tiles(), oldScene.center(now), null, null, events, now, false);
+        assertTrue(oldScene.animating(now));
+        packet.getAsJsonObject("game_info").addProperty("view_player_index", 1);
+        board.accept(packet);
+
+        assertEquals(1, board.viewer);
+        assertNotSame(oldScene, board.scene());
+        assertFalse(board.scene().animating(board.scene().now()));
+        var row = seatedProjection(board);
+        assertTrue(row.stream().noneMatch(t -> t.seat() == 1));
+        assertTrue(row.stream().anyMatch(t -> t.seat() == 0 && t.yaw() == 0));
+        assertTrue(row.stream().anyMatch(t -> t.seat() == 3 && t.yaw() == 90));
+    }
+
+    @Test
+    void darkProjectionUsesOpaqueMatteEdgesAndBlankBackMaterials() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var tile = TableLayout.glassMapTile(0, -1, 0, 0, 1, false);
+        var visibility = new cn.satori.mahjong.protocol.TileOcclusion();
+        visibility.updateTable(List.of(tile));
+        var palette = new java.util.LinkedHashMap<Object, List<Integer>>();
+        var buffers = (RenderBuffers) java.lang.reflect.Proxy.newProxyInstance(
+                RenderBuffers.class.getClassLoader(), new Class<?>[]{RenderBuffers.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("getBuffer")) throw new AssertionError(method.getName());
+                    var colors = palette.computeIfAbsent(args[0], key -> new ArrayList<>());
+                    return java.lang.reflect.Proxy.newProxyInstance(
+                            RenderBuffers.class.getClassLoader(), new Class<?>[]{com.mojang.blaze3d.vertex.VertexConsumer.class},
+                            (vertex, call, values) -> {
+                                if (call.getName().equals("setColor")) colors.add((Integer) values[0]);
+                                return vertex;
+                            });
+                });
+        TableTilePass.emitDarkProjection(buffers, TileGeometry.localTransform(tile),
+                new org.joml.Vector3f(0, 3, 0), visibility.tileValues(tile.key()),
+                RenderCompat.TILE_STUDIO_LIGHT, new TableTilePass.GlassLightingScratch());
+        assertEquals(-1, tile.face());
+        assertEquals(3, palette.size());
+        assertTrue(palette.values().stream().flatMap(List::stream).allMatch(color -> color >>> 24 == 255));
+        var edge = palette.remove(RenderCompat.entitySolid(TableTilePass.WHITE_TEX));
+        assertNotNull(edge);
+        assertFalse(edge.isEmpty());
+        int brightestEdge = edge.stream().mapToInt(color -> color & 255).max().orElseThrow();
+        for (var face : palette.values()) assertTrue(face.stream().allMatch(color -> (color & 255) > brightestEdge));
+    }
+
+    @Test
+    void worldDragReordersOnlyTheProjectedMaterialsBeforeCommit() {
+        var info = washizuPacket(List.of(37 | FLAG, 0, 15 | FLAG), true).getAsJsonObject("game_info");
+        info.addProperty("casual", true);
+        var player = info.getAsJsonArray("players_info").get(1).getAsJsonObject();
+        player.add("local_hand_layout", JsonParser.parseString("{\"revision\":1,\"order\":[0,1,2]}"));
+        var world = WorldLocalBoards.build(info, null, 1);
+        assertEquals(List.of(24, -1, 4), renderedGlass(world));
+        world.drags()[1].update(0, 2, 1, 2f, 0, true, System.nanoTime());
+        assertEquals(List.of(-1, 4, 24), renderedGlass(world));
+        var draggedRow = world.renderTiles().stream().filter(TileGeometry::isProjection).toList();
+        draggedRow.forEach(WashizuClientTileTest::assertFlatProjection);
+        player.add("local_hand_layout", JsonParser.parseString("{\"revision\":2,\"order\":[1,2,0]}"));
+        var committed = WorldLocalBoards.build(info, world, 2);
+        assertEquals(draggedRow, committed.renderTiles().stream().filter(TileGeometry::isProjection).toList());
+    }
+
+    @Test
     void threeSeatObserverShowsOnlyTheOccupiedRowsIncludingAnEmptyHand() {
         var info = washizuPacket(List.of(), true).getAsJsonObject("game_info");
         info.addProperty("sub_rule", "riichi/sanma");
+        info.add("physical_chairs", JsonParser.parseString("[0,1,2]"));
         info.remove("view_player_index");
         var players = info.getAsJsonArray("players_info");
         players.remove(3);
@@ -789,22 +861,34 @@ class WashizuClientTileTest {
         assertFalse(projections.isEmpty());
         assertTrue(projections.stream().noneMatch(tile -> tile.seat() == 1 || tile.seat() == 3));
         projections.forEach(WashizuClientTileTest::assertFlatProjection);
+        info.addProperty("view_player_index", 0);
+        var seated = WorldLocalBoards.build(info, null, 1);
+        int opposite = seated.center().displaySeat(2);
+        assertEquals(2, Math.floorMod(opposite - seated.center().displaySeat(0), 4));
+        // Populate the opposite chair to check the print's yaw against the physical viewer.
+        players.get(2).getAsJsonObject().add("hand_tiles", JsonParser.parseString("[15]"));
+        seated = WorldLocalBoards.build(info, null, 1);
+        var physicalViewer = seated.center().displaySeat(0);
+        var oppositeRow = seated.renderTiles().stream().filter(TileGeometry::isProjection).toList();
+        assertEquals(1, oppositeRow.size());
+        assertEquals(2, oppositeRow.getFirst().seat());
+        assertEquals(physicalViewer * 90f, oppositeRow.getFirst().yaw());
     }
 
     @Test
-    void tiltedRackHandsAndBaseStayInsideFeltAndClearProjectionAndFourthRiver() {
+    void tiltedRackHandsAndBaseStayInsideFeltAndClearProjectionAndFifthRiver() {
         for (int seat = 0; seat < 4; seat++) {
             var row = TableLayout.seatRow(14, true, List.of());
             var standing = row.handTile("hand-" + seat + "-drawn", seat, 5, 13, true, false);
-            var fourthRiver = TableLayout.tile("river-" + seat + "-18", seat, 5, 0,
-                    TileGeometry.CENTER_HALF + .11f + 3 * .13f, false, false);
+            var fifthRiver = TableLayout.tile("river-" + seat + "-24", seat, 5, 0,
+                    TileGeometry.CENTER_HALF + .11f + 4 * .13f, false, false);
             for (int viewer : List.of(-1, (seat + 1) % 4, (seat + 2) % 4, (seat + 3) % 4)) {
                 for (int raw : List.of(15 | FLAG, 0)) {
                     var projection = TableLayout.glassMapTile(seat, viewer, raw, 13, 14, true);
                     assertFlatProjection(projection);
                     assertEquals(raw == 0, TileGeometry.isDarkProjection(projection));
                     float projectedFar = depthBounds(projection)[1];
-                    assertTrue(depthBounds(projection)[0] > depthBounds(fourthRiver)[1]);
+                    assertTrue(depthBounds(projection)[0] > depthBounds(fifthRiver)[1]);
                     for (var mode : HandViewMode.values()) {
                         float[] hand = depthBounds(mode.apply(standing));
                         assertTrue(hand[1] <= TableLayout.FELT_EDGE, mode.name());

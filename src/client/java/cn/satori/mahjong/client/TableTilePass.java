@@ -52,8 +52,7 @@ public final class TableTilePass {
     private static final Comparator<GlassTile> FAR_TO_NEAR =
             Comparator.comparingDouble((GlassTile tile) -> tile.distanceSquared).reversed();
 
-    //? if >=1.21.9 {
-    /*private static final ResourceLocation[] SIDE_TEX = {
+    private static final ResourceLocation[] SIDE_TEX = {
             SatoriMahjong.id("textures/block/furniture/web_tile_px.png"),
             SatoriMahjong.id("textures/block/furniture/web_tile_nx.png"),
             SatoriMahjong.id("textures/block/furniture/web_tile_py.png"),
@@ -61,7 +60,8 @@ public final class TableTilePass {
             SatoriMahjong.id("textures/block/furniture/web_tile_blank.png"),
             SatoriMahjong.id("textures/block/furniture/web_tile_back.png")
     };
-    private static final ResourceLocation[] FACE_TEX = new ResourceLocation[46];
+    //? if >=1.21.9 {
+    /*private static final ResourceLocation[] FACE_TEX = new ResourceLocation[46];
     private static final ResourceLocation[] VOID_FACE_TEX = new ResourceLocation[27];
     private static final ResourceLocation[] HONGQUE_TEX = new ResourceLocation[150];
     private static final Map<BlockPos, TileOcclusion> OCCLUSION = new WeakHashMap<>();
@@ -127,35 +127,26 @@ public final class TableTilePass {
                         lamp, up, visibility.tileValues(tile.key()), TileGeometry.isProjection(tile)));
                 continue;
             }
+            if (TileGeometry.isDarkProjection(tile)) {
+                Matrix4f matrix = new Matrix4f(pose.last().pose()).mul(TileGeometry.localTransform(tile));
+                emitDarkProjection(buffers, matrix, lamp, visibility.tileValues(tile.key()), tileLight, scratch);
+                continue;
+            }
             ResourceLocation faceTex = resolveFaceTex(tile, voidTile);
             int tint = tintForStyle(style);
 
             pose.pushPose();
             pose.mulPose(TileGeometry.localTransform(tile));
             var mat = pose.last();
-            boolean dark = TileGeometry.isDarkProjection(tile);
-            var faceValues = dark ? visibility.tileValues(tile.key()) : null;
-            var normalMatrix = dark ? new Matrix3f(mat.pose()).invert().transpose() : null;
             for (int side = 0; side < 6; side++) {
-                var verts = meshFaces.get(side);
-                var texture = dark && side < 4 ? WHITE_TEX : side == 4 ? faceTex : SIDE_TEX[side];
-                var vc = buffers.getBuffer(RenderCompat.entitySolid(texture));
-                var values = dark ? faceValues[side] : null;
-                for (int i = 0, n = verts.size(); i < n; i++) {
-                    var v = verts.get(i);
-                    if (dark) {
-                        normalMatrix.transform(scratch.normal.set(v.nx(), v.ny(), v.nz())).normalize();
-                        mat.pose().transformPosition(scratch.point.set(v.x(), v.y(), v.z()));
-                    }
-                    int color = dark ? scratch.tint(side < 4 ? TileGlass.DARK_PROJECTION_SIDE_TINT : tint, 0, lamp,
-                            values, v.u(), v.v()) : tint;
-                    var vertex = vc.addVertex(mat, v.x(), v.y(), v.z())
-                            .setColor(color)
+                var vc = buffers.getBuffer(RenderCompat.entitySolid(side == 4 ? faceTex : SIDE_TEX[side]));
+                for (var v : meshFaces.get(side)) {
+                    vc.addVertex(mat, v.x(), v.y(), v.z())
+                            .setColor(tint)
                             .setUv(v.u(), v.v())
                             .setOverlay(OverlayTexture.NO_OVERLAY)
-                            .setLight(tileLight);
-                    if (dark) vertex.setNormal(scratch.normal.x, scratch.normal.y, scratch.normal.z);
-                    else vertex.setNormal(mat, v.nx(), v.ny(), v.nz());
+                            .setLight(tileLight)
+                            .setNormal(mat, v.nx(), v.ny(), v.nz());
                 }
             }
             pose.popPose();
@@ -328,6 +319,7 @@ public final class TableTilePass {
         pose.mulPose(camera.rotation().conjugate(new Quaternionf()));
         var renderBuffers = RenderBuffers.of(BATCHED, mc.font);
         List<GlassTile> glass = new ArrayList<>();
+        var scratch = new GlassLightingScratch();
         float[] savedColor = RenderSystem.getShaderColor().clone();
         var savedShader = RenderSystem.getShader();
         int savedProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
@@ -405,6 +397,8 @@ public final class TableTilePass {
                         glass.add(new GlassTile(matrix, TableTileInstances.faceTexture(tile, voidTile),
                                 tintForStyle(style), light, lamp, up, visibility.tileValues(tile.key()),
                                 TileGeometry.isProjection(tile)));
+                    } else if (TileGeometry.isDarkProjection(tile)) {
+                        emitDarkProjection(renderBuffers, matrix, lamp, visibility.tileValues(tile.key()), light, scratch);
                     } else {
                         if (instances == null) instances = new TableTileInstances();
                         instances.add(tile, matrix, lamp, up, voidTile, visibility, style);
@@ -574,7 +568,7 @@ public final class TableTilePass {
         }
     }
 
-    private static final class GlassLightingScratch {
+    static final class GlassLightingScratch {
         final Vector3f normal = new Vector3f();
         final Vector3f point = new Vector3f();
         final Vector3f view = new Vector3f();
@@ -596,6 +590,28 @@ public final class TableTilePass {
         if ((style & 8) != 0) return 0xFFDDF4FF;
         if ((style & 2) != 0) return 0xFFFFE8B0;
         return 0xFFFFFFFF;
+    }
+
+    /** Both renderers use the same opaque, matte faces and the same per-vertex visibility. */
+    static void emitDarkProjection(RenderBuffers buffers, Matrix4f matrix, Vector3f lamp,
+                                   TileOcclusion.Visibility[] visibility, int light, GlassLightingScratch scratch) {
+        var normalMatrix = new Matrix3f(matrix).invert().transpose();
+        var faces = RoundedTileMesh.faces();
+        for (int side = 0; side < faces.size(); side++) {
+            boolean edge = side < 4;
+            int tint = edge ? TileGlass.DARK_PROJECTION_SIDE_TINT : 0xFFFFFFFF;
+            var out = buffers.getBuffer(RenderCompat.entitySolid(edge ? WHITE_TEX : SIDE_TEX[side]));
+            for (var v : faces.get(side)) {
+                var normal = normalMatrix.transform(scratch.normal.set(v.nx(), v.ny(), v.nz())).normalize();
+                var point = matrix.transformPosition(scratch.point.set(v.x(), v.y(), v.z()));
+                out.addVertex(point.x, point.y, point.z)
+                        .setColor(scratch.tint(tint, 0, lamp, visibility[side], v.u(), v.v()))
+                        .setUv(v.u(), v.v())
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(light)
+                        .setNormal(normal.x, normal.y, normal.z);
+            }
+        }
     }
 
     /** Select the correctly oriented print for the camera-facing side. */

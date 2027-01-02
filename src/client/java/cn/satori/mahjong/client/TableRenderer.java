@@ -217,12 +217,16 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                 board.canPeekMeld(board.viewer) ? board.viewer : -1);
         if (board.hasDiscardSelection()) tiles = tiles.stream().map(board::liftDiscardSelection).toList();
         var dragged = board.renderHandDrags(tiles);
-        if (board.showsGlassDesk()) return dragged;
-        return visibleGlassMappings(dragged, false, -1, null);
+        return visibleGlassMappings(dragged, board.showsGlassDesk(), board.viewer, null, false);
     }
 
     private static List<TableScene.Tile> visibleGlassMappings(
             List<TableScene.Tile> tiles, boolean desk, int viewer, TableCenter center) {
+        return visibleGlassMappings(tiles, desk, viewer, center, true);
+    }
+
+    private static List<TableScene.Tile> visibleGlassMappings(
+            List<TableScene.Tile> tiles, boolean desk, int viewer, TableCenter center, boolean orient) {
         boolean projections = false;
         for (var tile : tiles) {
             if (TileGeometry.isProjection(tile)) {
@@ -233,7 +237,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         if (!projections) return tiles;
         return tiles.stream().filter(tile -> !TileGeometry.isProjection(tile)
                 || (desk && tile.seat() != viewer)).map(tile -> {
-                    if (viewer < 0 || !TileGeometry.isProjection(tile)) return tile;
+                    if (!orient || viewer < 0 || !TileGeometry.isProjection(tile)) return tile;
                     boolean remapped = center != null && !center.displaySeats().isEmpty();
                     return TableLayout.viewGlassMap(tile, remapped ? center.displaySeat(tile.seat()) : tile.seat(),
                             remapped ? center.displaySeat(viewer) : viewer);

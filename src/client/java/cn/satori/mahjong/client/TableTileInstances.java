@@ -130,7 +130,7 @@ final class TableTileInstances implements AutoCloseable {
             float satoriCornerVisibility(vec4 corners, vec2 uv) {
                 return mix(mix(corners.x, corners.y, uv.x), mix(corners.z, corners.w, uv.x), uv.y);
             }
-            // Salasasa Unity's DoraSheenCommon profile and 88 percent face bounds.
+            // Salasasa Unity's DoraSheenCommon profile and 88% face bounds.
             float doraStripe(vec2 uv) {
                 vec2 face = 0.5 + (vec2(uv.x, 1.0 - uv.y) - 0.5) / 0.88;
                 if (any(lessThan(face, vec2(0.0))) || any(greaterThan(face, vec2(1.0)))) return 0.0;
@@ -181,7 +181,6 @@ final class TableTileInstances implements AutoCloseable {
                                  + texture(Sampler0, texCoord + dx + dy)) * 0.25;
                 vec4 color = sampleColor * vertexColor;
                 if (color.a < 0.1) discard;
-                if ((tileHint & 128) != 0) color.rgb *= vec3(%s.0, %s.0, %s.0) / 255.0;
                 vec4 surface = texture(Sampler1, texCoord);
                 vec3 normal = normalize(viewNormal);
                 vec2 visibility = vec2(
@@ -201,8 +200,7 @@ final class TableTileInstances implements AutoCloseable {
                 if ((tileHint & 64) != 0) rgb = mix(rgb, vec3(0.16, 0.52, 1.0), 0.58);
                 fragColor = vec4(rgb, color.a);
             }
-            """.formatted((TileGlass.DARK_PROJECTION_SIDE_TINT >> 16) & 255,
-                    (TileGlass.DARK_PROJECTION_SIDE_TINT >> 8) & 255, TileGlass.DARK_PROJECTION_SIDE_TINT & 255);
+            """;
 
     private record Key(int side, ResourceLocation texture, ResourceLocation surface) {}
 
@@ -216,9 +214,6 @@ final class TableTileInstances implements AutoCloseable {
     };
     private static final Key[] FACES = new Key[46], VOID_FACES = new Key[27];
     private static final Key[] HONGQUE = new Key[150];
-    private static final Key[] DARK_SIDES = IntStream.range(0, 4)
-            .mapToObj(side -> new Key(side, TableTilePass.WHITE_TEX, SIDES[side].surface()))
-            .toArray(Key[]::new);
 
     static {
         for (int i = 0; i < FACES.length; i++)
@@ -462,13 +457,10 @@ final class TableTileInstances implements AutoCloseable {
         var lens = TileLens.of(tile);
         var normal = TileLighting.instanceNormal(matrix, lens, lamp, up);
         var faceValues = visibility.tileValues(tile.key());
-        boolean dark = TileGeometry.isDarkProjection(tile);
         for (int side = 0; side < 6; side++) {
-            boolean darkSide = dark && side < DARK_SIDES.length;
-            Key material = darkSide ? DARK_SIDES[side] : side == 4 ? faceKey : SIDES[side];
+            Key material = side == 4 ? faceKey : SIDES[side];
             groups.computeIfAbsent(material, k -> new ArrayList<>())
-                    .add(new TilePose(matrix, normal, faceValues[side],
-                            darkSide ? style | 128 : style));
+                    .add(new TilePose(matrix, normal, faceValues[side], style));
         }
     }
 
